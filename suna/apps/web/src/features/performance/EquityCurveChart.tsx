@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from '@kortix-components/card';
 import { Badge } from '@kortix-components/badge';
 import { Tabs, TabsList, TabsTrigger } from '@kortix-components/tabs';
@@ -109,6 +109,7 @@ export function EquityCurveChart({
   maxDrawdown,
 }: EquityCurveChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [mode, setMode] = useState<'equity' | 'drawdown'>('equity');
 
@@ -175,6 +176,50 @@ export function EquityCurveChart({
     };
   }, [points, mode]);
 
+  // Animated wavy dithered dot matrix clipped under the equity curve
+  useEffect(() => {
+    const canvas = waveCanvasRef.current;
+    if (!canvas || !chart) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+
+    let raf = 0;
+    let phase = 0;
+    const area2d = new Path2D(chart.areaPath);
+
+    const draw = () => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      phase += 0.035;
+      const isDark = document.documentElement.classList.contains('dark');
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(dpr, dpr);
+      ctx.clip(area2d);
+      ctx.fillStyle = isDark ? '#fafafa' : '#18181b';
+
+      const step = 6;
+      for (let x = padLeft; x <= W - padRight; x += step) {
+        for (let y = padTop; y <= H - padBottom; y += step) {
+          const wave =
+            0.5 +
+            0.5 *
+              Math.sin(x * 0.035 - phase + Math.cos(y * 0.05 + phase * 0.6));
+          const verticalFade = Math.max(0.15, 1 - (y - padTop) / (H - padTop));
+          const dotSize = (0.7 + 1.5 * wave) * verticalFade;
+          ctx.globalAlpha = 0.07 + 0.14 * wave * verticalFade;
+          ctx.fillRect(x - dotSize / 2, y - dotSize / 2, dotSize, dotSize);
+        }
+      }
+      ctx.restore();
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [chart]);
+
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!chart || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
@@ -240,16 +285,23 @@ export function EquityCurveChart({
           onMouseLeave={() => setHoverIdx(null)}
           className="relative w-full h-56 select-none cursor-crosshair overflow-hidden"
         >
+          <canvas
+            ref={waveCanvasRef}
+            className="pointer-events-none absolute inset-0 w-full h-full"
+          />
           <svg
             viewBox={`0 0 ${W} ${H}`}
-            className="w-full h-full"
+            className="relative w-full h-full"
             preserveAspectRatio="none"
           >
             <defs>
               <linearGradient id="kortixBwEqGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="currentColor" stopOpacity="0.14" />
+                <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
                 <stop offset="100%" stopColor="currentColor" stopOpacity="0.01" />
               </linearGradient>
+              <pattern id="kortixEqDots" width="6" height="6" patternUnits="userSpaceOnUse">
+                <circle cx="2" cy="2" r="0.9" fill="currentColor" fillOpacity="0.16" />
+              </pattern>
             </defs>
 
             {/* Horizontal & vertical dashed gridlines */}
@@ -289,7 +341,7 @@ export function EquityCurveChart({
               strokeDasharray="4 4"
             />
 
-            {/* Area fill */}
+            {/* Gradient area fill (animated wavy dots rendered in waveCanvasRef below) */}
             <path d={chart.areaPath} fill="url(#kortixBwEqGrad)" className="text-foreground" />
 
             {/* Smooth monotone monochrome line */}

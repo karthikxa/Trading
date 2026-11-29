@@ -22,8 +22,13 @@ NEXT_TELEMETRY_DISABLED=1 \
 pnpm --filter Kortix-Computer-Frontend exec next build --debug-build-paths="app/**/page.tsx,app/**/route.ts"
 
 echo "==> Staging standalone static and public assets..."
-mkdir -p apps/web/.next/standalone/apps/web/.next apps/web/.next/standalone/apps/web/public
-cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
-cp -R apps/web/public/. apps/web/.next/standalone/apps/web/public/
+STANDALONE_APP_DIR="apps/web/.next/standalone/suna/apps/web"
+if [ ! -f "$STANDALONE_APP_DIR/server.js" ] && [ -f "apps/web/.next/standalone/apps/web/server.js" ]; then
+  STANDALONE_APP_DIR="apps/web/.next/standalone/apps/web"
+fi
+echo "==> Standalone server dir: $STANDALONE_APP_DIR"
+mkdir -p "$STANDALONE_APP_DIR/.next" "$STANDALONE_APP_DIR/public"
+cp -R apps/web/.next/static "$STANDALONE_APP_DIR/.next/static"
+cp -R apps/web/public/. "$STANDALONE_APP_DIR/public/"
 
 echo "==> Render build completed successfully!"

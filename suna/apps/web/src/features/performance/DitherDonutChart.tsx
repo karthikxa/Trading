@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { Card } from '@kortix-components/card';
 import { Tabs, TabsList, TabsTrigger } from '@kortix-components/tabs';
 import { ChartPie } from '@phosphor-icons/react';
+import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import type { JournalTrade } from '../journal/types';
 
 function useCanvasSetup() {
@@ -57,7 +58,7 @@ function useCanvasSetup() {
   return { canvasRef, rect, isVisible, reducedMotion };
 }
 
-type SliceDef = { name: string; color: string; value: number };
+type SliceDef = { name: string; color: string; value: number; pnl: number };
 
 const SLICE_COLORS = ['#18181b', '#3f3f46', '#71717a', '#a1a1aa', '#d4d4d8'];
 const SLICE_COLORS_DARK = ['#FFFFFF', '#E2E8F0', '#CBD5E1', '#94A3B8', '#64748B'];
@@ -173,31 +174,36 @@ export function DitherDonutChart({ trades, compact = false }: DitherDonutChartPr
     const palette = isDark ? SLICE_COLORS_DARK : SLICE_COLORS;
     const distinctPlans = new Set(inPeriod.map((t) => (t.planName || '').trim()).filter(Boolean));
     const groupByPlan = distinctPlans.size > 1;
-    const map = new Map<string, number>();
+    const map = new Map<string, { count: number; pnl: number }>();
     for (const t of inPeriod) {
       const key = groupByPlan
         ? (t.planName && t.planName.trim()) || 'Other'
         : (t.instrument && t.instrument.trim().toUpperCase()) || 'Other';
-      map.set(key, (map.get(key) || 0) + 1);
+      const cur = map.get(key) || { count: 0, pnl: 0 };
+      cur.count += 1;
+      cur.pnl += t.pnl || 0;
+      map.set(key, cur);
     }
 
-    const sorted = Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+    const sorted = Array.from(map.entries()).sort((a, b) => b[1].count - a[1].count);
     let entries = sorted.slice(0, 4);
     if (sorted.length > 4) {
-      const rest = sorted.slice(4).reduce((acc, [, v]) => acc + v, 0);
+      const rest = sorted.slice(4).reduce(
+        (acc, [, v]) => ({ count: acc.count + v.count, pnl: acc.pnl + v.pnl }),
+        { count: 0, pnl: 0 },
+      );
       entries.push(['Other', rest]);
     }
 
     if (entries.length === 0) {
-      entries = [
-        ['No trades in period', 1],
-      ];
+      entries = [['No trades in period', { count: 1, pnl: 0 }]];
     }
 
-    const built: SliceDef[] = entries.map(([name, value], i) => ({
+    const built: SliceDef[] = entries.map(([name, stats], i) => ({
       name,
       color: palette[i % palette.length],
-      value,
+      value: stats.count,
+      pnl: stats.pnl,
     }));
 
     const sum = built.reduce((acc, s) => acc + s.value, 0) || 1;
@@ -426,17 +432,29 @@ export function DitherDonutChart({ trades, compact = false }: DitherDonutChartPr
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className="size-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: slice.color }}
-                  />
+                  <StockSymbolIcon symbol={slice.name} size="sm" className="shrink-0" />
                   <span className="text-xs font-medium text-foreground truncate">{slice.name}</span>
                 </div>
                 <div className="flex items-center gap-3 text-xs shrink-0">
-                  <span className="font-sans tabular-nums font-semibold text-foreground">
-                    {total > 0 ? slice.value : 0}
+                  <span
+                    className={`font-sans tabular-nums font-semibold ${
+                      total === 0
+                        ? 'text-muted-foreground'
+                        : slice.pnl > 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : slice.pnl < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-foreground'
+                    }`}
+                  >
+                    {total > 0
+                      ? `${slice.pnl > 0 ? '+' : slice.pnl < 0 ? '-' : ''}₹${Math.abs(slice.pnl).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                      : '₹0.00'}
                   </span>
-                  <span className="text-[11px] w-9 text-right font-sans tabular-nums text-muted-foreground">
+                  <span className="font-sans tabular-nums font-medium text-muted-foreground">
+                    {total > 0 ? `${slice.value}T` : '0T'}
+                  </span>
+                  <span className="text-[11px] w-8 text-right font-sans tabular-nums text-muted-foreground">
                     {pct}%
                   </span>
                 </div>

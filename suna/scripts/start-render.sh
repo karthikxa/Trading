@@ -13,9 +13,14 @@ while [ "$i" -lt 30 ]; do
   sleep 1
 done
 
+STANDALONE_SERVER="apps/web/.next/standalone/suna/apps/web/server.js"
+if [ ! -f "$STANDALONE_SERVER" ]; then
+  STANDALONE_SERVER="apps/web/.next/standalone/apps/web/server.js"
+fi
+
 export PORT="${PORT:-10000}"
 export HOSTNAME=0.0.0.0
 export MALLOC_ARENA_MAX=2
 export UV_THREADPOOL_SIZE=2
 export NODE_OPTIONS="--max-old-space-size=440"
-exec node apps/web/.next/standalone/apps/web/server.js
+exec node "$STANDALONE_SERVER"

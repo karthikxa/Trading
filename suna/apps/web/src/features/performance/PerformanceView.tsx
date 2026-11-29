@@ -6,6 +6,15 @@ import { Card } from '@kortix-components/card';
 import { Badge } from '@kortix-components/badge';
 import { Button } from '@kortix-components/button';
 import { Tabs, TabsList, TabsTrigger } from '@kortix-components/tabs';
+import { Calendar } from '@kortix-components/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix-components/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@kortix-components/select';
 import {
   Table,
   TableBody,
@@ -37,11 +46,15 @@ import {
   ChartBar,
   ChartScatter,
   DownloadSimple,
-  Printer,
+  Funnel,
+  X,
   ArrowsLeftRight,
+  CalendarBlank,
+  MagnifyingGlass,
   ListBullets,
   ArrowSquareOut,
 } from '@phosphor-icons/react';
+import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import { ChartCandlestickIcon } from './ChartCandlestickIcon';
 import { DitherDonutChart } from './DitherDonutChart';
 import { EmotionWheel, type EmotionSegment } from './EmotionWheel';
@@ -122,6 +135,8 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
   const [strategyFilter, setStrategyFilter] = useState<string>('ALL');
   const [symbolFilter, setSymbolFilter] = useState<string>('ALL');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const [showCompare, setShowCompare] = useState<boolean>(false);
   const [targetGoal, setTargetGoal] = useState<number>(125000);
   const [loading, setLoading] = useState<boolean>(trades.length === 0);
@@ -186,11 +201,17 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
 
   const filteredTrades = useMemo(() => {
     const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const selectedDateStr = selectedDate
+      ? selectedDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+      : null;
+    const q = searchQuery.trim().toLowerCase();
     const nowMs = Date.now();
     const days = range === 'today' ? 0 : range === '7d' ? 7 : 30;
 
     return trades.filter((t) => {
-      if (range !== 'all') {
+      if (selectedDateStr) {
+        if (t.entryDate !== selectedDateStr) return false;
+      } else if (range !== 'all') {
         if (!t.entryDate) return false;
         if (range === 'today') {
           if (t.entryDate !== todayStr) return false;
@@ -198,6 +219,12 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
           const tMs = new Date(t.entryDate).getTime();
           if (Number.isNaN(tMs) || nowMs - tMs > days * 86_400_000) return false;
         }
+      }
+      if (q) {
+        const matchSym = (t.instrument || '').toLowerCase().includes(q);
+        const matchStrat = (t.planName || '').toLowerCase().includes(q);
+        const matchSess = (t.session || '').toLowerCase().includes(q);
+        if (!matchSym && !matchStrat && !matchSess) return false;
       }
       if (strategyFilter !== 'ALL' && (t.planName || '').trim() !== strategyFilter) {
         return false;
@@ -213,7 +240,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       }
       return true;
     });
-  }, [trades, range, strategyFilter, symbolFilter, accountFilter]);
+  }, [trades, range, strategyFilter, symbolFilter, accountFilter, selectedDate, searchQuery]);
 
   const startingBalance = targetGoal > 0 ? targetGoal : 125000;
 
@@ -558,107 +585,91 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportDoc = () => {
+    const html = `<html><head><meta charset="utf-8"><title>Performance Report</title></head><body style="font-family:Inter,Arial,sans-serif;padding:24px;">
+      <h1>Trading Performance Report</h1>
+      <p><strong>Trades:</strong> ${analytics.total} | <strong>Win Rate:</strong> ${analytics.winRate.toFixed(1)}% | <strong>Net P&amp;L:</strong> ${fmtInr(analytics.netPnl)} | <strong>Profit Factor:</strong> ${analytics.profitFactor === Infinity ? '∞' : analytics.profitFactor.toFixed(2)} | <strong>Max Drawdown:</strong> -${fmtInr(analytics.maxDrawdown, false)}</p>
+      <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;width:100%;font-size:12px;">
+        <thead><tr><th>Date</th><th>Symbol</th><th>Side</th><th>Size</th><th>Entry</th><th>Exit</th><th>Net P&amp;L</th><th>Strategy</th></tr></thead>
+        <tbody>${filteredTrades.map((t) => `<tr><td>${t.entryDate} ${t.entryTime}</td><td>${t.instrument}</td><td>${t.direction}</td><td>${t.lots}</td><td>${t.entryPrice}</td><td>${t.exitPrice}</td><td>${fmtInr(t.pnl)}</td><td>${t.planName || '—'}</td></tr>`).join('')}</tbody>
+      </table></body></html>`;
+    const blob = new Blob([html], { type: 'application/msword' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `performance-report-${new Date().toISOString().slice(0, 10)}.doc`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const activeFilterCount =
+    (range !== 'all' ? 1 : 0) +
+    (strategyFilter !== 'ALL' ? 1 : 0) +
+    (symbolFilter !== 'ALL' ? 1 : 0) +
+    (accountFilter !== 'all' ? 1 : 0) +
+    (showCompare ? 1 : 0);
+
   return (
     <div className="w-full h-full flex-1 p-3 sm:p-6 lg:p-8 flex flex-col gap-4 sm:gap-6 overflow-y-auto bg-background text-foreground font-sans [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-      {/* 1. Header & Filters (OrdersView style) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-border/40 font-sans">
-        <div className="flex items-center gap-1 sm:gap-2.5">
-          <SidebarToggle className="-ml-2" />
+      {/* 1. Clean Header (no double collapse, no 41 Trades badge, single Download menu) */}
+      <div className="flex items-center justify-between gap-3 pb-2 border-b border-border/40 font-sans">
+        <div className="flex items-center gap-2">
+          <div className="sm:hidden">
+            <SidebarToggle className="-ml-2" />
+          </div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground font-sans">
             Performance
           </h1>
-          <Badge variant="secondary" className="text-[11px] font-sans tabular-nums font-medium rounded-md px-2 py-0">
-            {analytics.total} {analytics.total === 1 ? 'Trade' : 'Trades'}
-          </Badge>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={range} onValueChange={(v) => setRange(v as RangeKey)}>
-            <TabsList>
-              <TabsTrigger value="all" size="xs">
-                All Time
-              </TabsTrigger>
-              <TabsTrigger value="30d" size="xs">
-                30D
-              </TabsTrigger>
-              <TabsTrigger value="7d" size="xs">
-                7D
-              </TabsTrigger>
-              <TabsTrigger value="today" size="xs">
-                Today
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          <select
-            value={strategyFilter}
-            onChange={(e) => setStrategyFilter(e.target.value)}
-            aria-label="Filter by strategy"
-            className="h-8 rounded-xl border border-border/70 bg-card px-2.5 text-xs text-foreground outline-none cursor-pointer"
-          >
-            <option value="ALL">All Strategies</option>
-            {filterOptions.strategies.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={symbolFilter}
-            onChange={(e) => setSymbolFilter(e.target.value)}
-            aria-label="Filter by symbol"
-            className="h-8 rounded-xl border border-border/70 bg-card px-2.5 text-xs text-foreground outline-none cursor-pointer"
-          >
-            <option value="ALL">All Symbols</option>
-            {filterOptions.symbols.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value as AccountFilter)}
-            aria-label="Filter by account"
-            className="h-8 rounded-xl border border-border/70 bg-card px-2.5 text-xs text-foreground outline-none cursor-pointer"
-          >
-            <option value="all">All Accounts</option>
-            <option value="live">Live (Dhan)</option>
-            <option value="paper">Paper / Manual</option>
-          </select>
-
-          <Button
-            variant={showCompare ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setShowCompare((v) => !v)}
-            className="h-8 rounded-xl text-xs gap-1.5"
-          >
-            <ArrowsLeftRight className="size-3.5" />
-            Compare
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            className="h-8 rounded-xl text-xs gap-1.5"
-          >
-            <DownloadSimple className="size-3.5" />
-            CSV
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.print()}
-            className="h-8 rounded-xl text-xs gap-1.5"
-          >
-            <Printer className="size-3.5" />
-            PDF
-          </Button>
-        </div>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="h-8 rounded-xl text-xs gap-1.5">
+              <DownloadSimple className="size-3.5" />
+              <span>Download</span>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-44 p-1.5 rounded-xl border border-border/80 bg-popover shadow-xl flex flex-col gap-0.5 font-sans">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+            >
+              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#E5483F" />
+                <path d="M14 2v5h5" fill="#B82B23" />
+                <text x="12" y="16" textAnchor="middle" fill="#FFFFFF" fontSize="6.5" fontWeight="700" fontFamily="Inter,sans-serif">PDF</text>
+              </svg>
+              <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+            >
+              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                <path d="M6 2h8l5 5v11H6V2Z" fill="#E2E8F0" />
+                <path d="M14 2v5h5" fill="#94A3B8" />
+                <path d="M8 9h6M8 12h7" stroke="#16A34A" strokeWidth="1.5" strokeLinecap="round" />
+                <rect x="3" y="13" width="18" height="8" rx="2" fill="#16A34A" />
+                <text x="12" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="6" fontWeight="700" fontFamily="Inter,sans-serif">CSV</text>
+              </svg>
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportDoc}
+              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+            >
+              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#3B82F6" />
+                <path d="M14 2v5h5" fill="#93C5FD" />
+                <path d="M7.5 11h9M7.5 14h9M7.5 17h5.5" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <span>DOC</span>
+            </button>
+          </PopoverContent>
+        </Popover>
       </div>
 
       {!loading && analytics.total === 0 ? (
@@ -839,8 +850,8 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
             </Card>
           )}
 
-          {/* Kortix Underline Section Navigation Tabs */}
-          <div className="border-b border-border/60">
+          {/* Kortix Underline Section Navigation Tabs + Single Filter Button below KPI cards */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-1">
             <Tabs value={sectionTab} onValueChange={(v) => setSectionTab(v as SectionTab)}>
               <TabsList type="underline" className="gap-1">
                 <TabsTrigger value="overview" variant="underline" size="sm">
@@ -857,6 +868,204 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+
+            <div className="flex flex-wrap items-center gap-2 pb-1">
+              {selectedDate && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>{selectedDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
+                  <button type="button" onClick={() => setSelectedDate(undefined)} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+              {range !== 'all' && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>{range.toUpperCase()}</span>
+                  <button type="button" onClick={() => setRange('all')} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+              {strategyFilter !== 'ALL' && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>{strategyFilter}</span>
+                  <button type="button" onClick={() => setStrategyFilter('ALL')} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+              {symbolFilter !== 'ALL' && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>{symbolFilter}</span>
+                  <button type="button" onClick={() => setSymbolFilter('ALL')} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+              {accountFilter !== 'all' && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>{accountFilter === 'live' ? 'Live (Dhan)' : 'Paper'}</span>
+                  <button type="button" onClick={() => setAccountFilter('all')} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+              {showCompare && (
+                <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
+                  <span>Compare</span>
+                  <button type="button" onClick={() => setShowCompare(false)} className="hover:text-foreground cursor-pointer">
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              )}
+
+              <div className="relative flex items-center">
+                <MagnifyingGlass className="size-3.5 absolute left-2.5 text-muted-foreground pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search symbol..."
+                  className="h-8 w-36 sm:w-44 pl-8 pr-6 text-xs rounded-xl border border-border/70 bg-card text-foreground placeholder:text-muted-foreground outline-none focus:border-border transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant={selectedDate ? 'default' : 'outline'} size="sm" className="h-8 rounded-xl text-xs gap-1.5">
+                    <CalendarBlank className="size-3.5" />
+                    <span>
+                      {selectedDate
+                        ? selectedDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+                        : 'Date'}
+                    </span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-auto p-2 rounded-2xl border border-border/80 bg-popover shadow-xl">
+                  <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={setSelectedDate}
+                  />
+                  {selectedDate && (
+                    <div className="pt-2 border-t border-border/60 flex justify-end px-1">
+                      <Button variant="ghost" size="sm" onClick={() => setSelectedDate(undefined)} className="h-7 text-xs">
+                        Clear Date
+                      </Button>
+                    </div>
+                  )}
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-8 rounded-xl text-xs gap-1.5">
+                    <Funnel className="size-3.5" />
+                    <span>Filter</span>
+                    {activeFilterCount > 0 && (
+                      <Badge variant="secondary" className="text-[10px] font-sans tabular-nums px-1.5 py-0 rounded-md ml-0.5">
+                        {activeFilterCount}
+                      </Badge>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 p-4 rounded-2xl border border-border/80 bg-popover shadow-xl flex flex-col gap-3 font-sans">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-foreground">Filter Performance</span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRange('all');
+                          setStrategyFilter('ALL');
+                          setSymbolFilter('ALL');
+                          setAccountFilter('all');
+                          setShowCompare(false);
+                        }}
+                        className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Reset all
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Date Range</span>
+                    <Tabs value={range} onValueChange={(v) => setRange(v as RangeKey)}>
+                      <TabsList className="w-full">
+                        <TabsTrigger value="all" size="xs" className="flex-1">All</TabsTrigger>
+                        <TabsTrigger value="30d" size="xs" className="flex-1">30D</TabsTrigger>
+                        <TabsTrigger value="7d" size="xs" className="flex-1">7D</TabsTrigger>
+                        <TabsTrigger value="today" size="xs" className="flex-1">Today</TabsTrigger>
+                      </TabsList>
+                    </Tabs>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Strategy</span>
+                    <Select value={strategyFilter} onValueChange={(v) => setStrategyFilter(v ?? 'ALL')}>
+                      <SelectTrigger className="h-8 text-xs rounded-xl">
+                        <SelectValue placeholder="All Strategies" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">All Strategies</SelectItem>
+                        {filterOptions.strategies.map((s) => (
+                          <SelectItem key={s} value={s}>{s}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Symbol</span>
+                    <Select value={symbolFilter} onValueChange={(v) => setSymbolFilter(v ?? 'ALL')}>
+                      <SelectTrigger className="h-8 text-xs rounded-xl">
+                        <SelectValue placeholder="All Symbols" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">All Symbols</SelectItem>
+                        {filterOptions.symbols.map((s) => (
+                          <SelectItem key={s} value={s}>{s}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">Account</span>
+                    <Select value={accountFilter} onValueChange={(v) => setAccountFilter((v as AccountFilter) ?? 'all')}>
+                      <SelectTrigger className="h-8 text-xs rounded-xl">
+                        <SelectValue placeholder="All Accounts" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Accounts</SelectItem>
+                        <SelectItem value="live">Live (Dhan)</SelectItem>
+                        <SelectItem value="paper">Paper / Manual</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <Button
+                    variant={showCompare ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setShowCompare((v) => !v)}
+                    className="h-8 rounded-xl text-xs gap-1.5 w-full justify-center mt-1"
+                  >
+                    <ArrowsLeftRight className="size-3.5" />
+                    <span>Compare 30D vs Prior 30D</span>
+                  </Button>
+                </PopoverContent>
+              </Popover>
+            </div>
           </div>
 
           {sectionTab === 'overview' && (
@@ -902,13 +1111,18 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                 </Card>
               </div>
 
-              {/* Monochrome Activity & Returns Skyline */}
+              {/* Activity & Returns Heatmap (2D Extraordinary Cobalt-Indigo Palette) */}
               <ContributionSkyline
                 data={contributionDays}
                 unit="trade"
                 unitPlural="trades"
-                defaultView="3d"
-                palette="mono"
+                view="2d"
+                defaultView="2d"
+                showToggle={false}
+                palette={{
+                  light: ['#dbeafe', '#60a5fa', '#2563eb', '#1e1b4b'],
+                  dark: ['#1e293b', '#2563eb', '#38bdf8', '#f0f9ff'],
+                }}
               />
             </div>
           )}
@@ -1152,9 +1366,12 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                 </div>
                 <div className="divide-y divide-border/50">
                   {analytics.symbols.slice(0, 8).map((row) => (
-                    <div key={row.symbol} className="flex items-center justify-between py-2.5 text-sm">
-                      <span className="font-medium text-foreground truncate">{row.symbol}</span>
-                      <span className="font-sans tabular-nums font-medium text-foreground">
+                    <div key={row.symbol} className="flex items-center justify-between py-2.5 text-sm gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <StockSymbolIcon symbol={row.symbol} size="xs" className="shrink-0" />
+                        <span className="font-medium text-foreground truncate">{row.symbol}</span>
+                      </div>
+                      <span className="font-sans tabular-nums font-medium text-foreground shrink-0">
                         {fmtInr(row.pnl)}
                       </span>
                     </div>
@@ -1203,7 +1420,10 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                           {t.entryDate} {t.entryTime}
                         </TableCell>
                         <TableCell className="font-medium text-xs text-foreground">
-                          {t.instrument}
+                          <div className="flex items-center gap-2">
+                            <StockSymbolIcon symbol={t.instrument} size="xs" className="shrink-0" />
+                            <span>{t.instrument}</span>
+                          </div>
                         </TableCell>
                         <TableCell className="text-xs">
                           <Badge variant="secondary" className="text-[10px] font-medium rounded-md">
