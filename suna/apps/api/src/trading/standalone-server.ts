@@ -735,6 +735,23 @@ const proactiveTimer = setInterval(() => {
 }, 15_000);
 proactiveTimer.unref?.();
 
+process.on('uncaughtException', (err) => {
+  console.error('[StandaloneServer] uncaughtException (kept alive):', err?.message || err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[StandaloneServer] unhandledRejection (kept alive):', reason);
+});
+
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
+server.requestTimeout = 45_000;
+server.on('clientError', (err, socket) => {
+  if (socket.writable && !socket.destroyed) {
+    socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+  }
+});
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`\n======================================================`);
   console.log(`🚀 FreeLLMAPI Standalone Gateway is RUNNING!`);

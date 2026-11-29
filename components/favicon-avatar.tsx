@@ -1,8 +1,8 @@
 'use client';
 
 import { Avatar, AvatarFallback, AvatarImage } from './avatar';
-import { faviconUrlForValue } from '../lib/favicon';
-import { cn } from '../lib/utils';
+import { faviconUrlForValue } from '../suna/packages/ui/src/lib/favicon';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { GlobeIcon as Globe } from '@phosphor-icons/react';
 
 const SIZE_MAP = {

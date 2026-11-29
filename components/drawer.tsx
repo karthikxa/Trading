@@ -9,16 +9,16 @@ import {
   openState,
   stateRender,
   useNativeButton,
-} from '../lib/base-ui-compat';
-import { usePortalContainer } from '../lib/portal-container';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { usePortalContainer } from '../suna/packages/ui/src/lib/portal-container';
 import {
   DialogDepthProvider,
   dialogContentZ,
   dialogOverlayZ,
   useDialogDepth,
   useDialogRootLayer,
-} from '../lib/z-stack';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/z-stack';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type DrawerDirection = 'top' | 'bottom' | 'left' | 'right';
 

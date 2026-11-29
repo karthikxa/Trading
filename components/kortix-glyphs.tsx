@@ -13,8 +13,8 @@ import type { Icon, IconProps } from '@phosphor-icons/react';
 import { PIXEL_KORTIX_ROWS } from '@kortix/shared/pixel-mark';
 import { createElement, forwardRef, useId } from 'react';
 
-import { cn } from '../lib/utils';
-import { useUiBrand, type UiBrand } from '../providers/ui-provider';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { useUiBrand, type UiBrand } from '../suna/packages/ui/src/providers/ui-provider';
 
 /** The Kortix symbol path, 30 x 25 (apps/web/public/kortix-symbol.svg). */
 const SYMBOL_PATH =

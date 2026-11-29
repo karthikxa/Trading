@@ -4,7 +4,7 @@ import { EmojiPicker as Frimousse } from 'frimousse';
 
 import Hint from './hint';
 import Loading from './loading';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 export interface EmojiSelection {
   emoji: string;

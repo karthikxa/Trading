@@ -69,6 +69,14 @@ app.route('/', workspaceBridgeApp);
 
 installHttpErrors(app);
 
+process.on('uncaughtException', (err) => {
+  logger.error({ err: err?.message || err }, '[lean-server] uncaughtException (kept alive)');
+});
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ reason: String(reason) }, '[lean-server] unhandledRejection (kept alive)');
+});
+
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: config.PORT,

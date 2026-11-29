@@ -1,6 +1,6 @@
 'use client';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { AnimatePresence, m, MotionConfig, Transition, Variant, Variants } from 'motion/react';
 import * as React from 'react';
 import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react';

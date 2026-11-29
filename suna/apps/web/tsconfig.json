@@ -19,7 +19,8 @@
     "paths": {
       "@/*": ["./src/*"],
       "@/features/*": ["./src/features/*"],
-      "@/.source": ["./.source/server"]
+      "@/.source": ["./.source/server"],
+      "@kortix-components/*": ["../../../components/*"]
     }
   },
   "include": [

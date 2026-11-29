@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { JournalTrade } from './types';
-import { Card } from '@kortix/ui/card';
-import { Badge } from '@kortix/ui/badge';
+import { Card } from '@kortix-components/card';
+import { Badge } from '@kortix-components/badge';
 
 interface WeeklyBreakdownCardProps {
   trades: JournalTrade[];
@@ -66,38 +66,38 @@ export function WeeklyBreakdownCard({
   };
 
   return (
-    <Card className="bg-white border-zinc-200/90 rounded-2xl p-4 sm:p-6 shadow-2xs flex flex-col gap-4 font-sans h-full">
-      <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-        <h2 className="text-sm font-bold text-zinc-950 tracking-tight">Weekly Breakdown</h2>
-        <Badge variant="secondary" className="font-sans text-xs font-medium text-zinc-600 bg-zinc-100/90 border border-zinc-200/80 px-2.5 py-0.5 rounded-lg tracking-normal">
+    <Card className="bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-4 font-sans h-full">
+      <div className="flex items-center justify-between border-b border-border/60 pb-3">
+        <h2 className="text-[13px] font-semibold text-foreground tracking-tight">Weekly Breakdown</h2>
+        <Badge variant="secondary" className="font-sans text-[11px] font-medium text-muted-foreground bg-muted/60 border border-border/60 px-2.5 py-0.5 rounded-lg tracking-normal">
           4 Weeks
         </Badge>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5 flex-1 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 items-stretch">
         {weeks.map((w) => {
           return (
             <Card
               key={w.name}
-              className={`p-3.5 sm:p-4 rounded-xl border flex flex-col justify-between transition-all select-none shadow-none ${
+              className={`p-4 rounded-xl border flex flex-col justify-between transition-all select-none shadow-none ${
                 w.active
-                  ? 'border-zinc-950/25 bg-white shadow-2xs'
-                  : 'border-zinc-200/70 bg-zinc-50/40 hover:bg-zinc-50 hover:border-zinc-300'
+                  ? 'border-foreground/20 bg-card shadow-2xs'
+                  : 'border-border/60 bg-muted/25 hover:bg-muted/45 hover:border-border'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-zinc-700">{w.name}</span>
-                <span className="text-[10px] font-sans tabular-nums text-zinc-400">
+                <span className="text-xs font-semibold text-foreground/90">{w.name}</span>
+                <span className="text-[10px] font-mono tabular-nums text-muted-foreground">
                   {w.active ? 'Current' : `Day ${w.rangeLabel}`}
                 </span>
               </div>
 
               <div className="mt-4 flex flex-col gap-0.5">
-                <span className="text-[11px] font-sans tabular-nums text-zinc-400">
+                <span className="text-[11px] font-sans tabular-nums text-muted-foreground">
                   {w.days} · {w.tradeCount} {w.tradeCount === 1 ? 'trade' : 'trades'}
                 </span>
                 <span
-                  className={`text-sm sm:text-base font-sans tabular-nums font-medium tracking-tight ${
+                  className={`text-sm sm:text-base font-mono tabular-nums font-semibold tracking-tight ${
                     w.tradeCount === 0
                       ? 'text-zinc-400'
                       : w.pnl > 0

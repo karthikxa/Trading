@@ -15,7 +15,7 @@ import {
 import { Input, type InputProps } from './input';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { ScrollArea } from './scroll-area';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type PhoneInputProps = Omit<React.ComponentProps<'input'>, 'onChange' | 'value' | 'ref'> &
   Omit<RPNInput.Props<typeof RPNInput.default>, 'onChange'> & {

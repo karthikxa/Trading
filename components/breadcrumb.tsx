@@ -1,8 +1,8 @@
 import { DotsThreeIcon as MoreHorizontal } from '@phosphor-icons/react';
-import { Slot } from '../lib/base-ui-compat';
+import { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';
 import * as React from 'react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { LineVerticalIcon as HiOutlineSlash } from '@phosphor-icons/react';
 
 function Breadcrumb({ ...props }: React.ComponentProps<'nav'>) {

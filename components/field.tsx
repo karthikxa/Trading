@@ -3,7 +3,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 
 import { Label } from './label';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (

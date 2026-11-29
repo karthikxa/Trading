@@ -2,7 +2,7 @@ import { PlusIcon } from '@phosphor-icons/react';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { DEFAULT_ICON_WEIGHT } from '../lib/icon-config';
+import { DEFAULT_ICON_WEIGHT } from '../suna/packages/ui/src/lib/icon-config';
 import { DEFAULT_ICON_SIZE, IconProvider } from './icon-provider';
 
 describe('IconProvider', () => {

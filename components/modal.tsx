@@ -45,21 +45,21 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
-import { Close } from '../icons/close';
+import { Close } from '../suna/packages/ui/src/icons/close';
 import {
   asChildRender,
   openState,
   stateRender,
   type LegacyDismissEvent,
-} from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   dialogContentZ,
   dialogOverlayZ,
   hasOpenFloatingLayer,
   isFloatingLayerTarget,
   useDialogDepth,
-} from '../lib/z-stack';
+} from '../suna/packages/ui/src/lib/z-stack';
 import { Button } from './button';
 import {
   Dialog,

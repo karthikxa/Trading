@@ -19,10 +19,10 @@ import {
 import { JournalTrade } from './types';
 import { getDayNote, saveDayNote } from './storage';
 import { TradingPairIcon } from './TradingPairIcon';
-import { Button } from '@kortix/ui';
-import { Badge } from '@kortix/ui';
-import { Tabs, TabsList, TabsTrigger } from '@kortix/ui';
-import Hint from '@kortix/ui/hint';
+import { Button } from '@kortix-components/button';
+import { Badge } from '@kortix-components/badge';
+import { Tabs, TabsList, TabsTrigger } from '@kortix-components/tabs';
+import Hint from '@kortix-components/hint';
 import { SidebarGlyph } from '@kortix/ui/icons';
 import { cn } from '@kortix/ui/lib/utils';
 import { formatSimpleTime } from '@/features/trading/dhanOrdersSync';

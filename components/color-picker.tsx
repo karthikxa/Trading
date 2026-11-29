@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from 'react';
 
 import { COLOR_DOT, COLOR_DOT_RAINBOW, CustomColor } from './glyph-picker';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * A colour picker panel with the same shape as the project icon picker's

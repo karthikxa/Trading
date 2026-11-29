@@ -127,10 +127,14 @@ export const DHAN_CATALOG_ENTRY: CatalogEntry = {
 };
 
 export function catalogEntryKindLabel(entry: CatalogEntry): string {
-  if (entry?.slug === 'dhan') return 'Composio';
+  if (entry?.slug === 'dhan') return 'Trading & Finance';
+  const categories = entry?.connector?.categories;
+  if (Array.isArray(categories) && categories.length > 0 && categories[0]) {
+    return categories[0];
+  }
   switch (entry?.connector?.kind) {
     case 'composio':
-      return 'Composio';
+      return entry?.connector?.oneClick ? 'One-click' : 'App';
     case 'kortix':
       return 'Kortix';
     case 'mcp':
@@ -138,7 +142,7 @@ export function catalogEntryKindLabel(entry: CatalogEntry): string {
     case 'graphql':
       return 'GraphQL';
     default:
-      return 'API';
+      return 'Integration';
   }
 }
 

@@ -372,10 +372,18 @@ export async function POST(req: NextRequest) {
     }
 
     recordDhanCall();
+    if (serverDhanCache.size > 60) {
+      const now = Date.now();
+      for (const [k, v] of serverDhanCache.entries()) {
+        if (now - v.timestamp > 300_000) serverDhanCache.delete(k);
+      }
+      if (serverDhanCache.size > 60) serverDhanCache.clear();
+    }
     const res = await fetch(endpoint, {
       method: action === 'cancel_order' ? 'DELETE' : 'POST',
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12_000),
     });
 
     const data = await res.json().catch(() => ({}));

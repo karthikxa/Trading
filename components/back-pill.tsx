@@ -1,6 +1,6 @@
 import { CaretLeftIcon } from '@phosphor-icons/react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * The top-left way out of a full-screen surface (settings, account hub, /new):

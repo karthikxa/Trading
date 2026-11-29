@@ -1,9 +1,9 @@
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Slot } from '../lib/base-ui-compat';
+import { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';
 import * as React from 'react';
 
 import { Separator } from './separator';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 function ItemGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (

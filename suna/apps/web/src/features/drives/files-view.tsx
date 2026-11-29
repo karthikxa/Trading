@@ -75,7 +75,7 @@ export function FilesView({ projectId }: { projectId: string }) {
   const drive = useProjectDrive(projectId, availability.enabled);
   const router = useRouter();
 
-  // Fast 250ms fallback guard so Drive page never spins or feels unresponsive
+  // Fast 250ms fallback guard so Drive page keeps skeleton while loading
   const [fastFallbackReady, setFastFallbackReady] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setFastFallbackReady(true), 250);

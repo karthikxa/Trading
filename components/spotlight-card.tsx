@@ -1,6 +1,6 @@
 'use client';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import React, { useRef, useState } from 'react';
 
 interface SpotlightCardProps {

@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { JournalTrade } from './types';
-import { Card } from '@kortix/ui/card';
-import { Badge } from '@kortix/ui/badge';
+import { Card } from '@kortix-components/card';
+import { Badge } from '@kortix-components/badge';
 
 interface MonthlySummaryCardProps {
   trades: JournalTrade[];
@@ -54,25 +54,25 @@ export function MonthlySummaryCard({ trades, monthLabel }: MonthlySummaryCardPro
   };
 
   const pnlColorClass = (val: number) => {
-    if (val > 0) return 'text-emerald-600';
-    if (val < 0) return 'text-rose-600';
-    return 'text-zinc-600';
+    if (val > 0) return 'text-emerald-600 dark:text-emerald-400';
+    if (val < 0) return 'text-rose-600 dark:text-rose-400';
+    return 'text-muted-foreground';
   };
 
   return (
-    <Card className="bg-white border-zinc-200/90 rounded-2xl p-4 sm:p-6 shadow-2xs flex flex-col gap-4 font-sans h-auto">
-      <div className="flex items-center justify-between border-b border-zinc-100 pb-3">
-        <h2 className="text-sm font-bold text-zinc-950 tracking-tight">Monthly Summary</h2>
-        <Badge variant="secondary" className="font-sans text-xs font-medium text-zinc-600 bg-zinc-100/90 border border-zinc-200/80 px-2.5 py-0.5 rounded-lg tracking-normal">
+    <Card className="bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-4 font-sans h-auto">
+      <div className="flex items-center justify-between border-b border-border/60 pb-3">
+        <h2 className="text-[13px] font-semibold text-foreground tracking-tight">Monthly Summary</h2>
+        <Badge variant="secondary" className="font-sans text-[11px] font-medium text-muted-foreground bg-muted/60 border border-border/60 px-2.5 py-0.5 rounded-lg tracking-normal">
           {monthLabel || 'Performance Metrics'}
         </Badge>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start flex-1">
-        {/* Left: Bar Chart of R-distribution in black & white (7 cols) */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start flex-1">
+        {/* Left: Bar Chart of R-distribution (7 cols) */}
         <div className="md:col-span-7 flex flex-col justify-end pt-1">
           {/* Bars area */}
-          <div className="flex items-end justify-between gap-3 h-28 px-2 border-b border-zinc-200/80 pb-1">
+          <div className="flex items-end justify-between gap-3 h-28 px-2 border-b border-border/60 pb-1">
             {buckets.map((b) => {
               const heightPct = b.count > 0 ? Math.max(16, Math.round((b.count / maxCount) * 100)) : 6;
               return (
@@ -82,14 +82,14 @@ export function MonthlySummaryCard({ trades, monthLabel }: MonthlySummaryCardPro
                   title={`${b.label}: ${b.count} ${b.count === 1 ? 'trade' : 'trades'}`}
                 >
                   <span
-                    className={`text-[10px] font-sans tabular-nums font-semibold transition-opacity ${b.count > 0 ? 'text-zinc-600 opacity-100' : 'text-zinc-400 opacity-0 group-hover:opacity-100'
+                    className={`text-[10px] font-mono tabular-nums font-semibold transition-opacity ${b.count > 0 ? 'text-foreground/80 opacity-100' : 'text-muted-foreground opacity-0 group-hover:opacity-100'
                       }`}
                   >
                     {b.count}
                   </span>
                   <div
                     style={{ height: `${heightPct}%` }}
-                    className={`w-full max-w-[40px] rounded-t-md transition-all shadow-2xs ${b.count > 0 ? 'bg-zinc-950 hover:bg-zinc-800' : 'bg-zinc-200/80'
+                    className={`w-full max-w-[40px] rounded-t-md transition-all shadow-2xs ${b.count > 0 ? 'bg-foreground hover:bg-foreground/80' : 'bg-muted/70'
                       }`}
                   />
                 </div>

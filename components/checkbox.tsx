@@ -3,8 +3,8 @@
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox';
 import * as React from 'react';
 
-import { checkedState, useLabelReentryGuard } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { checkedState, useLabelReentryGuard } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type CheckboxVariant = 'blue' | 'black';
 

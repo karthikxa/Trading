@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { Dialog, DialogClose, DialogPopup, DialogTitle } from '@kortix/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@kortix-components/dialog';
 
 export interface LightboxImage {
   url: string;
@@ -34,9 +34,9 @@ export function ChartLightbox({ image, onClose }: ChartLightboxProps) {
 
   return (
     <Dialog open={!!image} onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup
-        showCloseButton={false}
-        className="flex items-center justify-center w-auto max-w-[96vw] sm:max-w-[96vw] max-h-[94vh] p-1 bg-white border border-zinc-200/90 rounded-2xl shadow-2xl gap-0 overflow-hidden"
+      <DialogContent
+        hideCloseButton
+        className="flex items-center justify-center w-auto max-w-[96vw] sm:max-w-[96vw] max-h-[94vh] p-1 bg-card border border-border/80 rounded-2xl shadow-2xl gap-0 overflow-hidden"
       >
         <DialogTitle className="sr-only">
           {image?.title || 'Chart Preview'}
@@ -66,7 +66,7 @@ export function ChartLightbox({ image, onClose }: ChartLightboxProps) {
             className="block max-w-none h-auto max-h-[calc(94vh-8px)] object-contain rounded-xl bg-white select-none"
           />
         )}
-      </DialogPopup>
+      </DialogContent>
     </Dialog>
   );
 }

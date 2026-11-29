@@ -3,10 +3,10 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import * as React from 'react';
 
-import { Close } from '../icons/close';
-import { VisuallyHidden } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
-import { dialogOverlayZ, useDialogDepth } from '../lib/z-stack';
+import { Close } from '../suna/packages/ui/src/icons/close';
+import { VisuallyHidden } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { dialogOverlayZ, useDialogDepth } from '../suna/packages/ui/src/lib/z-stack';
 import { Button } from './button';
 import { DialogClose, DialogPopup, DialogPortal, DialogTrigger, type DialogContentBaseProps } from './dialog';
 

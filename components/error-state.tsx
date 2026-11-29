@@ -28,7 +28,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from './empty';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   WarningIcon as DangerTriangleSolid,
   type Icon as IconMynauiType,

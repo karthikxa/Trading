@@ -4,7 +4,7 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import * as React from 'react';
 
 import { cva, VariantProps } from 'class-variance-authority';
-import { Close } from '../icons/close';
+import { Close } from '../suna/packages/ui/src/icons/close';
 import {
   asChildRender,
   composeRefs,
@@ -16,17 +16,17 @@ import {
   useDismissRoot,
   useNativeButton,
   type DismissHandlers,
-} from '../lib/base-ui-compat';
-import { withPortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { withPortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   dialogContentZ,
   DialogDepthProvider,
   dialogOverlayZ,
   useDialogDepth,
   useDialogRootLayer,
-} from '../lib/z-stack';
-import { useUiStrings } from '../providers/ui-provider';
+} from '../suna/packages/ui/src/lib/z-stack';
+import { useUiStrings } from '../suna/packages/ui/src/providers/ui-provider';
 import { buttonVariants } from './button';
 import { triggerVariants, type TriggerVariantProps } from './trigger-variants';
 

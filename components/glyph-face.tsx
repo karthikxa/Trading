@@ -22,7 +22,7 @@ import { createElement, forwardRef, useEffect, useSyncExternalStore } from 'reac
 
 import { isProjectGlyphName } from '@kortix/shared';
 import { KORTIX_GLYPH_COMPONENTS } from './kortix-glyphs';
-import { ICON_WEIGHTS } from '../lib/icon-config';
+import { ICON_WEIGHTS } from '../suna/packages/ui/src/lib/icon-config';
 
 type GlyphPaths = Readonly<Record<string, string>>;
 

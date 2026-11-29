@@ -18,8 +18,8 @@
 
 import { shouldTypeOnChange, TYPE_SPEED_MS } from './typed-title-logic';
 import { TypingAnimation } from './typing-animation';
-import { cn } from '../lib/utils';
-import { useReducedMotion } from '../lib/reduced-motion';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { useReducedMotion } from '../suna/packages/ui/src/lib/reduced-motion';
 import { useCallback, useState } from 'react';
 
 export { TYPE_SPEED_MS };

@@ -3,7 +3,7 @@
 import { PIXEL_KORTIX_ROWS } from '@kortix/shared/pixel-mark';
 import { useId, type ComponentPropsWithoutRef } from 'react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * The Kortix symbol on a 12 × 10 grid: `#` a full cell, `+` a curve cell drawn

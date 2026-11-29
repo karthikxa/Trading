@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from './button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from './disclosure';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { CaretRightIcon } from '@phosphor-icons/react';
 
 export interface FileTreeProps {

@@ -5,7 +5,7 @@ import {
   inputSurfaceClasses,
   inputTransitionClasses,
 } from './input';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import * as React from 'react';
 import { useImperativeHandle } from 'react';
 

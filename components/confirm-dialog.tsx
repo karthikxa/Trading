@@ -26,8 +26,8 @@ import {
   AlertDialogTitle,
 } from './alert-dialog';
 import { buttonVariants } from './button';
-import { useUiStrings } from '../providers/ui-provider';
-import { cn } from '../lib/utils';
+import { useUiStrings } from '../suna/packages/ui/src/providers/ui-provider';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 interface ConfirmDialogProps {
   open: boolean;

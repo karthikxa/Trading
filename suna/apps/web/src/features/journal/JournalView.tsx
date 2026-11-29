@@ -16,9 +16,11 @@ import { WeeklyBreakdownCard } from './WeeklyBreakdownCard';
 import { DayDetailsDrawer } from './DayDetailsDrawer';
 import { AddTradeView } from './AddTradeView';
 import { TradeDetailView } from './TradeDetailView';
-import { Button } from '@kortix/ui';
+import { Button } from '@kortix-components/button';
+import { Card } from '@kortix-components/card';
+import { Badge } from '@kortix-components/badge';
 import { SidebarToggle } from '@kortix/ui/workspace';
-import Hint from '@kortix/ui/hint';
+import Hint from '@kortix-components/hint';
 import { SidebarGlyph } from '@kortix/ui/icons';
 
 interface JournalViewProps {
@@ -154,7 +156,7 @@ export default function JournalView({ projectId }: JournalViewProps) {
       if (document.visibilityState === 'visible') {
         handleSyncDhan(true);
       }
-    }, 5000);
+    }, 60000);
 
     return () => {
       isMounted = false;
@@ -360,6 +362,86 @@ export default function JournalView({ projectId }: JournalViewProps) {
                   <SidebarToggle className="-ml-2" />
                   <h1 className="text-foreground text-lg font-medium">Journal</h1>
                 </div>
+
+                {/* Kortix KPI Summary Strip */}
+                {(() => {
+                  const total = monthTrades.length;
+                  const netPnl = monthTrades.reduce((acc, t) => acc + (t.pnl || 0), 0);
+                  const wins = monthTrades.filter((t) => t.pnl > 0).length;
+                  const winRate = total > 0 ? Math.round((wins / total) * 100) : 0;
+                  const avgR = total > 0 ? monthTrades.reduce((acc, t) => acc + (t.returnR ?? 0), 0) / total : 0;
+                  const activeDays = new Set(monthTrades.map((t) => t.entryDate).filter(Boolean)).size;
+                  const fmtPnl =
+                    netPnl === 0
+                      ? '₹0.00'
+                      : `${netPnl > 0 ? '+' : '-'}₹${Math.abs(netPnl).toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`;
+                  return (
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                      <Card className="bg-card border-border/70 rounded-2xl px-4 py-3.5 shadow-2xs flex flex-col gap-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-muted-foreground">Month Net P&amp;L</span>
+                          <Badge variant="secondary" className="text-[10px] font-normal px-1.5 py-0 rounded-md">
+                            {monthLabel}
+                          </Badge>
+                        </div>
+                        <span
+                          className={`text-lg font-mono tabular-nums font-semibold tracking-tight ${
+                            netPnl > 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : netPnl < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-foreground'
+                          }`}
+                        >
+                          {fmtPnl}
+                        </span>
+                      </Card>
+
+                      <Card className="bg-card border-border/70 rounded-2xl px-4 py-3.5 shadow-2xs flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">Win Rate</span>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-lg font-mono tabular-nums font-semibold tracking-tight text-foreground">
+                            {total > 0 ? `${winRate}%` : '—'}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground font-mono tabular-nums">
+                            {wins}W / {total - wins}L
+                          </span>
+                        </div>
+                      </Card>
+
+                      <Card className="bg-card border-border/70 rounded-2xl px-4 py-3.5 shadow-2xs flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">Executed Trades</span>
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-lg font-mono tabular-nums font-semibold tracking-tight text-foreground">
+                            {total}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground font-sans">
+                            across {activeDays} {activeDays === 1 ? 'day' : 'days'}
+                          </span>
+                        </div>
+                      </Card>
+
+                      <Card className="bg-card border-border/70 rounded-2xl px-4 py-3.5 shadow-2xs flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">Expectancy (Avg R)</span>
+                        <span
+                          className={`text-lg font-mono tabular-nums font-semibold tracking-tight ${
+                            avgR > 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : avgR < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-foreground'
+                          }`}
+                        >
+                          {total > 0 ? `${avgR >= 0 ? '+' : ''}${avgR.toFixed(2)}R` : '—'}
+                        </span>
+                      </Card>
+                    </div>
+                  );
+                })()}
+
                 {/* Big Monthly Calendar with Boxes */}
                 <TradingCalendar
                   currentYear={currentYear}

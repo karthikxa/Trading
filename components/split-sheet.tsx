@@ -54,11 +54,11 @@
  */
 
 import { XIcon } from '@phosphor-icons/react';
-import { Slot } from '../lib/base-ui-compat';
+import { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';
 import * as React from 'react';
 
-import { cn } from '../lib/utils';
-import { hasOpenFloatingLayer } from '../lib/z-stack';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { hasOpenFloatingLayer } from '../suna/packages/ui/src/lib/z-stack';
 import { Button } from './button';
 import Hint from './hint';
 import { triggerVariants, type TriggerVariantProps } from './trigger-variants';

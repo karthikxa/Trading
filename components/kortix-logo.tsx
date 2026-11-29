@@ -1,7 +1,7 @@
 'use client';
 
-import { cn } from '../lib/utils';
-import { useUiBrand } from '../providers/ui-provider';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { useUiBrand } from '../suna/packages/ui/src/providers/ui-provider';
 import type { ComponentPropsWithoutRef } from 'react';
 
 export type KortixLogoVariant = 'icon' | 'brandmark';

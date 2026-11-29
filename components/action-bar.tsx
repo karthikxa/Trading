@@ -37,8 +37,8 @@ import { XIcon } from '@phosphor-icons/react';
 import { m } from 'motion/react';
 import { type ReactNode, useSyncExternalStore } from 'react';
 
-import { useReducedMotion } from '../lib/reduced-motion';
-import { cn } from '../lib/utils';
+import { useReducedMotion } from '../suna/packages/ui/src/lib/reduced-motion';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { Button } from './button';
 import { ButtonGroup } from './button-group';
 import { SessionDotMatrix } from './dot-matrix/session-dot-matrix';

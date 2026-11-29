@@ -1,12 +1,12 @@
 'use client';
 
 import { Button } from './button';
-import { useProximityHover } from '../hooks/use-proximity-hover';
-import { fontWeights } from '../lib/font-weight';
-import { useIcon, type IconComponent } from '../lib/icon-context';
-import { useUiLink } from '../providers/ui-provider';
-import { spring } from '../lib/springs';
-import { cn } from '../lib/utils';
+import { useProximityHover } from '../suna/packages/ui/src/hooks/use-proximity-hover';
+import { fontWeights } from '../suna/packages/ui/src/lib/font-weight';
+import { useIcon, type IconComponent } from '../suna/packages/ui/src/lib/icon-context';
+import { useUiLink } from '../suna/packages/ui/src/providers/ui-provider';
+import { spring } from '../suna/packages/ui/src/lib/springs';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { AnimatePresence, m } from 'motion/react';
 import {
   Children,

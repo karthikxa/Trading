@@ -1,5 +1,5 @@
 import { Badge } from './badge';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * THE count beside a label: a sidebar row, a tab, a menu item, a button. The

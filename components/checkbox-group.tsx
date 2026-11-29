@@ -3,7 +3,7 @@
 import * as React from 'react';
 
 import { Checkbox } from './checkbox';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type CheckboxGroupContextValue = {
   value: Set<string>;

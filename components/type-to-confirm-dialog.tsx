@@ -37,7 +37,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 
-import { useUiStrings } from '../providers/ui-provider';
+import { useUiStrings } from '../suna/packages/ui/src/providers/ui-provider';
 import { Button } from './button';
 import { Input } from './input';
 import { Label } from './label';

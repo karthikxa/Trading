@@ -15,5 +15,7 @@ done
 
 export PORT="${PORT:-10000}"
 export HOSTNAME=0.0.0.0
-export NODE_OPTIONS="--max-old-space-size=300"
+export MALLOC_ARENA_MAX=2
+export UV_THREADPOOL_SIZE=2
+export NODE_OPTIONS="--max-old-space-size=440"
 exec node apps/web/.next/standalone/apps/web/server.js

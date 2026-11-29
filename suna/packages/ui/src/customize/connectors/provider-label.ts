@@ -16,7 +16,7 @@ import type { AdminConnector } from '@kortix/sdk';
  * deliberate: when `connectors-view.tsx` is retired, this module does not move.
  */
 export function providerLabel(p: AdminConnector['provider']): string {
-  if (p === 'composio') return 'Composio';
+  if (p === 'composio') return 'App';
   if (p === 'pipedream') return 'Pipedream';
   if (p === 'channel') return 'Channel';
   if (p === 'computer') return 'Computer';

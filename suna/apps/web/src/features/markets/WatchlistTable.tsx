@@ -10,7 +10,10 @@ import { openSearch } from './SearchCommand';
 import TvTickerTag from './TvTickerTag';
 import { resolveTradingViewSymbol } from './symbol-resolver';
 import { getLocalTrades } from '../journal/storage';
-import { cn, Card, Button, Badge } from '@kortix/ui';
+import { cn } from '@kortix/ui';
+import { Card } from '@kortix-components/card';
+import { Button } from '@kortix-components/button';
+import { Badge } from '@kortix-components/badge';
 import {
   Table,
   TableBody,
@@ -18,7 +21,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@kortix/ui/table';
+} from '@kortix-components/table';
 
 interface WatchlistTableProps {
   onSelectSymbol?: (symbol: string, name?: string, exchange?: string) => void;

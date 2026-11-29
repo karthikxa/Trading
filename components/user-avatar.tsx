@@ -2,7 +2,7 @@
 
 import { Hint } from './hint';
 import { Avatar, AvatarFallback, AvatarImage } from './avatar';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { AVATAR_INK, avatarFill } from '@kortix/shared';
 import * as React from 'react';
 

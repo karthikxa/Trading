@@ -7,7 +7,7 @@ import { glyphFace } from './glyph-face';
 import { glyphForeground, glyphStyle, glyphTint } from './glyph-tint';
 import { FULL_BLEED_BORDER, useFullBleedGlyph } from './kortix-glyphs';
 import type { Icon } from './kortix-icons';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { chalkColors } from '@kortix/shared';
 import { type Icon as IconType } from '@phosphor-icons/react';
 

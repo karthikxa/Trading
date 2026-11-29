@@ -1,6 +1,6 @@
 'use client';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import React from 'react';
 
 export type TextShimmerProps = {

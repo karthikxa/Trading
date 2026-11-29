@@ -1,13 +1,13 @@
 'use client';
 
-import { CODE_SETTLE_MS, useSettledValue } from '../lib/settle';
+import { CODE_SETTLE_MS, useSettledValue } from '../suna/packages/ui/src/lib/settle';
 import { Button } from './button';
 import { ButtonGroup } from './button-group';
 import Hint from './hint';
 import { KortixLoader } from './kortix-loader';
 import { renderMermaidSvg, zoomAtPoint } from './mermaid-render';
 import { Modal, ModalBody, ModalClose, ModalContent, ModalTitle } from './modal';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   CheckIcon as Check,
   ArrowsOutSimpleIcon as Maximize2,
@@ -16,7 +16,7 @@ import {
   MagnifyingGlassPlusIcon as ZoomIn,
   MagnifyingGlassMinusIcon as ZoomOut,
 } from '@phosphor-icons/react';
-import { Copy } from '../icons/copy';
+import { Copy } from '../suna/packages/ui/src/icons/copy';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 interface MermaidRendererProps {

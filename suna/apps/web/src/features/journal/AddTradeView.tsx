@@ -25,20 +25,20 @@ import {
   TabsList,
   TabsContent as TabsPanel,
   TabsTrigger as TabsTab,
-} from '@kortix/ui';
-import { Field, FieldLabel } from '@kortix/ui/field';
-import { Input } from '@kortix/ui/input';
-import { Textarea } from '@kortix/ui/textarea';
-import { Button } from '@kortix/ui/button';
-import { Badge } from '@kortix/ui/badge';
-import { Card } from '@kortix/ui/card';
+} from '@kortix-components/tabs';
+import { Field, FieldLabel } from '@kortix-components/field';
+import { Input } from '@kortix-components/input';
+import { Textarea } from '@kortix-components/textarea';
+import { Button } from '@kortix-components/button';
+import { Badge } from '@kortix-components/badge';
+import { Card } from '@kortix-components/card';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@kortix/ui/select';
+} from '@kortix-components/select';
 
 interface AddTradeViewProps {
   onBack: () => void;

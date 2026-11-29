@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { captureException } from '../lib/telemetry';
+import { captureException } from '../suna/packages/ui/src/lib/telemetry';
 
 export type ErrorBoundaryFallback = (props: { error: Error; reset: () => void }) => React.ReactNode;
 

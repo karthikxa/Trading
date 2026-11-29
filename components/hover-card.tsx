@@ -13,10 +13,10 @@ import {
   type DismissHandlers,
   type LegacyPositionProps,
   FLOATING_LAYER_ATTR,
-} from '../lib/base-ui-compat';
-import { withPortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
-import { floatingZ, useDialogDepth } from '../lib/z-stack';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { withPortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { floatingZ, useDialogDepth } from '../suna/packages/ui/src/lib/z-stack';
 import { FLOATING_PANEL, FLOATING_PANEL_SURFACE } from './menu-recipe';
 
 const HoverCardPortal = withPortalContainer(HoverCardPrimitive.Portal);

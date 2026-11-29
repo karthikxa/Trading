@@ -7,8 +7,8 @@ import {
   openState,
   stateRender,
   useNativeButton,
-} from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   makeMenuCheckboxItem,
   makeMenuItem,

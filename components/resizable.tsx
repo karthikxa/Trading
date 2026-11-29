@@ -3,7 +3,7 @@
 import * as React from 'react';
 import * as ResizablePrimitive from 'react-resizable-panels';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { RESIZE_SEAM_CLASS } from './resize-seam';
 
 function ResizablePanelGroup({

@@ -1,4 +1,4 @@
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 const R = 7;
 const CIRCUMFERENCE = 2 * Math.PI * R;

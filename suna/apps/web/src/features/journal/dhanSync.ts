@@ -570,14 +570,14 @@ async function syncDhanTradesToJournalRemote(
         }).catch((err) => console.warn('Supabase journal async persist error:', err));
       } catch {}
 
-      // Background auto-capture of 1H (HTF), 15m (MTF), 1m (LTF) snapshots for running & recent trades
+      // Background auto-capture of 1H (HTF), 15m (MTF), 1m (LTF) snapshots for running & previous trades
       const candidates = matchedTrades
         .filter(
           (t) =>
             t.securityId &&
             (!t.chartHtf || !t.chartMtf || !t.chartLtf)
         )
-        .slice(0, 5);
+        .slice(0, 15);
 
       if (candidates.length > 0) {
         void (async () => {
@@ -603,6 +603,7 @@ async function syncDhanTradesToJournalRemote(
               t.chartLtf = t.chartLtf || snaps.chartLtf;
               updatedAny = true;
             }
+            await new Promise((r) => setTimeout(r, 150));
           }
           if (updatedAny) {
             const latestCombined = [...matchedTrades, ...manualTrades];

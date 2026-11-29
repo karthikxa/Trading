@@ -24,7 +24,7 @@ describe('glyph tint', () => {
   });
 
   test('every solid token is declared in theme.css', () => {
-    const css = readFileSync(new URL('../styles/theme.css', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../suna/packages/ui/src/styles/theme.css', import.meta.url), 'utf8');
     for (const color of PROJECT_GLYPH_COLORS) expect(css).toContain(`--glyph-solid-${color}: light-dark(`);
   });
 });

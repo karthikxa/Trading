@@ -3,7 +3,7 @@
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import * as React from 'react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /** The Radix slider contract: values are always `number[]`, one per thumb. */
 type SliderRootProps = Omit<React.ComponentProps<'div'>, 'defaultValue' | 'dir' | 'onChange'> & {

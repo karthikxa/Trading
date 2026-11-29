@@ -1,7 +1,7 @@
 'use client';
 
 import { Card } from './card';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import * as React from 'react';
 
 /**

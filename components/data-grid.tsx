@@ -1,6 +1,6 @@
 'use client';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   AllCommunityModule,
   type ColDef,
@@ -12,7 +12,7 @@ import {
   themeQuartz,
 } from 'ag-grid-community';
 import { AgGridReact } from 'ag-grid-react';
-import { useIsDark } from '../hooks/use-is-dark';
+import { useIsDark } from '../suna/packages/ui/src/hooks/use-is-dark';
 import { useCallback, useMemo, useRef } from 'react';
 
 // Register all community modules once

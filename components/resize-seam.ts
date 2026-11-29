@@ -1,4 +1,4 @@
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * The resize seam: one plain 1px line in the ring blue (`--ring`) on a drag

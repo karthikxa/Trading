@@ -72,7 +72,7 @@ export function connectorUsable(status: ConnectorSetupStatus, accountCount: numb
 
 /** What the connector runs over: its provider, named the way a person says it. */
 export function connectorRunsOver(provider: AdminConnector['provider']): string {
-  if (provider === 'composio') return 'Composio';
+  if (provider === 'composio') return 'App';
   if (provider === 'pipedream') return 'Pipedream';
   if (provider === 'openapi') return 'OpenAPI';
   if (provider === 'graphql') return 'GraphQL';

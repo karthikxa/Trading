@@ -10,7 +10,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { Separator } from './separator';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 // Members sit 1px apart. Outer corners keep the member's own radius; the
 // corners that face a neighbour shrink to `--radius - 6px` (4px).

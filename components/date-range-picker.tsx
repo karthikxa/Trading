@@ -7,7 +7,7 @@ import { Button } from './button';
 import { Calendar } from './calendar';
 import { IconCalendar, IconChevronDown } from './kortix-icons';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 export type CostRangePreset = '24h' | '7d' | '30d' | '90d' | 'custom';
 

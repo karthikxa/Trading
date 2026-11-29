@@ -1,7 +1,7 @@
 import { Button } from "./button";
 import Loading from "./loading";
-import { Close } from "../icons/close";
-import { cn } from "../lib/utils";
+import { Close } from "../suna/packages/ui/src/icons/close";
+import { cn } from "../suna/packages/ui/src/lib/utils";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import * as React from "react";
 import { toast } from "sonner";

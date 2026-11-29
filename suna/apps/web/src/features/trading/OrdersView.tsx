@@ -35,8 +35,11 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
-} from '@kortix/ui';
-import { Badge, Button, Card, Popover, PopoverTrigger, PopoverContent } from '@kortix/ui';
+} from '@kortix-components/dialog';
+import { Badge } from '@kortix-components/badge';
+import { Button } from '@kortix-components/button';
+import { Card } from '@kortix-components/card';
+import { Popover, PopoverTrigger, PopoverContent } from '@kortix-components/popover';
 import {
   Table,
   TableBody,
@@ -46,14 +49,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from '@kortix/ui/table';
-import { Calendar } from '@kortix/ui/calendar';
+} from '@kortix-components/table';
+import { Calendar } from '@kortix-components/calendar';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@kortix/ui';
+} from '@kortix-components/dropdown-menu';
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { SidebarToggle } from '@kortix/ui/workspace';
 import StockSymbolIcon from '@/features/markets/StockSymbolIcon';

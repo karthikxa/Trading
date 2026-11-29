@@ -2,7 +2,7 @@
 
 import { IconContext } from '@phosphor-icons/react';
 
-import { DEFAULT_ICON_WEIGHT } from '../lib/icon-config';
+import { DEFAULT_ICON_WEIGHT } from '../suna/packages/ui/src/lib/icon-config';
 
 /**
  * The size a class-less icon renders at. Tailwind size classes and an explicit

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@kortix/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@kortix-components/dialog';
 import { Loader2, Search, X } from 'lucide-react';
 import { searchTradingViewSymbols } from './tradingview.actions';
 import type { TvSymbolResult } from './types';
@@ -319,22 +319,18 @@ export default function SearchCommand({
             autoFocus
           />
           {loading && (
-            <Loader2 className="size-3.5 text-muted-foreground animate-spin shrink-0 mr-1" />
+            <Loader2 className="size-3.5 text-muted-foreground animate-spin shrink-0 mr-7" />
           )}
-          <button
-            type="button"
-            onClick={() => {
-              if (searchTerm) {
-                setSearchTerm('');
-              } else {
-                setOpen(false);
-              }
-            }}
-            className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
-            title={searchTerm ? 'Clear search' : 'Close (Esc)'}
-          >
-            <X className="size-3.5" />
-          </button>
+          {searchTerm ? (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="mr-7 p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer"
+              title="Clear search"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
         </div>
 
         {/* Category Filter Pills (Exact Image 4 options & style) */}

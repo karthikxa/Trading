@@ -903,11 +903,11 @@ export function AgentsSidebarView({
   return (
     <div className="flex flex-col h-full w-full bg-sidebar text-sidebar-foreground font-sans select-none overflow-hidden">
       {/* Sessions Header with Search and Plus (+) Dropdown matching Kortix style */}
-      <div className="px-3 py-2 shrink-0 flex items-center justify-between text-xs">
-        <span className="font-semibold text-zinc-500 dark:text-zinc-400 text-xs tracking-tight">
+      <div className="px-3 pt-2 pb-1.5 shrink-0 flex items-center justify-between">
+        <span className="font-medium text-muted-foreground text-xs tracking-normal">
           Sessions
         </span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => {
@@ -915,41 +915,39 @@ export function AgentsSidebarView({
               if (isSearchOpen) setSearchQuery('');
             }}
             className={cn(
-              'size-6.5 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 active:bg-zinc-800 transition-all cursor-pointer !outline-none !ring-0 !border-0 focus:!outline-none focus:!ring-0 focus-visible:!outline-none focus-visible:!ring-0',
-              isSearchOpen && 'bg-zinc-800 text-zinc-100'
+              'size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:bg-muted transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring',
+              isSearchOpen && 'bg-muted text-foreground'
             )}
-            style={{ outline: 'none', boxShadow: 'none' }}
             title="Search sessions"
             aria-label="Search sessions"
           >
-            <MagnifyingGlass weight="bold" className="size-3.5" />
+            <MagnifyingGlass weight="regular" className="size-3.5" />
           </button>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="size-6.5 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/70 active:bg-zinc-800 transition-all cursor-pointer !outline-none !ring-0 !border-0 focus:!outline-none focus:!ring-0 focus-visible:!outline-none focus-visible:!ring-0 data-[state=open]:!outline-none data-[state=open]:!ring-0 data-[state=open]:!border-0 data-[state=open]:bg-zinc-800 data-[state=open]:text-zinc-100"
-                style={{ outline: 'none', boxShadow: 'none' }}
+                className="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:bg-muted transition-colors cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-muted data-[state=open]:text-foreground"
                 title="Create agent or group"
                 aria-label="Create agent or group"
               >
-                <Plus weight="bold" className="size-3.5 stroke-[2]" />
+                <Plus weight="regular" className="size-3.5" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44 p-1 rounded-xl shadow-lg border border-border bg-popover text-popover-foreground">
+            <DropdownMenuContent align="end" className="w-44 p-1 rounded-xl shadow-lg border border-border/80 bg-popover text-popover-foreground">
               <DropdownMenuItem
                 onClick={handleOpenCreateAgent}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer hover:bg-muted/70 transition-colors"
               >
-                <UserPlus weight="bold" className="size-3.5 text-muted-foreground" />
+                <UserPlus weight="regular" className="size-3.5 text-muted-foreground" />
                 <span>New Agent</span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => setShowCreateGroupModal(true)}
-                className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="flex items-center gap-2 px-2.5 py-1.5 text-xs font-medium rounded-lg cursor-pointer hover:bg-muted/70 transition-colors"
               >
-                <UsersThree weight="bold" className="size-3.5 text-muted-foreground" />
+                <UsersThree weight="regular" className="size-3.5 text-muted-foreground" />
                 <span>New Group</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -957,25 +955,24 @@ export function AgentsSidebarView({
         </div>
       </div>
 
-      {/* Inline Search Bar when search is active (Kortix style) */}
+      {/* Inline Search Bar when search is active (Kortix UI style) */}
       {isSearchOpen && (
         <div className="px-2.5 pb-2 shrink-0">
           <div className="relative flex items-center">
-            <MagnifyingGlass weight="bold" className="size-3.5 absolute left-3 text-muted-foreground pointer-events-none" />
+            <MagnifyingGlass weight="regular" className="size-3.5 absolute left-2.5 text-muted-foreground pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search sessions..."
               autoFocus
-              className="w-full h-8 pl-8.5 pr-8 text-xs bg-zinc-900/60 hover:bg-zinc-900/80 focus:bg-zinc-900 border border-zinc-700/60 focus:border-zinc-500 rounded-full outline-none text-zinc-100 placeholder:text-zinc-500 transition-all !ring-0 focus:!ring-0 focus:!outline-none"
-              style={{ outline: 'none', boxShadow: 'none' }}
+              className="w-full h-8 pl-8 pr-7 text-xs bg-muted/50 hover:bg-muted/70 focus:bg-background border border-border/70 focus:border-border rounded-lg outline-none text-foreground placeholder:text-muted-foreground transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 size-4 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer outline-none focus:outline-none"
+                className="absolute right-2 size-4 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer outline-none"
               >
                 <X weight="bold" className="size-3" />
               </button>
@@ -1021,10 +1018,10 @@ export function AgentsSidebarView({
                   data-agent-id={bot.id}
                   onClick={() => handleOpenAgentChat(bot)}
                   className={cn(
-                    'group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl cursor-pointer transition-all select-none',
+                    'group relative flex items-center gap-2.5 px-2.5 py-2 rounded-xl cursor-pointer transition-colors select-none',
                     isSelected
-                      ? 'bg-zinc-100/90 dark:bg-zinc-800 text-zinc-950 dark:text-white font-medium border border-zinc-200/90 dark:border-zinc-700 shadow-2xs'
-                      : 'hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 text-zinc-800 dark:text-zinc-200 border border-transparent',
+                      ? 'bg-muted/75 text-foreground font-medium border border-border/70 shadow-2xs'
+                      : 'hover:bg-muted/40 text-foreground/90 border border-transparent',
                   )}
                 >
                   {/* Living Animated Bot Avatar */}
@@ -1032,7 +1029,7 @@ export function AgentsSidebarView({
                     shape={bot.shape}
                     color={bot.color}
                     expression={bot.expression}
-                    size={34}
+                    size={32}
                     isAnimated={true}
                   />
 
@@ -1040,17 +1037,17 @@ export function AgentsSidebarView({
                     {/* Top Row: Name on Left, Time text on Right */}
                     <div className="flex items-center justify-between gap-1.5 leading-tight">
                       <span className={cn(
-                        'font-medium text-sm truncate font-sans tracking-tight',
-                        isSelected ? 'text-zinc-950 dark:text-white font-semibold' : 'text-zinc-900 dark:text-zinc-100',
+                        'text-[13px] truncate font-sans tracking-tight',
+                        isSelected ? 'text-foreground font-medium' : 'text-foreground/90 font-medium',
                       )}>
                         {formatCleanAgentName(bot.name)}
                       </span>
 
                       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                         {bot.isPinned && (
-                          <PushPin className="size-3 text-zinc-400 fill-zinc-400 shrink-0" />
+                          <PushPin className="size-3 text-muted-foreground fill-muted-foreground shrink-0" />
                         )}
-                        <span className="text-xs font-normal shrink-0 text-zinc-400">
+                        <span className="text-[11px] font-normal shrink-0 text-muted-foreground">
                           {agentActivity[bot.id]?.time || bot.time || ''}
                         </span>
 
@@ -1062,7 +1059,7 @@ export function AgentsSidebarView({
                               onClick={(e) => e.stopPropagation()}
                               className={cn(
                                 'p-0.5 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shrink-0 outline-none focus:outline-none',
-                                isSelected ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/80' : 'text-zinc-400 hover:text-zinc-950 hover:bg-zinc-200/80',
+                                isSelected ? 'text-muted-foreground hover:text-foreground hover:bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted',
                               )}
                               title="Agent Options"
                             >
@@ -1072,25 +1069,25 @@ export function AgentsSidebarView({
                           <DropdownMenuContent
                             align="end"
                             side="right"
-                            className="w-48 p-1.5 rounded-2xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200/90 dark:border-zinc-800 shadow-xl font-sans z-50 animate-in fade-in zoom-in-95 duration-100"
+                            className="w-48 p-1 rounded-xl bg-popover text-popover-foreground border border-border/80 shadow-lg font-sans z-50"
                           >
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleSetAdmin(bot.id);
                               }}
-                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer text-amber-600 transition-colors"
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer text-amber-600 transition-colors"
                             >
-                              <ShieldCheck className="size-4 text-amber-500 shrink-0" weight="bold" />
+                              <ShieldCheck className="size-3.5 text-amber-500 shrink-0" weight="bold" />
                               <span className="text-amber-600 font-medium">Make Admin</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onSelect={() => {
                                 handleOpenEditDrawer(bot);
                               }}
-                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer text-zinc-700 dark:text-zinc-300 transition-colors"
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-muted/70 cursor-pointer text-foreground transition-colors"
                             >
-                              <PencilSimple className="size-4 text-zinc-500 shrink-0" />
+                              <PencilSimple className="size-3.5 text-muted-foreground shrink-0" />
                               <span>Edit Identity</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
@@ -1098,21 +1095,21 @@ export function AgentsSidebarView({
                                 e.stopPropagation();
                                 handleTogglePin(bot.id);
                               }}
-                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer text-zinc-700 dark:text-zinc-300 transition-colors"
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-muted/70 cursor-pointer text-foreground transition-colors"
                             >
-                              <PushPin className="size-4 text-zinc-500 shrink-0" />
+                              <PushPin className="size-3.5 text-muted-foreground shrink-0" />
                               <span>{bot.isPinned ? 'Unpin' : 'Pin'}</span>
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator className="my-1 bg-zinc-100 dark:bg-zinc-800" />
+                            <DropdownMenuSeparator className="my-1 bg-border/60" />
                             <DropdownMenuItem
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleDeleteAgent(bot.id);
                               }}
-                              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 cursor-pointer transition-colors"
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium hover:bg-destructive/10 text-destructive cursor-pointer transition-colors"
                             >
-                              <Trash className="size-4 text-red-500 shrink-0" />
-                              <span className="text-red-600 font-medium">Delete</span>
+                              <Trash className="size-3.5 text-destructive shrink-0" />
+                              <span className="text-destructive font-medium">Delete</span>
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -1122,17 +1119,17 @@ export function AgentsSidebarView({
                     {/* Bottom Row: NO dot! Shimmering status for typing/waiting for approval, or Chat text */}
                     <div className="flex items-center justify-between gap-1.5 leading-snug">
                       {typingAgents[bot.id] || bot.status === 'typing' ? (
-                        <p className="inline-block bg-[linear-gradient(90deg,rgba(255,255,255,0.45)_0%,#ffffff_50%,rgba(255,255,255,0.45)_100%)] dark:bg-[linear-gradient(90deg,rgba(255,255,255,0.45)_0%,#ffffff_50%,rgba(255,255,255,0.45)_100%)] bg-[length:200%_auto] bg-clip-text text-transparent animate-[text-shimmer_1.8s_linear_infinite] font-medium text-xs tracking-wide">
+                        <p className="inline-block bg-[linear-gradient(90deg,rgba(255,255,255,0.45)_0%,#ffffff_50%,rgba(255,255,255,0.45)_100%)] dark:bg-[linear-gradient(90deg,rgba(255,255,255,0.45)_0%,#ffffff_50%,rgba(255,255,255,0.45)_100%)] bg-[length:200%_auto] bg-clip-text text-transparent animate-[text-shimmer_1.8s_linear_infinite] font-medium text-[11px] tracking-wide">
                           typing...
                         </p>
                       ) : bot.status === 'waiting for approval' ? (
-                        <p className="shimmer text-xs text-muted-foreground truncate font-medium">
+                        <p className="shimmer text-[11px] text-muted-foreground truncate font-medium">
                           Waiting for approval&hellip;
                         </p>
                       ) : (
                         <p className={cn(
-                          'text-xs truncate font-normal leading-snug',
-                          isSelected ? 'text-zinc-600 dark:text-zinc-300' : 'text-zinc-400 dark:text-zinc-400',
+                          'text-[11px] truncate font-normal leading-snug',
+                          isSelected ? 'text-muted-foreground' : 'text-muted-foreground/80',
                         )}>
                           {(() => {
                             const rawMsg = agentActivity[bot.id]?.lastMessage;

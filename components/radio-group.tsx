@@ -4,8 +4,8 @@ import { Radio as RadioPrimitive } from '@base-ui/react/radio';
 import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group';
 import * as React from 'react';
 
-import { checkedState, controlRender, useLabelReentryGuard } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { checkedState, controlRender, useLabelReentryGuard } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type RadioGroupProps = Omit<React.ComponentProps<'div'>, 'defaultValue' | 'dir' | 'onChange'> & {
   value?: string;

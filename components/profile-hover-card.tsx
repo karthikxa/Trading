@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './hover-card';
 import { UserAvatar } from './user-avatar';
 

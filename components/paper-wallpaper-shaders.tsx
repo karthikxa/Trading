@@ -1,6 +1,6 @@
 'use client';
 
-import { lazyClient } from '../lib/lazy-client';
+import { lazyClient } from '../suna/packages/ui/src/lib/lazy-client';
 import { ShaderSafe } from './shader-safe';
 import { useWallpaperTheme } from './wallpaper-shaders';
 import { memo, type ReactNode } from 'react';

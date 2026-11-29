@@ -11,11 +11,11 @@ import {
   Filter,
 } from 'lucide-react';
 import { CurrencyMode, JournalTrade } from './types';
-import { Button } from '@kortix/ui/button';
-import { Badge } from '@kortix/ui/badge';
-import { Card } from '@kortix/ui/card';
-import { Calendar } from '@kortix/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
+import { Button } from '@kortix-components/button';
+import { Badge } from '@kortix-components/badge';
+import { Card } from '@kortix-components/card';
+import { Calendar } from '@kortix-components/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix-components/popover';
 import { formatIsoDate, parseIsoDate } from './JournalDateTimeFields';
 import { RightPanelGlyph } from './DayDetailsDrawer';
 import { cn } from '@kortix/ui/lib/utils';
@@ -358,8 +358,8 @@ export const TradingCalendar = React.memo(function TradingCalendar({
       {/* ========================================================================= */}
       {/* BOXED CALENDAR GRID (Mon - Sun)                                           */}
       {/* ========================================================================= */}
-      <div className="p-1 sm:p-4 bg-zinc-50/30">
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+      <div className="p-1.5 sm:p-4 bg-muted/20">
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
           {calendarCells.map((cell) => {
             const dayTrades = tradesByDate[cell.dateStr] || [];
             const hasTrades = dayTrades.length > 0;
@@ -373,50 +373,50 @@ export const TradingCalendar = React.memo(function TradingCalendar({
               <div
                 key={cell.cellId}
                 onClick={() => onSelectDate(cell.dateStr)}
-                className={`min-h-[58px] sm:min-h-[125px] p-1 sm:p-2.5 rounded-lg sm:rounded-xl border flex flex-col justify-between transition-all cursor-pointer relative select-none ${!cell.isCurrentMonth
-                    ? 'bg-zinc-100/40 border-zinc-200/50 text-zinc-400 opacity-40'
+                className={`min-h-[58px] sm:min-h-[120px] p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl border flex flex-col justify-between transition-all cursor-pointer relative select-none ${!cell.isCurrentMonth
+                    ? 'bg-muted/30 border-border/40 text-muted-foreground opacity-40'
                     : hasTrades
                       ? isProfitable
                         ? isSelected
-                          ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900 ring-1 ring-emerald-300/40 shadow-xs'
-                          : 'bg-emerald-50/50 hover:bg-emerald-50/80 border-emerald-200/70 text-emerald-900 shadow-2xs hover:border-emerald-300'
+                          ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-400/70 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-400/30 shadow-xs'
+                          : 'bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-50/80 border-emerald-200/70 dark:border-emerald-800/40 text-emerald-950 dark:text-emerald-100 shadow-2xs hover:border-emerald-300'
                         : isSelected
-                          ? 'bg-rose-50/80 border-rose-300 text-rose-900 ring-1 ring-rose-300/40 shadow-xs'
-                          : 'bg-rose-50/50 hover:bg-rose-50/80 border-rose-200/70 text-rose-900 shadow-2xs hover:border-rose-300'
+                          ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-400/70 text-rose-950 dark:text-rose-100 ring-1 ring-rose-400/30 shadow-xs'
+                          : 'bg-rose-50/50 dark:bg-rose-950/20 hover:bg-rose-50/80 border-rose-200/70 dark:border-rose-800/40 text-rose-950 dark:text-rose-100 shadow-2xs hover:border-rose-300'
                       : isSelected
-                        ? 'bg-zinc-50 border-zinc-300 ring-1 ring-zinc-200 shadow-xs'
-                        : 'bg-white hover:bg-zinc-50/80 border-zinc-200/70 hover:border-zinc-300'
+                        ? 'bg-muted/50 border-foreground/25 ring-1 ring-foreground/10 shadow-xs'
+                        : 'bg-card hover:bg-muted/30 border-border/60 hover:border-border'
                   }`}
               >
                 {/* Day Number and Today badge */}
                 <div className="flex items-center justify-between">
                   <span
                     className={cn(
-                      'text-[10px] sm:text-xs font-sans tabular-nums font-normal',
-                      cell.isCurrentMonth ? 'text-zinc-600' : 'text-zinc-400',
-                      isToday && 'font-bold text-zinc-950 sm:font-normal sm:text-zinc-600'
+                      'text-[10px] sm:text-xs font-mono tabular-nums font-normal',
+                      cell.isCurrentMonth ? 'text-muted-foreground' : 'text-muted-foreground/60',
+                      isToday && 'font-semibold text-foreground sm:font-normal sm:text-muted-foreground'
                     )}
                   >
                     {cell.dayNumber}
                   </span>
 
                   {isToday && (
-                    <span className="text-[9px] sm:text-[10px] font-medium px-1 sm:px-2 py-0.5 rounded-full sm:rounded-sm bg-black text-white shadow-2xs">
+                    <span className="text-[9px] sm:text-[10px] font-medium px-1 sm:px-2 py-0.5 rounded-full sm:rounded-md bg-foreground text-background shadow-2xs">
                       <span className="hidden sm:inline">Today {cell.dayNumber}</span>
-                      <span className="sm:hidden size-1.5 rounded-full bg-white inline-block" title="Today" />
+                      <span className="sm:hidden size-1.5 rounded-full bg-background inline-block" title="Today" />
                     </span>
                   )}
                 </div>
 
-                {/* Day Trades and Net P&L (Slim/Light Red & Green) */}
+                {/* Day Trades and Net P&L */}
                 {hasTrades && (
                   <div className="flex flex-col mt-auto pt-0.5 sm:pt-2 gap-0 sm:gap-0.5">
-                    <span className="text-[8px] sm:text-[10px] font-normal text-zinc-500 truncate">
+                    <span className="text-[8px] sm:text-[10px] font-normal text-muted-foreground truncate">
                       <span className="hidden sm:inline">{dayTrades.length} {dayTrades.length === 1 ? 'Trade' : 'Trades'}</span>
                       <span className="sm:hidden">{dayTrades.length}T</span>
                     </span>
                     <span
-                      className={`text-[9px] sm:text-[13px] font-sans tabular-nums font-normal tracking-tight truncate ${isProfitable ? 'text-emerald-600' : 'text-rose-600'
+                      className={`text-[9px] sm:text-[13px] font-mono tabular-nums font-medium tracking-tight truncate ${isProfitable ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                         }`}
                     >
                       <span className="hidden sm:inline">{formatValue(dayPnl, dayR)}</span>

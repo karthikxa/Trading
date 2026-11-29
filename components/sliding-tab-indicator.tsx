@@ -1,8 +1,8 @@
 'use client';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { m, type Transition } from 'motion/react';
-import { useReducedMotion } from '../lib/reduced-motion';
+import { useReducedMotion } from '../suna/packages/ui/src/lib/reduced-motion';
 import {
   useCallback,
   useLayoutEffect,

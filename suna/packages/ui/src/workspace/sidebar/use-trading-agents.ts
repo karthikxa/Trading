@@ -242,6 +242,27 @@ export function getAgentColorByName(name?: string): string {
   return '#3B82F6';
 }
 
+const CACHED_AGENTS_STORAGE_KEY = 'kortix_cached_trading_agents_v1';
+
+function readCachedTradingAgents(): TradingAgentDef[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(CACHED_AGENTS_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCachedTradingAgents(agents: TradingAgentDef[]) {
+  if (typeof window === 'undefined' || agents.length === 0) return;
+  try {
+    window.localStorage.setItem(CACHED_AGENTS_STORAGE_KEY, JSON.stringify(agents));
+  } catch {}
+}
+
 export function useTradingAgents() {
   return useQuery({
     queryKey: tradingAgentQueryKey(),
@@ -249,16 +270,20 @@ export function useTradingAgents() {
       try {
         const data = await getTradingAgents();
         if (data.agents && data.agents.length > 0) {
-          return data.agents.map(mapBackendAgentToDef);
+          const mapped = data.agents.map(mapBackendAgentToDef);
+          writeCachedTradingAgents(mapped);
+          return mapped;
         }
-      } catch (e) {
-        // Fallback to canonical Tauric swarm agents
+      } catch {
+        const cached = readCachedTradingAgents();
+        if (cached) return cached;
       }
-      return DEFAULT_CANONICAL_TRADING_AGENTS;
+      return readCachedTradingAgents() ?? DEFAULT_CANONICAL_TRADING_AGENTS;
     },
-    initialData: DEFAULT_CANONICAL_TRADING_AGENTS,
-    staleTime: 60_000,
+    placeholderData: () => readCachedTradingAgents(),
+    staleTime: 5_000,
+    retry: 2,
     refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    refetchOnReconnect: true,
   });
 }

@@ -4,8 +4,8 @@ import { Accordion as AccordionPrimitive } from '@base-ui/react/accordion';
 import { CaretDownIcon as ChevronDownIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 
-import { asChildRender, openState, stateRender } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { asChildRender, openState, stateRender } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type AccordionBaseProps = Omit<
   React.ComponentPropsWithoutRef<'div'>,

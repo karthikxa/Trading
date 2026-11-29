@@ -308,7 +308,7 @@ const nextConfig = (): NextConfig => ({
 
   // Pin tracing root to monorepo root so standalone preserves
   // the correct `apps/web/server.js` path structure.
-  outputFileTracingRoot: path.join(__dirname, '../../'),
+  outputFileTracingRoot: path.resolve(__dirname, '../../..'),
 
   // Trust proxied dev/preview origins for internal `/_next/*` requests
   // (see ALLOWED_PROXY_ORIGINS above for the rationale).
@@ -388,12 +388,27 @@ const nextConfig = (): NextConfig => ({
   //
   // Turbopack configuration
   turbopack: {
+    root: path.resolve(__dirname, '../../..'),
     // Handle Node.js modules that shouldn't be bundled for browser builds
     // Canvas is a Node.js native module that needs to be externalized (required for Konva & react-konva)
     resolveAlias: {
       canvas: {
         browser: './src/lib/empty-module.ts', // Exclude canvas from browser builds
       },
+      '@base-ui/react': './node_modules/@base-ui/react',
+      '@base-ui/react/checkbox': './node_modules/@base-ui/react/checkbox',
+      '@base-ui/react/dialog': './node_modules/@base-ui/react/dialog',
+      '@base-ui/react/menu': './node_modules/@base-ui/react/menu',
+      '@base-ui/react/popover': './node_modules/@base-ui/react/popover',
+      '@base-ui/react/select': './node_modules/@base-ui/react/select',
+      '@base-ui/react/tabs': './node_modules/@base-ui/react/tabs',
+      '@base-ui/react/tooltip': './node_modules/@base-ui/react/tooltip',
+      '@phosphor-icons/react': './node_modules/@phosphor-icons/react',
+      motion: './node_modules/motion',
+      'motion/react': './node_modules/motion/react',
+      'react-day-picker': './node_modules/react-day-picker',
+      'lucide-react': './node_modules/lucide-react',
+      'class-variance-authority': '../../packages/ui/node_modules/class-variance-authority',
     },
     rules: {
       // Phosphor ships all six weights of every icon in one defs module. Keep
@@ -416,6 +431,7 @@ const nextConfig = (): NextConfig => ({
 
   // Performance optimizations
   experimental: {
+    externalDir: true,
     agentUpgrade: 'security',
     ...(process.env.RENDER
       ? {

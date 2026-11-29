@@ -3,8 +3,8 @@
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu';
 import * as React from 'react';
 
-import { asChildRender, openState, stateRender } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { asChildRender, openState, stateRender } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   makeMenuCheckboxItem,
   makeMenuItem,

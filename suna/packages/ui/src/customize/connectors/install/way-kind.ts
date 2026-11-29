@@ -5,7 +5,7 @@ export type WayKind = DiscoverConnectorVariant['kind'] | 'pipedream';
 
 const LABELS: Record<WayKind, string> = {
   mcp: 'MCP',
-  composio: 'Composio',
+  composio: 'App',
   kortix: 'Kortix',
   pipedream: 'Pipedream',
   openapi: 'REST API',

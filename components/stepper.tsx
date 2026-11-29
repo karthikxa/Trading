@@ -3,8 +3,8 @@
 import * as React from 'react';
 import { createContext, useContext } from 'react';
 
-import { Slot } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type StepperContextValue = {
   activeStep: number;

@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Check, ChevronDown, Clock } from 'lucide-react';
 import { cn } from '@kortix/ui/lib/utils';
-import { Calendar } from '@kortix/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
+import { Calendar } from '@kortix-components/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix-components/popover';
 
 const QUARTER_HOUR_SLOTS: string[] = Array.from({ length: 24 * 4 }, (_, idx) => {
   const hrs = String(Math.floor(idx / 4)).padStart(2, '0');

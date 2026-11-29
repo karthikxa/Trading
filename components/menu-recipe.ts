@@ -1,4 +1,4 @@
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * ONE recipe for every row in every menu.

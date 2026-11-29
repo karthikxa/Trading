@@ -1,5 +1,5 @@
 import { STATUS_RING } from './status-ring';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * How the spinner is drawn.

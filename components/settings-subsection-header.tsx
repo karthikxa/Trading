@@ -1,4 +1,4 @@
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import type { ReactNode } from 'react';
 
 /**

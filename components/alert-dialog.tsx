@@ -14,16 +14,16 @@ import {
   useDismissRoot,
   useNativeButton,
   type DismissHandlers,
-} from '../lib/base-ui-compat';
-import { usePortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { usePortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   dialogContentZ,
   DialogDepthProvider,
   dialogOverlayZ,
   useDialogDepth,
   useDialogRootLayer,
-} from '../lib/z-stack';
+} from '../suna/packages/ui/src/lib/z-stack';
 import { ButtonProps, buttonVariants } from './button';
 
 type ButtonLikeProps = Omit<React.ComponentProps<'button'>, 'size'> & { asChild?: boolean };

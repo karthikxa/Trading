@@ -209,7 +209,7 @@ function ChannelsFallback() {
  * view of the same list — it is the other direction of the same job (who can
  * reach the agent, rather than what the agent can reach).
  */
-const SCOPES: readonly ConnectorScope[] = ['all', 'composio', 'connected', 'channels'];
+const SCOPES: readonly ConnectorScope[] = ['all', 'connected', 'channels'];
 
 const SCOPE_LABEL: Record<ConnectorScope, string> = {
   all: 'All',

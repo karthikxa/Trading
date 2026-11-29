@@ -27,9 +27,9 @@ import {
   clampSidebarWidth,
   maxSidebarWidth,
 } from './sidebar-width';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { RESIZE_SEAM_CLASS } from './resize-seam';
-import { SidebarGlyph as PanelLeftIcon } from '../icons/sidebar-toggle';
+import { SidebarGlyph as PanelLeftIcon } from '../suna/packages/ui/src/icons/sidebar-toggle';
 
 function Sidebar({
   side = 'left',

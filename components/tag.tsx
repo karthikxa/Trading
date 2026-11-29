@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 const tagVariants = cva(
   'px-1.5 py-0.5 rounded text-xs font-medium leading-none shrink-0 inline-flex items-center',

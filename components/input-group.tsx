@@ -10,8 +10,8 @@ import {
   inputSurfaceClasses,
   inputTransitionClasses,
 } from './input';
-import { Close } from '../icons/close';
-import { cn } from '../lib/utils';
+import { Close } from '../suna/packages/ui/src/icons/close';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (

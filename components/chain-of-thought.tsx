@@ -14,7 +14,7 @@
 import * as React from 'react';
 
 import { Disclosure } from './disclosure';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 export type ChainOfThoughtStepProps = React.ComponentProps<typeof Disclosure>;
 

@@ -3,9 +3,9 @@
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { animate, m, useMotionValue } from 'motion/react';
 import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
-import { checkedState, stateRender, controlRender } from '../lib/base-ui-compat';
-import { spring } from '../lib/springs';
-import { cn } from '../lib/utils';
+import { checkedState, stateRender, controlRender } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { spring } from '../suna/packages/ui/src/lib/springs';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 type SwitchProps = Omit<
   ComponentProps<'button'>,

@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GlyphPicker, matchesSearch } from './glyph-picker';
 import { glyphFace } from './glyph-face';
-import { UiProvider } from '../providers/ui-provider';
+import { UiProvider } from '../suna/packages/ui/src/providers/ui-provider';
 import { EntityAvatar } from './entity-avatar';
 
 describe('matchesSearch', () => {

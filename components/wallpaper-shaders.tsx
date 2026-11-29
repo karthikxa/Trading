@@ -1,8 +1,8 @@
 'use client';
 
-import { useReducedMotion } from '../lib/reduced-motion';
-import { useIsDark } from '../hooks/use-is-dark';
-import { lazyClient } from '../lib/lazy-client';
+import { useReducedMotion } from '../suna/packages/ui/src/lib/reduced-motion';
+import { useIsDark } from '../suna/packages/ui/src/hooks/use-is-dark';
+import { lazyClient } from '../suna/packages/ui/src/lib/lazy-client';
 import { memo, type ReactNode } from 'react';
 
 const Shader = lazyClient(() => import('../internal/lib/shaders-react').then((m) => m.Shader));

@@ -1,13 +1,13 @@
 'use client';
 
-import { lazyClient } from '../lib/lazy-client';
+import { lazyClient } from '../suna/packages/ui/src/lib/lazy-client';
 import { TrashIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import type { EmojiSelection } from './emoji-picker';
 import type { GlyphSelection } from './glyph-picker';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 /**
  * Icons and Emojis side by side, one popover. Icons is the default tab.

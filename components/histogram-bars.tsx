@@ -25,8 +25,8 @@
  * opacity only (animations-dev: tooltips 125–200 ms, ease-out family).
  */
 
-import { useDebounce } from '../hooks/use-debounce';
-import { cn } from '../lib/utils';
+import { useDebounce } from '../suna/packages/ui/src/hooks/use-debounce';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 /** How long the pointer has to rest on a bucket before the card follows it. */

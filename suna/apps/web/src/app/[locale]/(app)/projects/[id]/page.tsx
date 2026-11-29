@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
+import { Badge } from '@kortix-components/badge';
+import { Card } from '@kortix-components/card';
 import { ProjectHome, SidebarToggle } from '@kortix/ui/workspace';
 import { useAccountState } from '@kortix/ui/internal/billing/index';
 import {
@@ -36,6 +38,7 @@ import TvLiveChart from '@/features/markets/TvLiveChart';
 
 import JournalView from '@/features/journal/JournalView';
 import OrdersView from '@/features/trading/OrdersView';
+import PerformanceView from '@/features/performance/PerformanceView';
 import { getLocalTrades } from '@/features/journal/storage';
 import { syncDhanTradesToJournal } from '@/features/journal/dhanSync';
 import { subscribeDhanLive, getDhanLiveSnapshot } from '@/features/markets/dhanLiveStore';
@@ -99,7 +102,7 @@ export default function ProjectIndexPage() {
     return () => window.removeEventListener('edit-agent-drawer-toggle' as any, handleDrawer);
   }, []);
 
-  const [activeView, setActiveView] = useState<'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders'>(
+  const [activeView, setActiveView] = useState<'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders' | 'performance'>(
     queryTab === 'overview'
       ? 'overview'
       : queryTab === 'journal'
@@ -108,6 +111,8 @@ export default function ProjectIndexPage() {
           ? 'chart'
           : queryTab === 'orders'
             ? 'orders'
+            : queryTab === 'performance'
+              ? 'performance'
             : 'chat',
   );
 
@@ -186,6 +191,8 @@ export default function ProjectIndexPage() {
         setActiveView('journal');
       } else if (tab === 'orders') {
         setActiveView('orders');
+      } else if (tab === 'performance') {
+        setActiveView('performance');
       } else if (tab === 'chart') {
         const symbol = url.searchParams.get('symbol');
         if (symbol) {
@@ -220,6 +227,8 @@ export default function ProjectIndexPage() {
       setActiveView('journal');
     } else if (queryTab === 'orders') {
       setActiveView('orders');
+    } else if (queryTab === 'performance') {
+      setActiveView('performance');
     } else if (queryTab === 'chart') {
       const symbol = searchParams.get('symbol');
       if (symbol) {
@@ -603,7 +612,7 @@ export default function ProjectIndexPage() {
               </div>
               <div className="relative z-10 grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4">
                 {/* 1. Total Balance */}
-                <div className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
+                <Card className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
                       <Wallet className="size-3.5 text-muted-foreground" />
@@ -616,18 +625,14 @@ export default function ProjectIndexPage() {
                     </div>
                   </div>
                   <div className="mt-2 sm:mt-2.5 flex items-center gap-1.5 text-[11px] sm:text-[11.5px] font-medium text-muted-foreground font-sans">
-                    <span className={cn(
-                      'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-medium font-sans',
-                      totalJournalPnl > 0
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                        : totalJournalPnl < 0
-                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                          : 'bg-muted text-muted-foreground'
-                    )}>
+                    <Badge
+                      variant={totalJournalPnl > 0 ? 'success' : totalJournalPnl < 0 ? 'destructive' : 'secondary'}
+                      className="text-[10.5px] sm:text-[11px] font-mono tabular-nums"
+                    >
                       {totalJournalPnl > 0 ? '+' : ''}{pnlPercent}%
-                    </span>
+                    </Badge>
                   </div>
-                </div>
+                </Card>
 
                 {/* 2. Realized PnL */}
                 <div className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
@@ -742,7 +747,7 @@ export default function ProjectIndexPage() {
                 </div>
 
                 {/* 6. Target */}
-                <div className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
+                <Card className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
                       <Target className="size-3.5 text-muted-foreground" />
@@ -755,15 +760,15 @@ export default function ProjectIndexPage() {
                     </div>
                   </div>
                   <div className="mt-2 sm:mt-2.5 flex items-center gap-1.5 text-[11px] sm:text-[11.5px] font-medium text-muted-foreground font-sans">
-                    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-sans">
+                    <Badge variant="success" className="text-[10.5px] sm:text-[11px] font-mono tabular-nums">
                       {displayBalance > 0 && tradingGoal.targetAmount > 0
                         ? displayBalance >= tradingGoal.targetAmount
                           ? '100% Goal'
                           : `${((displayBalance / tradingGoal.targetAmount) * 100).toFixed(1)}% Goal`
                         : '0.0% Goal'}
-                    </span>
+                    </Badge>
                   </div>
-                </div>
+                </Card>
               </div>
             </div>
 
@@ -990,6 +995,15 @@ export default function ProjectIndexPage() {
         {visitedViews.has('orders') && (
           <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'orders' && 'hidden')}>
             <OrdersView projectId={projectId} />
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW: PERFORMANCE (TRADE ANALYTICS & EQUITY CURVE)                        */}
+        {/* ========================================================================= */}
+        {visitedViews.has('performance') && (
+          <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'performance' && 'hidden')}>
+            <PerformanceView projectId={projectId} />
           </div>
         )}
 

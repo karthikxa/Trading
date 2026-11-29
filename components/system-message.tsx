@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from './button';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { InfoIcon, WarningCircleIcon, WarningIcon } from '@phosphor-icons/react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import React from 'react';

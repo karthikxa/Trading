@@ -30,8 +30,8 @@ import {
   parseSidebarWidthCookie,
 } from './sidebar-width';
 import { TooltipProvider } from './tooltip';
-import { useIsMobile } from '../hooks/use-mobile';
-import { cn } from '../lib/utils';
+import { useIsMobile } from '../suna/packages/ui/src/hooks/use-mobile';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { Sidebar, SidebarTrigger, SidebarEdgePeek, SidebarRail, SidebarInset } from './sidebar-panel';
 import {
   SidebarGroup,

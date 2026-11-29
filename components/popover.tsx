@@ -16,10 +16,10 @@ import {
   useNativeButton,
   type DismissHandlers,
   type LegacyPositionProps,
-} from '../lib/base-ui-compat';
-import { usePortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
-import { floatingZ, useDialogDepth } from '../lib/z-stack';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { usePortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { floatingZ, useDialogDepth } from '../suna/packages/ui/src/lib/z-stack';
 import { FLOATING_PANEL_SURFACE } from './menu-recipe';
 import { triggerVariants, type TriggerVariantProps } from './trigger-variants';
 

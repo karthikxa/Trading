@@ -1,5 +1,5 @@
-import { usePortalContainer } from '../lib/portal-container';
-import { getPortalRoot } from '../lib/portal-root';
+import { usePortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { getPortalRoot } from '../suna/packages/ui/src/lib/portal-root';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 

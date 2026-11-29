@@ -5,10 +5,10 @@ import { CaretDownIcon as ChevronDownIcon } from '@phosphor-icons/react';
 import { cva } from 'class-variance-authority';
 import * as React from 'react';
 
-import { asChildRender, FLOATING_LAYER_ATTR, openState, stateRender } from '../lib/base-ui-compat';
-import { usePortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
-import { floatingZ, useDialogDepth } from '../lib/z-stack';
+import { asChildRender, FLOATING_LAYER_ATTR, openState, stateRender } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { usePortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { floatingZ, useDialogDepth } from '../suna/packages/ui/src/lib/z-stack';
 
 /**
  * Base UI always renders the open item's content in one popup viewport, so

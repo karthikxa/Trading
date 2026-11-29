@@ -9,9 +9,9 @@ import {
   stateRender,
   type LegacyPositionProps,
   FLOATING_LAYER_ATTR,
-} from '../lib/base-ui-compat';
-import { withPortalContainer } from '../lib/portal-container';
-import { cn } from '../lib/utils';
+} from '../suna/packages/ui/src/lib/base-ui-compat';
+import { withPortalContainer } from '../suna/packages/ui/src/lib/portal-container';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 
 const TooltipPortal = withPortalContainer(TooltipPrimitive.Portal);
 

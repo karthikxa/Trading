@@ -5,4 +5,4 @@
  * handlers chain, classes join, styles merge, refs compose. It is the
  * `asChild` building block for components outside `@kortix/ui`.
  */
-export { Slot } from '../lib/base-ui-compat';
+export { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';

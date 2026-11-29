@@ -3,7 +3,7 @@
 import { Hint } from "./hint";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card";
 import { useState } from "react";
-import { cn } from "../lib/utils";
+import { cn } from "../suna/packages/ui/src/lib/utils";
 import { Children, isValidElement, type ReactNode } from "react";
 
 export interface InlineMetaProps {

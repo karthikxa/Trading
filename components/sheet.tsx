@@ -4,11 +4,11 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
-import { Close } from '../icons/close';
-import { asChildRender, openState, stateRender } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
-import { useUiStrings } from '../providers/ui-provider';
-import { dialogContentZ, dialogOverlayZ, useDialogDepth } from '../lib/z-stack';
+import { Close } from '../suna/packages/ui/src/icons/close';
+import { asChildRender, openState, stateRender } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
+import { useUiStrings } from '../suna/packages/ui/src/providers/ui-provider';
+import { dialogContentZ, dialogOverlayZ, useDialogDepth } from '../suna/packages/ui/src/lib/z-stack';
 import { buttonVariants } from './button';
 import {
   Dialog,

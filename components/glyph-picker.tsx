@@ -5,9 +5,9 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 import { GLYPH_SEARCH, glyphComponent } from './glyph-registry';
 import { brandIconSources } from './kortix-glyphs';
-import { useUiBrand } from '../providers/ui-provider';
+import { useUiBrand } from '../suna/packages/ui/src/providers/ui-provider';
 import { glyphForeground, glyphHoverWash, glyphStyle } from './glyph-tint';
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import {
   PROJECT_GLYPH_COLORS,
   PROJECT_GLYPH_GROUPS,

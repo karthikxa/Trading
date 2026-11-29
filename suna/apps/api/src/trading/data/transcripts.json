@@ -1580,5 +1580,124 @@
       "reasoning_omitted": false,
       "error": null
     }
+  ],
+  "e6bba742-d2a8-4519-994e-355e892cf85e": [
+    {
+      "info": {
+        "id": "msg_proactive_1795943408191_j9d5r",
+        "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+        "role": "assistant",
+        "agent": "portfolio_manager",
+        "proactive": true,
+        "time": {
+          "created": 1795943408191,
+          "completed": 1795943408191
+        }
+      },
+      "parts": [
+        {
+          "id": "part_msg_proactive_1795943408191_j9d5r",
+          "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+          "messageID": "msg_proactive_1795943408191_j9d5r",
+          "type": "text",
+          "text": "Portfolio Manager is active in this chat. I will message you only for a real task update, scheduled routine, Dhan-data change, or item needing your approval."
+        }
+      ],
+      "role": "assistant",
+      "created": "2026-11-29T09:10:08.191Z",
+      "completed": "2026-11-29T09:10:08.191Z",
+      "text": "Portfolio Manager is active in this chat. I will message you only for a real task update, scheduled routine, Dhan-data change, or item needing your approval.",
+      "tools": [],
+      "files": [],
+      "reasoning_omitted": false,
+      "error": null
+    },
+    {
+      "info": {
+        "id": "msg_proactive_1795943528247_rrcay",
+        "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+        "role": "assistant",
+        "agent": "technical_analyst",
+        "proactive": true,
+        "time": {
+          "created": 1795943528247,
+          "completed": 1795943528247
+        }
+      },
+      "parts": [
+        {
+          "id": "part_msg_proactive_1795943528247_rrcay",
+          "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+          "messageID": "msg_proactive_1795943528247_rrcay",
+          "type": "text",
+          "text": "Technical Analyst joined the watch. I will report only a verified technical or execution item, not periodic “all clear” messages."
+        }
+      ],
+      "role": "assistant",
+      "created": "2026-11-29T09:12:08.247Z",
+      "completed": "2026-11-29T09:12:08.247Z",
+      "text": "Technical Analyst joined the watch. I will report only a verified technical or execution item, not periodic “all clear” messages.",
+      "tools": [],
+      "files": [],
+      "reasoning_omitted": false,
+      "error": null
+    },
+    {
+      "info": {
+        "id": "msg_user_1795946014632_mn8a",
+        "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+        "role": "user",
+        "time": {
+          "created": 1795946014632,
+          "completed": 1795946014632
+        }
+      },
+      "parts": [
+        {
+          "id": "part_msg_user_1795946014632_mn8a",
+          "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+          "messageID": "msg_user_1795946014632_mn8a",
+          "type": "text",
+          "text": "hi"
+        }
+      ],
+      "role": "user",
+      "created": "2026-11-29T09:53:34.632Z",
+      "completed": "2026-11-29T09:53:34.632Z",
+      "text": "hi",
+      "tools": [],
+      "files": [],
+      "reasoning_omitted": false,
+      "error": null
+    },
+    {
+      "info": {
+        "id": "msg_asst_1795946022992_vdu2",
+        "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+        "role": "assistant",
+        "agent": "portfolio_manager",
+        "time": {
+          "created": 1795946022992,
+          "completed": 1795946022992
+        }
+      },
+      "parts": [
+        {
+          "id": "part_msg_asst_1795946022992_vdu2",
+          "sessionID": "e6bba742-d2a8-4519-994e-355e892cf85e",
+          "messageID": "msg_asst_1795946022992_vdu2",
+          "type": "text",
+          "text": "Hello. Tauric Trading Desk, Portfolio Manager and Desk Coordinator speaking. How can I help you today?"
+        }
+      ],
+      "role": "assistant",
+      "created": "2026-11-29T09:53:42.992Z",
+      "completed": "2026-11-29T09:53:42.992Z",
+      "text": "Hello. Tauric Trading Desk, Portfolio Manager and Desk Coordinator speaking. How can I help you today?",
+      "tools": [],
+      "files": [],
+      "reasoning_omitted": false,
+      "error": null
+    }
   ]
 }

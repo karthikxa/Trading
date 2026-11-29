@@ -3,8 +3,8 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
-import { Slot } from '../lib/base-ui-compat';
-import { cn } from '../lib/utils';
+import { Slot } from '../suna/packages/ui/src/lib/base-ui-compat';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { useSidebar } from './sidebar-context';
 import { Skeleton } from './skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';

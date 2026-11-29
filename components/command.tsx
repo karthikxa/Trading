@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useUiStrings } from '../providers/ui-provider';
+import { useUiStrings } from '../suna/packages/ui/src/providers/ui-provider';
 
 import {
   CommandEmptyCore,
@@ -14,7 +14,7 @@ import {
   useCommandState,
 } from './command-core';
 
-import { cn } from '../lib/utils';
+import { cn } from '../suna/packages/ui/src/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
