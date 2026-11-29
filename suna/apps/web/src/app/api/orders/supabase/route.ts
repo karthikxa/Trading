@@ -31,9 +31,21 @@ export async function GET(req: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      // If table has not yet been executed in Supabase SQL editor
+      // Fallback: if dhan_orders table hasn't been migrated yet, read persisted orders from dhan_connections.snapshot_summary.orders
       if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
-        return NextResponse.json({ ok: true, data: [], tablePending: true });
+        const { data: connRow } = await supabase
+          .from('dhan_connections')
+          .select('snapshot_summary')
+          .eq('id', 'trading:dhan')
+          .maybeSingle();
+        const fallbackOrders = Array.isArray((connRow?.snapshot_summary as any)?.orders)
+          ? (connRow?.snapshot_summary as any).orders
+          : [];
+        const filtered =
+          status && status !== 'ALL'
+            ? fallbackOrders.filter((o: any) => String(o.order_status || '').toUpperCase() === status.toUpperCase())
+            : fallbackOrders;
+        return NextResponse.json({ ok: true, data: filtered });
       }
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
@@ -94,6 +106,12 @@ export async function POST(req: NextRequest) {
           Number(o.stt || 0)).toFixed(4)
       ),
       validity: o.validity || 'DAY',
+      pnl: Number(o.pnl || 0),
+      gross_pnl: o.grossPnl != null ? Number(o.grossPnl) : undefined,
+      entry_price: o.entryPrice != null ? Number(o.entryPrice) : undefined,
+      exit_price: o.exitPrice != null ? Number(o.exitPrice) : undefined,
+      entry_date: o.entryDate || undefined,
+      exit_date: o.exitDate || undefined,
       oms_error_code: o.omsErrorCode || o.oms_error_code || null,
       oms_error_description: o.omsErrorDescription || o.oms_error_description || null,
       trading_session: o.tradingSession || o.trading_session || 'Indian Market + Asian Session',
@@ -108,11 +126,37 @@ export async function POST(req: NextRequest) {
 
     if (error) {
       if (error.code === 'PGRST205' || error.message?.includes('schema cache')) {
+        // Persist orders into dhan_connections.snapshot_summary.orders so cloud persistence works immediately
+        const { data: existingConn } = await supabase
+          .from('dhan_connections')
+          .select('snapshot_summary')
+          .eq('id', 'trading:dhan')
+          .maybeSingle();
+        const prevSummary = (existingConn?.snapshot_summary as Record<string, unknown> | null) || {};
+        const prevOrders = Array.isArray(prevSummary.orders) ? (prevSummary.orders as any[]) : [];
+        const byId = new Map<string, any>();
+        for (const r of prevOrders) {
+          if (r?.order_id) byId.set(String(r.order_id), r);
+        }
+        for (const r of rows) {
+          byId.set(String(r.order_id), r);
+        }
+        const merged = Array.from(byId.values())
+          .sort((a, b) => new Date(b.exchange_time || 0).getTime() - new Date(a.exchange_time || 0).getTime())
+          .slice(0, 250);
+        await supabase.from('dhan_connections').upsert(
+          {
+            id: 'trading:dhan',
+            project_id: 'trading',
+            snapshot_summary: { ...prevSummary, orders: merged },
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'id' },
+        );
         return NextResponse.json({
           ok: true,
           count: rows.length,
-          tablePending: true,
-          message: 'Dhan orders parsed successfully. Run migration 20261121_dhan_orders.sql in Supabase SQL editor to enable cloud persistence.',
+          message: `Persisted ${rows.length} Dhan orders to Supabase snapshot`,
         });
       }
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });

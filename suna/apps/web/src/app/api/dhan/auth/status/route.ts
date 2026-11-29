@@ -62,12 +62,16 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       funds?: unknown;
       positions?: unknown[];
-      summary?: unknown;
+      summary?: Record<string, unknown>;
+      tradingGoal?: { targetAmount: number; targetDate: string };
+      startingCapital?: number;
     };
     await saveDhanDashboardSnapshot('trading', {
       funds: body.funds,
       positions: body.positions,
       summary: body.summary,
+      tradingGoal: body.tradingGoal,
+      startingCapital: body.startingCapital,
     });
     return NextResponse.json({ ok: true });
   } catch {

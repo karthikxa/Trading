@@ -150,7 +150,9 @@ export async function saveDhanDashboardSnapshot(
   snapshot: {
     funds?: unknown;
     positions?: unknown[];
-    summary?: unknown;
+    summary?: Record<string, unknown>;
+    tradingGoal?: { targetAmount: number; targetDate: string };
+    startingCapital?: number;
   },
 ): Promise<void> {
   try {
@@ -164,7 +166,32 @@ export async function saveDhanDashboardSnapshot(
     };
     if (snapshot.funds !== undefined) payload.snapshot_funds = snapshot.funds;
     if (snapshot.positions !== undefined) payload.snapshot_positions = snapshot.positions;
-    if (snapshot.summary !== undefined) payload.snapshot_summary = snapshot.summary;
+
+    // Preserve persisted tradingGoal & startingCapital inside snapshot_summary
+    if (
+      snapshot.summary !== undefined ||
+      snapshot.tradingGoal !== undefined ||
+      snapshot.startingCapital !== undefined
+    ) {
+      const { data: existingRow } = await supabase
+        .from('dhan_connections')
+        .select('snapshot_summary')
+        .eq('id', rowId(projectId))
+        .maybeSingle();
+      const prevSummary =
+        (existingRow?.snapshot_summary as Record<string, unknown> | null) || {};
+      const mergedSummary: Record<string, unknown> = {
+        ...prevSummary,
+        ...(snapshot.summary || {}),
+      };
+      if (snapshot.tradingGoal !== undefined) {
+        mergedSummary.tradingGoal = snapshot.tradingGoal;
+      }
+      if (snapshot.startingCapital !== undefined) {
+        mergedSummary.startingCapital = snapshot.startingCapital;
+      }
+      payload.snapshot_summary = mergedSummary;
+    }
 
     await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
   } catch {

@@ -367,6 +367,8 @@ export async function POST(req: NextRequest) {
     } else if (action === 'cancel_order') {
       const orderId = body.orderId || searchParams.get('orderId');
       endpoint = `${DHAN_BASE_URL}/orders/${orderId}`;
+    } else if (action === 'intraday_charts') {
+      endpoint = `${DHAN_BASE_URL}/charts/intraday`;
     }
 
     recordDhanCall();
@@ -378,8 +380,10 @@ export async function POST(req: NextRequest) {
 
     const data = await res.json().catch(() => ({}));
 
-    serverDhanCache.delete(`${session.clientId}_orders___`);
-    serverDhanCache.delete(`${session.clientId}_positions___`);
+    if (action !== 'intraday_charts') {
+      serverDhanCache.delete(`${session.clientId}_orders___`);
+      serverDhanCache.delete(`${session.clientId}_positions___`);
+    }
 
     return NextResponse.json(
       {

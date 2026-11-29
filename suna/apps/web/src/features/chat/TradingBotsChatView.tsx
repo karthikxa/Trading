@@ -45,7 +45,7 @@ import {
   Sparkle,
 } from '@phosphor-icons/react';
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
-import { cn, Textarea } from '@kortix/ui';
+import { cn, Textarea, type AutosizeTextAreaRef } from '@kortix/ui';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -197,7 +197,7 @@ export function TradingBotsChatView({
   const [streamingText, setStreamingText] = useState('');
   const [streamingSteps, setStreamingSteps] = useState<ChatStep[]>([]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = useRef<AutosizeTextAreaRef | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Proactive heartbeat settings and pulse

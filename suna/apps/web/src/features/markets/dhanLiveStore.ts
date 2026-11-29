@@ -496,34 +496,43 @@ if (typeof window !== 'undefined') {
   window.addEventListener('dhan-token-updated', (e: Event) => {
     const detail = e instanceof CustomEvent ? e.detail : undefined;
     if (detail && detail.connected === false) {
+      // Preserve last Dhan funds, positions, summary, orders & journal across 24h/manual disconnect until next connect
       currentSnapshot = {
-        funds: null,
-        positions: [],
-        summary: {
-          realizedProfit: 0,
-          unrealizedProfit: 0,
-          totalDayPnl: 0,
-          positionsCount: 0,
-          openPositionsCount: 0,
-          lastUpdated: new Date().toISOString(),
-        },
+        ...currentSnapshot,
         lastSyncTimestamp: Date.now(),
         isLive: false,
         isTokenExpired: true,
       };
       try {
-        window.localStorage.removeItem(STORAGE_KEY);
-        window.localStorage.removeItem('kortix_trading_dhan_funds');
-        window.localStorage.removeItem('kortix_trading_dhan_positions');
-        window.localStorage.removeItem('kortix_trading_dhan_orders_v1');
-      } catch {}
-      try {
         dhanMarketFeed.disconnect();
         dhanOrderUpdates.disconnect();
       } catch {}
+      if (!currentSnapshot.funds) {
+        fetch('/api/dhan/auth/status?includeSnapshot=1', { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((statusData) => {
+            if (statusData?.snapshot?.funds && !currentSnapshot.funds) {
+              currentSnapshot = {
+                ...currentSnapshot,
+                funds: statusData.snapshot.funds,
+                positions: Array.isArray(statusData.snapshot.positions)
+                  ? statusData.snapshot.positions
+                  : currentSnapshot.positions,
+                summary: statusData.snapshot.summary || currentSnapshot.summary,
+              };
+              try {
+                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSnapshot));
+                window.localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(currentSnapshot.funds));
+                window.localStorage.setItem('kortix_trading_dhan_positions', JSON.stringify(currentSnapshot.positions));
+              } catch {}
+              subscribers.forEach((cb) => cb(currentSnapshot));
+              window.dispatchEvent(new CustomEvent('trading-dhan-live-updated', { detail: currentSnapshot }));
+            }
+          })
+          .catch(() => {});
+      }
       subscribers.forEach((cb) => cb(currentSnapshot));
       window.dispatchEvent(new CustomEvent('trading-dhan-live-updated', { detail: currentSnapshot }));
-      window.dispatchEvent(new CustomEvent('dhan-orders-updated', { detail: { count: 0 } }));
       return;
     }
 

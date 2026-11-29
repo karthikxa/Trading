@@ -45,6 +45,9 @@ export interface JournalTrade {
   session?: string; // 'London' | 'New York' | 'Asian' | 'Pre-Market'
   duration?: string; // e.g. '11h 11m'
   splitOrders?: SplitOrder[];
+  securityId?: string;
+  exchangeSegment?: string;
+  isOpen?: boolean;
   source: 'manual' | 'auto';
   createdAt?: string;
   updatedAt?: string;

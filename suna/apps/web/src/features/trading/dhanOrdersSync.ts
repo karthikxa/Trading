@@ -331,8 +331,49 @@ async function syncDhanOrdersRemote(): Promise<DhanOrderItem[]> {
     ]);
 
     if (ordersHttp.status === 401 || tradesHttp.status === 401) {
-      clearLocalOrders();
-      return [];
+      // Dhan disconnected or 24h expired: keep showing last Supabase-persisted orders until next connect
+      try {
+        const supaRes = await fetch('/api/orders/supabase', { cache: 'no-store' }).then((r) => r.json());
+        if (supaRes?.ok && Array.isArray(supaRes.data) && supaRes.data.length > 0) {
+          const hydrated: DhanOrderItem[] = supaRes.data.map((r: any) => ({
+            orderId: String(r.order_id),
+            exchangeOrderId: r.exchange_order_id || undefined,
+            dhanClientId: r.dhan_client_id || '',
+            tradingSymbol: r.trading_symbol || 'STOCK',
+            customSymbol: r.custom_symbol || r.trading_symbol || 'STOCK',
+            securityId: r.security_id || '',
+            isin: r.isin || '',
+            exchangeSegment: r.exchange_segment || 'NSE_EQ',
+            transactionType: (r.transaction_type || 'BUY').toUpperCase() as 'BUY' | 'SELL',
+            orderType: (r.order_type || 'MARKET').toUpperCase() as any,
+            productType: (r.product_type || 'INTRADAY').toUpperCase() as any,
+            orderStatus: (r.order_status || 'TRADED').toUpperCase() as any,
+            quantity: Number(r.quantity || 1),
+            disclosedQuantity: Number(r.disclosed_quantity || 0),
+            price: Number(r.price || 0),
+            triggerPrice: Number(r.trigger_price || 0),
+            tradedQuantity: Number(r.traded_quantity || r.quantity || 0),
+            avgTradedPrice: Number(r.avg_traded_price || r.price || 0),
+            turnover: Number(r.turnover || 0),
+            pnl: Number(r.pnl || 0),
+            brokerageCharges: Number(r.brokerage_charges || 0),
+            serviceTax: Number(r.service_tax || 0),
+            exchangeCharges: Number(r.exchange_charges || 0),
+            sebiTax: Number(r.sebi_tax || 0),
+            stampDuty: Number(r.stamp_duty || 0),
+            stt: Number(r.stt || 0),
+            totalCharges: Number(r.total_charges || 0),
+            validity: r.validity || 'DAY',
+            omsErrorCode: r.oms_error_code || undefined,
+            omsErrorDescription: r.oms_error_description || undefined,
+            tradingSession: r.trading_session || 'Indian Market + Asian Session',
+            exchangeTime: r.exchange_time || new Date().toISOString(),
+          }));
+          saveLocalOrders(hydrated);
+          return hydrated;
+        }
+      } catch {}
+      return cached;
     }
 
     const [ordersRes, tradesRes] = await Promise.all([
@@ -341,8 +382,7 @@ async function syncDhanOrdersRemote(): Promise<DhanOrderItem[]> {
     ]);
 
     if (ordersRes?.ok === false && String(ordersRes?.error || '').toLowerCase().includes('not connected')) {
-      clearLocalOrders();
-      return [];
+      return cached;
     }
 
     const liveOrdersList = Array.isArray(ordersRes?.data) ? ordersRes.data : [];
@@ -688,8 +728,49 @@ async function syncDhanOrdersRemote(): Promise<DhanOrderItem[]> {
       return mergedOrders;
     }
 
-    saveLocalOrders([]);
-    return [];
+    if (cached.length > 0) return cached;
+    try {
+      const supaRes = await fetch('/api/orders/supabase', { cache: 'no-store' }).then((r) => r.json());
+      if (supaRes?.ok && Array.isArray(supaRes.data) && supaRes.data.length > 0) {
+        const hydrated: DhanOrderItem[] = supaRes.data.map((r: any) => ({
+          orderId: String(r.order_id),
+          exchangeOrderId: r.exchange_order_id || undefined,
+          dhanClientId: r.dhan_client_id || '',
+          tradingSymbol: r.trading_symbol || 'STOCK',
+          customSymbol: r.custom_symbol || r.trading_symbol || 'STOCK',
+          securityId: r.security_id || '',
+          isin: r.isin || '',
+          exchangeSegment: r.exchange_segment || 'NSE_EQ',
+          transactionType: (r.transaction_type || 'BUY').toUpperCase() as 'BUY' | 'SELL',
+          orderType: (r.order_type || 'MARKET').toUpperCase() as any,
+          productType: (r.product_type || 'INTRADAY').toUpperCase() as any,
+          orderStatus: (r.order_status || 'TRADED').toUpperCase() as any,
+          quantity: Number(r.quantity || 1),
+          disclosedQuantity: Number(r.disclosed_quantity || 0),
+          price: Number(r.price || 0),
+          triggerPrice: Number(r.trigger_price || 0),
+          tradedQuantity: Number(r.traded_quantity || r.quantity || 0),
+          avgTradedPrice: Number(r.avg_traded_price || r.price || 0),
+          turnover: Number(r.turnover || 0),
+          pnl: Number(r.pnl || 0),
+          brokerageCharges: Number(r.brokerage_charges || 0),
+          serviceTax: Number(r.service_tax || 0),
+          exchangeCharges: Number(r.exchange_charges || 0),
+          sebiTax: Number(r.sebi_tax || 0),
+          stampDuty: Number(r.stamp_duty || 0),
+          stt: Number(r.stt || 0),
+          totalCharges: Number(r.total_charges || 0),
+          validity: r.validity || 'DAY',
+          omsErrorCode: r.oms_error_code || undefined,
+          omsErrorDescription: r.oms_error_description || undefined,
+          tradingSession: r.trading_session || 'Indian Market + Asian Session',
+          exchangeTime: r.exchange_time || new Date().toISOString(),
+        }));
+        saveLocalOrders(hydrated);
+        return hydrated;
+      }
+    } catch {}
+    return cached;
   } catch (err) {
     console.error('Failed to sync Dhan orders:', err);
     return cached;

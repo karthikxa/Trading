@@ -335,11 +335,10 @@ export default function OrdersView({ projectId }: OrdersViewProps) {
     const handleTokenUpdated = (e: Event) => {
       const detail = e instanceof CustomEvent ? e.detail : undefined;
       if (detail && detail.connected === false) {
-        clearLocalOrders();
-        setOrders([]);
-      } else {
-        fetchOrders(true);
+        // Keep last synced orders visible across disconnect until next connect
+        return;
       }
+      fetchOrders(true);
     };
     const handleDhanRecordsUpdated = () => {
       setOrders(getLocalOrders());

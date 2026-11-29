@@ -1,6 +1,7 @@
 import { JournalTrade, Direction } from './types';
 import { getLocalTrades } from './storage';
 import { formatSimpleTime } from '@/features/trading/dhanOrdersSync';
+import { captureTradeTimeframeSnapshots } from './chartSnapshot';
 
 /**
  * Calculate Indian Stock Exchange (NSE/BSE) estimated statutory charges
@@ -168,6 +169,8 @@ export function matchDhanExecutions(
     firstTime: string;
     lastTime: string;
     isIntraday: boolean;
+    securityId?: string;
+    exchangeSegment?: string;
   }
 
   const activeBySym: Record<string, ActivePosition> = {};
@@ -200,6 +203,8 @@ export function matchDhanExecutions(
           firstTime: time,
           lastTime: time,
           isIntraday,
+          securityId: tr.securityId ? String(tr.securityId) : undefined,
+          exchangeSegment: tr.exchangeSegment || 'NSE_EQ',
         };
         activeBySym[sym] = pos;
       }
@@ -263,7 +268,8 @@ export function matchDhanExecutions(
             : Number((avgEntry - riskPerShare * 2).toFixed(2));
 
           const tradeId = `dhan_${pos.firstOrderId}_${pos.lastOrderId}_${totalLots}`;
-          const existing = existingMap.get(tradeId);
+          const openTradeId = `dhan_open_${sym}_${pos.firstOrderId}`;
+          const existing = existingMap.get(tradeId) || existingMap.get(openTradeId);
 
           completedTrades.push({
             id: tradeId,
@@ -286,13 +292,16 @@ export function matchDhanExecutions(
             riskR: existing?.riskR ?? riskR,
             returnR: existing?.returnR ?? returnR,
             followedPlan: existing?.followedPlan ?? true,
-            planName: existing?.planName || 'DhanHQ Execution',
+            planName: existing?.planName === 'DhanHQ Live Trade' ? 'DhanHQ Execution' : (existing?.planName || 'DhanHQ Execution'),
             confluences: existing?.confluences || [],
             mistakes: existing?.mistakes || [],
             notes: existing?.notes && !existing.notes.trim().startsWith('Dhan execution order #') ? existing.notes : '',
             chartHtf: existing?.chartHtf,
             chartMtf: existing?.chartMtf,
             chartLtf: existing?.chartLtf,
+            securityId: pos.securityId || existing?.securityId,
+            exchangeSegment: pos.exchangeSegment || existing?.exchangeSegment,
+            isOpen: false,
             source: 'auto',
             createdAt: existing?.createdAt || pos.firstTime,
             updatedAt: new Date().toISOString(),
@@ -302,6 +311,62 @@ export function matchDhanExecutions(
         }
       }
     }
+  }
+
+  // Also emit still-open / running positions so live trades are stored in the Journal immediately!
+  for (const [sym, pos] of Object.entries(activeBySym)) {
+    if (pos.netQty <= 0) continue;
+    const avgEntry = pos.entryQty > 0 ? pos.entryValueSum / pos.entryQty : 0;
+    const entryIst = formatToKolkataTime(pos.firstTime || new Date());
+    const entryDate = entryIst.date;
+    const entryTime = formatSimpleTime(entryIst.time);
+    const riskPerShare = Math.max(0.5, avgEntry * 0.01);
+    const riskR = Number((riskPerShare * pos.netQty).toFixed(2));
+    const stopLoss = pos.isLong
+      ? Number((avgEntry - riskPerShare).toFixed(2))
+      : Number((avgEntry + riskPerShare).toFixed(2));
+    const takeProfit = pos.isLong
+      ? Number((avgEntry + riskPerShare * 2).toFixed(2))
+      : Number((avgEntry - riskPerShare * 2).toFixed(2));
+
+    const openTradeId = `dhan_open_${sym}_${pos.firstOrderId}`;
+    const existing = existingMap.get(openTradeId);
+
+    completedTrades.push({
+      id: openTradeId,
+      projectId: projectId || existing?.projectId,
+      instrument: sym,
+      direction: (pos.isLong ? 'Buy' : 'Sell') as Direction,
+      lots: pos.netQty,
+      entryPrice: Number(avgEntry.toFixed(2)),
+      exitPrice: Number(avgEntry.toFixed(2)),
+      stopLoss: existing?.stopLoss ?? stopLoss,
+      takeProfit: existing?.takeProfit ?? takeProfit,
+      entryDate,
+      entryTime,
+      exitDate: entryDate,
+      exitTime: entryTime,
+      session: getIndianTradingSession(entryTime),
+      pnl: existing?.pnl ?? 0,
+      commission: Number(pos.totalFees.toFixed(2)),
+      swap: 0,
+      riskR: existing?.riskR ?? riskR,
+      returnR: existing?.returnR ?? null,
+      followedPlan: existing?.followedPlan ?? true,
+      planName: existing?.planName || 'DhanHQ Live Trade',
+      confluences: existing?.confluences || [],
+      mistakes: existing?.mistakes || [],
+      notes: existing?.notes || '',
+      chartHtf: existing?.chartHtf,
+      chartMtf: existing?.chartMtf,
+      chartLtf: existing?.chartLtf,
+      securityId: pos.securityId || existing?.securityId,
+      exchangeSegment: pos.exchangeSegment || existing?.exchangeSegment,
+      isOpen: true,
+      source: 'auto',
+      createdAt: existing?.createdAt || pos.firstTime,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   return completedTrades.reverse();
@@ -420,6 +485,52 @@ async function syncDhanTradesToJournalRemote(
 
     const executions = Array.isArray(allTradesRes?.data) ? allTradesRes.data : [];
 
+    // If Dhan returned 0 executions (e.g. 24h token expired or disconnected), hydrate from Supabase!
+    if (executions.length === 0) {
+      const supaFallback = await fetch('/api/journal/supabase', { cache: 'no-store' })
+        .then((r) => r.json())
+        .catch(() => null);
+      if (supaFallback?.ok && Array.isArray(supaFallback.data) && supaFallback.data.length > 0) {
+        const hydrated: JournalTrade[] = supaFallback.data
+          .filter((r: any) => !String(r.id || '').includes('_test'))
+          .map((r: any) => ({
+            id: r.id,
+            projectId: r.project_id || projectId,
+            instrument: r.instrument,
+            direction: (r.direction || 'Buy') as Direction,
+            lots: Number(r.lots || 1),
+            entryPrice: Number(r.entry_price || 0),
+            exitPrice: Number(r.exit_price || 0),
+            entryDate: String(r.entry_date || '').trim().split(/[T ]+/)[0],
+            entryTime: r.entry_time || '09:30',
+            exitDate: String(r.exit_date || r.entry_date || '').trim().split(/[T ]+/)[0],
+            exitTime: r.exit_time || '15:30',
+            pnl: Number(r.pnl || 0),
+            commission: Number(r.commission || 0),
+            swap: Number(r.swap || 0),
+            stopLoss: r.stop_loss,
+            takeProfit: r.take_profit,
+            riskR: r.risk_r,
+            returnR: r.return_r,
+            session: r.session || 'Asian (Tokyo & Sydney)',
+            followedPlan: r.followed_plan ?? true,
+            planName: r.plan_name || 'DhanHQ Execution',
+            confluences: Array.isArray(r.confluences) ? r.confluences : [],
+            mistakes: Array.isArray(r.mistakes) ? r.mistakes : [],
+            notes: typeof r.notes === 'string' && !r.notes.trim().startsWith('Dhan execution order #') ? r.notes : '',
+            chartHtf: r.chart_htf,
+            chartMtf: r.chart_mtf,
+            chartLtf: r.chart_ltf,
+            source: r.source || 'auto',
+          }));
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(hydrated));
+          window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: hydrated }));
+        }
+        return { syncedCount: hydrated.length, trades: hydrated };
+      }
+    }
+
     // 3. Fetch existing trades from local storage
     const allLocal = getLocalTrades();
     const currentTrades = allLocal.filter(
@@ -458,6 +569,55 @@ async function syncDhanTradesToJournalRemote(
           body: JSON.stringify({ trades: matchedTrades, replaceAuto: true }),
         }).catch((err) => console.warn('Supabase journal async persist error:', err));
       } catch {}
+
+      // Background auto-capture of 1H (HTF), 15m (MTF), 1m (LTF) snapshots for running & recent trades
+      const candidates = matchedTrades
+        .filter(
+          (t) =>
+            t.securityId &&
+            (!t.chartHtf || !t.chartMtf || !t.chartLtf)
+        )
+        .slice(0, 5);
+
+      if (candidates.length > 0) {
+        void (async () => {
+          let updatedAny = false;
+          for (const t of candidates) {
+            const snaps = await captureTradeTimeframeSnapshots({
+              symbol: t.instrument,
+              securityId: t.securityId!,
+              exchangeSegment: t.exchangeSegment,
+              direction: t.direction,
+              entryPrice: t.entryPrice,
+              exitPrice: t.exitPrice,
+              stopLoss: t.stopLoss,
+              takeProfit: t.takeProfit,
+              entryDate: t.entryDate,
+              entryTime: t.entryTime,
+              exitDate: t.exitDate,
+              isOpen: t.isOpen,
+            });
+            if (snaps.chartHtf || snaps.chartMtf || snaps.chartLtf) {
+              t.chartHtf = t.chartHtf || snaps.chartHtf;
+              t.chartMtf = t.chartMtf || snaps.chartMtf;
+              t.chartLtf = t.chartLtf || snaps.chartLtf;
+              updatedAny = true;
+            }
+          }
+          if (updatedAny) {
+            const latestCombined = [...matchedTrades, ...manualTrades];
+            try {
+              localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(latestCombined));
+              window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: latestCombined }));
+            } catch {}
+            fetch('/api/journal/supabase', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ trades: matchedTrades, replaceAuto: true }),
+            }).catch(() => {});
+          }
+        })();
+      }
     }
 
     return {

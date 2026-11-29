@@ -128,6 +128,18 @@ export default function ProjectIndexPage() {
       }
     };
     loadGoal();
+    fetch('/api/dhan/auth/status?includeSnapshot=1', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data) => {
+        const goal = data?.snapshot?.summary?.tradingGoal;
+        if (goal && Number(goal.targetAmount) > 0) {
+          setTradingGoal(goal);
+          try {
+            localStorage.setItem('kortix_trading_goal_v1', JSON.stringify(goal));
+          } catch {}
+        }
+      })
+      .catch(() => {});
     window.addEventListener('trading-goal-updated', loadGoal);
     return () => window.removeEventListener('trading-goal-updated', loadGoal);
   }, []);

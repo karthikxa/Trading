@@ -111,7 +111,7 @@ export const WatchlistTable = React.memo(function WatchlistTable({
 
   return (
     <div className="flex flex-col gap-3 font-sans">
-      <Card variant="outlined" className="rounded-xl border border-border/80 bg-popover shadow-2xs overflow-hidden p-0">
+      <Card className="rounded-xl border border-border/80 bg-popover shadow-2xs overflow-hidden p-0">
         {/* Card Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-border/60">
           <div className="flex items-center gap-2.5">

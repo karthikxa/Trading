@@ -435,6 +435,33 @@ export function ProfileTabView({
     setIsEditingGoal(true);
   };
 
+  // Hydrate persistent tradingGoal & startingCapital from Supabase on mount
+  useEffect(() => {
+    fetch('/api/dhan/auth/status?includeSnapshot=1', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data) => {
+        const goal = data?.snapshot?.summary?.tradingGoal;
+        if (goal && Number(goal.targetAmount) > 0) {
+          setTradingGoal(goal);
+          setGoalAmountDraft(String(goal.targetAmount));
+          if (goal.targetDate) setGoalDateDraft(goal.targetDate);
+          try {
+            localStorage.setItem('kortix_trading_goal_v1', JSON.stringify(goal));
+            window.dispatchEvent(new Event('trading-goal-updated'));
+          } catch {}
+        }
+        const cap = data?.snapshot?.summary?.startingCapital;
+        if (typeof cap === 'number' && cap > 0) {
+          setCurrentCapital(cap);
+          setTotalMoneyDraft(String(cap));
+          try {
+            localStorage.setItem('kortix_trading_starting_capital', String(cap));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handleSaveGoal = () => {
     const targetNum = parseFloat(goalAmountDraft);
     if (isNaN(targetNum) || targetNum <= 0) {
@@ -447,7 +474,7 @@ export function ProfileTabView({
       return;
     }
 
-    const updatedGoal = { targetAmount: targetNum, targetDate: normalizeToIsoDate(goalDateDraft) };
+    const updatedGoal = { targetAmount: targetNum, targetDate: normalizeToIsoDate(goalDateDraft) || '2026-12-31' };
     setTradingGoal(updatedGoal);
     setCurrentCapital(capitalNum);
 
@@ -458,6 +485,11 @@ export function ProfileTabView({
       window.dispatchEvent(new Event('trading-journal-updated'));
       window.dispatchEvent(new Event('storage'));
     }
+    fetch('/api/dhan/auth/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tradingGoal: updatedGoal, startingCapital: capitalNum }),
+    }).catch(() => {});
     setIsEditingGoal(false);
     successToast('Goals and margin updated successfully');
   };
