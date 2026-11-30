@@ -29,6 +29,34 @@ export interface TimeframeSnapshots {
   chartLtf?: string;
 }
 
+type ChartTimeframe = 'htf' | 'mtf' | 'ltf';
+const MANUAL_CHART_LOCKS_KEY = 'kortix_trading_journal_manual_chart_locks_v1';
+
+function readManualChartLocks(): Record<string, Partial<Record<ChartTimeframe, true>>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MANUAL_CHART_LOCKS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function isManualChartCaptureLocked(tradeId: string, timeframe: ChartTimeframe): boolean {
+  return readManualChartLocks()[tradeId]?.[timeframe] === true;
+}
+
+export function setManualChartCaptureLock(tradeId: string, timeframe: ChartTimeframe, locked: boolean): void {
+  if (typeof window === 'undefined' || !tradeId) return;
+  const locks = readManualChartLocks();
+  const next = { ...(locks[tradeId] || {}) };
+  if (locked) next[timeframe] = true;
+  else delete next[timeframe];
+  if (Object.keys(next).length > 0) locks[tradeId] = next;
+  else delete locks[tradeId];
+  localStorage.setItem(MANUAL_CHART_LOCKS_KEY, JSON.stringify(locks));
+}
+
 interface Candle {
   open: number;
   high: number;
@@ -78,7 +106,7 @@ async function fetchDhanCandles(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      securityId: String(securityId),
+      securityId: String(securityId).replace(/\.0$/, ''),
       exchangeSegment: exchangeSegment || 'NSE_EQ',
       instrument: resolveDhanInstrument(exchangeSegment, symbol),
       interval,
@@ -290,9 +318,9 @@ export async function captureTradeTimeframeSnapshots(
   if (typeof window === 'undefined' || !input.securityId) return {};
   try {
     const [htfCandles, mtfCandles, ltfCandles] = await Promise.all([
-      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '60', input.entryDate, 20),
-      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '15', input.entryDate, 5),
-      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '1', input.entryDate, 2),
+      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '60', input.entryDate, 30),
+      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '15', input.entryDate, 10),
+      fetchDhanCandles(input.securityId, input.exchangeSegment || 'NSE_EQ', input.symbol, '1', input.entryDate, 5),
     ]);
 
     return {

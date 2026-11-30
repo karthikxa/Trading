@@ -31,7 +31,6 @@ import {
   EmptyTitle,
 } from '@kortix-components/empty';
 import { SidebarToggle } from '@kortix/ui/workspace';
-import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import {
   Wallet,
   TrendUp,
@@ -58,7 +57,11 @@ import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import { ChartCandlestickIcon } from './ChartCandlestickIcon';
 import { DitherDonutChart } from './DitherDonutChart';
 import { EmotionWheel, type EmotionSegment } from './EmotionWheel';
-import ContributionSkyline, { type ContributionDay } from './ContributionSkyline';
+import { CalendarHeatmap, type CalendarDay } from './CalendarHeatmap';
+import { DailyPerformanceChart } from './DailyPerformanceChart';
+import { Vo2MaxCard } from './Vo2MaxCard';
+import { WallpaperBackground } from '@/components/ui/wallpaper-background';
+import { normalizeInstrumentName } from './symbolNormalize';
 import { EquityCurveChart } from './EquityCurveChart';
 import { getJournalTrades, getLocalTrades, sortJournalTrades } from '../journal/storage';
 import { JournalTrade } from '../journal/types';
@@ -125,13 +128,49 @@ function computePeriodSummary(list: JournalTrade[], startingBalance: number) {
   return { total, netPnl, netPct, winRate, profitFactor, avgR };
 }
 
+function CircleGauge({ value, label, caption, tone = 'emerald' }: { value: number; label: string; caption: string; tone?: 'emerald' | 'violet' }) {
+  const safe = Math.max(0, Math.min(100, value));
+  const color = tone === 'violet' ? '#7c3aed' : '#10b981';
+  return (
+    <div className="relative size-24 shrink-0 rounded-full p-[6px]" style={{ background: `conic-gradient(${color} ${safe * 3.6}deg, color-mix(in srgb, ${color} 12%, transparent) 0deg)` }}>
+      <div className="flex size-full flex-col items-center justify-center rounded-full bg-card">
+        <span className="text-lg font-semibold tabular-nums text-foreground">{label}</span>
+        <span className="text-[10px] text-muted-foreground">{caption}</span>
+      </div>
+    </div>
+  );
+}
+
+function GuardrailDonut({ items, total }: { items: { label: string; count: number; color: string }[]; total: number }) {
+  const radius = 45;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  return (
+    <div className="relative size-40 shrink-0">
+      <svg viewBox="0 0 120 120" className="size-full -rotate-90">
+        <circle cx="60" cy="60" r={radius} fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth="12" />
+        {items.filter((item) => item.count > 0).map((item) => {
+          const length = total > 0 ? (item.count / total) * circumference : 0;
+          const circle = <circle key={item.label} cx="60" cy="60" r={radius} fill="none" stroke={item.color} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${Math.max(0, length - 3)} ${circumference}`} strokeDashoffset={-offset} className="transition-all duration-700" />;
+          offset += length;
+          return circle;
+        })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-semibold tabular-nums">{total}</span>
+        <span className="text-[10px] text-muted-foreground">Total</span>
+      </div>
+    </div>
+  );
+}
+
 export default function PerformanceView({ projectId }: { projectId: string }) {
   const [trades, setTrades] = useState<JournalTrade[]>(() => {
     const local = getLocalTrades();
     return local.length > 0 ? sortJournalTrades(local) : [];
   });
   const [range, setRange] = useState<RangeKey>('all');
-  const [sectionTab, setSectionTab] = useState<SectionTab>('overview');
+  const sectionTab: SectionTab = 'overview';
   const [strategyFilter, setStrategyFilter] = useState<string>('ALL');
   const [symbolFilter, setSymbolFilter] = useState<string>('ALL');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
@@ -139,6 +178,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
   const [showCompare, setShowCompare] = useState<boolean>(false);
   const [targetGoal, setTargetGoal] = useState<number>(125000);
+  const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(trades.length === 0);
 
   useEffect(() => {
@@ -155,9 +195,12 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
           }
         } catch {}
 
-        const [loaded, goalData] = await Promise.all([
+        const [loaded, goalData, ordersData] = await Promise.all([
           getJournalTrades(projectId),
           fetch('/api/journal/supabase')
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+          fetch('/api/dhan?action=orders', { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null),
         ]);
@@ -169,6 +212,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
         if (remoteTarget > 0) {
           setTargetGoal(remoteTarget);
         }
+        if (Array.isArray(ordersData?.data)) setOrders(ordersData.data);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -194,7 +238,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       new Set(trades.map((t) => (t.planName || '').trim()).filter(Boolean)),
     ).sort();
     const symbols = Array.from(
-      new Set(trades.map((t) => (t.instrument || '').trim().toUpperCase()).filter(Boolean)),
+      new Set(trades.map((t) => normalizeInstrumentName(t.instrument)).filter((s) => s && s !== 'UNKNOWN')),
     ).sort();
     return { strategies, symbols };
   }, [trades]);
@@ -229,7 +273,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       if (strategyFilter !== 'ALL' && (t.planName || '').trim() !== strategyFilter) {
         return false;
       }
-      if (symbolFilter !== 'ALL' && (t.instrument || '').trim().toUpperCase() !== symbolFilter) {
+      if (symbolFilter !== 'ALL' && normalizeInstrumentName(t.instrument) !== symbolFilter) {
         return false;
       }
       if (accountFilter === 'live' && t.source !== 'auto' && !t.id.startsWith('dhan_')) {
@@ -255,6 +299,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     const wins = chronological.filter((t) => (t.pnl || 0) > 0);
     const losses = chronological.filter((t) => (t.pnl || 0) < 0);
     const netPnl = chronological.reduce((acc, t) => acc + (t.pnl || 0), 0);
+    const netR = chronological.reduce((acc, t) => acc + (t.returnR ?? 0), 0);
     const netPct = startingBalance > 0 ? (netPnl / startingBalance) * 100 : 0;
     const grossProfit = wins.reduce((acc, t) => acc + (t.pnl || 0), 0);
     const grossLoss = Math.abs(losses.reduce((acc, t) => acc + (t.pnl || 0), 0));
@@ -262,9 +307,13 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     const winRate = total > 0 ? (wins.length / total) * 100 : 0;
     const avgWin = wins.length > 0 ? grossProfit / wins.length : 0;
     const avgLoss = losses.length > 0 ? -grossLoss / losses.length : 0;
+    const avgWinR =
+      wins.length > 0 ? wins.reduce((acc, t) => acc + (t.returnR ?? 0), 0) / wins.length : 0;
+    const avgLossR =
+      losses.length > 0 ? losses.reduce((acc, t) => acc + (t.returnR ?? 0), 0) / losses.length : 0;
     const payoffRatio = avgLoss !== 0 ? Math.abs(avgWin / avgLoss) : avgWin > 0 ? Infinity : 0;
     const expectancy = total > 0 ? netPnl / total : 0;
-    const avgR = total > 0 ? chronological.reduce((acc, t) => acc + (t.returnR ?? 0), 0) / total : 0;
+    const avgR = total > 0 ? netR / total : 0;
     const avgRiskPerTrade =
       total > 0
         ? chronological.reduce((acc, t) => acc + Math.abs(t.riskR ?? 0), 0) / total
@@ -274,6 +323,50 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       0,
     );
 
+    const ruleBreakTrades = chronological.filter(
+      (t) => !t.followedPlan || (Array.isArray(t.mistakes) && t.mistakes.length > 0),
+    );
+    const ruleBreaks = ruleBreakTrades.length;
+    const followedCount = chronological.filter((t) => t.followedPlan !== false).length;
+    const planFollowRate = total > 0 ? Math.round((followedCount / total) * 100) : 100;
+
+    // Guardrail violations breakdown
+    const violationMap = new Map<string, number>();
+    for (const t of chronological) {
+      if (Array.isArray(t.mistakes) && t.mistakes.length > 0) {
+        for (const m of t.mistakes) {
+          const label = String(m || '').trim();
+          if (label) violationMap.set(label, (violationMap.get(label) || 0) + 1);
+        }
+      } else if (t.followedPlan === false) {
+        violationMap.set('Plan rule deviation', (violationMap.get('Plan rule deviation') || 0) + 1);
+      }
+    }
+    const violations = Array.from(violationMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+    const totalViolations = violations.reduce((acc, v) => acc + v.count, 0);
+
+    // Weekly comparison (last 7d vs prior 7d)
+    const nowMs = Date.now();
+    const thisWeek = chronological.filter((t) => {
+      if (!t.entryDate) return false;
+      const ms = new Date(t.entryDate).getTime();
+      return !Number.isNaN(ms) && nowMs - ms <= 7 * 86_400_000;
+    });
+    const prevWeek = chronological.filter((t) => {
+      if (!t.entryDate) return false;
+      const ms = new Date(t.entryDate).getTime();
+      return !Number.isNaN(ms) && nowMs - ms > 7 * 86_400_000 && nowMs - ms <= 14 * 86_400_000;
+    });
+    const thisWeekPnl = thisWeek.reduce((a, t) => a + (t.pnl || 0), 0);
+    const prevWeekPnl = prevWeek.reduce((a, t) => a + (t.pnl || 0), 0);
+    const deltaWeekPnl = thisWeekPnl - prevWeekPnl;
+    const deltaWeekR =
+      thisWeek.reduce((a, t) => a + (t.returnR ?? 0), 0) -
+      prevWeek.reduce((a, t) => a + (t.returnR ?? 0), 0);
+    const deltaWeekTrades = thisWeek.length - prevWeek.length;
+
     const durations = chronological.map(parseDurationMinutes).filter((d) => d > 0);
     const avgDurationMins =
       durations.length > 0 ? durations.reduce((a, b) => a + b, 0) / durations.length : 0;
@@ -282,6 +375,9 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     let equity = 0;
     let peak = 0;
     let maxDrawdown = 0;
+    let eqR = 0;
+    let peakR = 0;
+    let maxDrawdownR = 0;
     let ddDurationTrades = 0;
     let maxDdDurationTrades = 0;
     let curWinStreak = 0;
@@ -291,7 +387,13 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
 
     const curve = chronological.map((t, idx) => {
       const pnl = t.pnl || 0;
+      const rVal = t.returnR ?? 0;
       equity += pnl;
+      eqR += rVal;
+      if (eqR > peakR) peakR = eqR;
+      const ddR = peakR - eqR;
+      if (ddR > maxDrawdownR) maxDrawdownR = ddR;
+
       if (equity >= peak) {
         peak = equity;
         ddDurationTrades = 0;
@@ -322,7 +424,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     });
 
     const maxDrawdownPct = startingBalance > 0 ? (maxDrawdown / startingBalance) * 100 : 0;
-    const returnToDrawdown = maxDrawdown > 0 ? netPnl / maxDrawdown : netPnl > 0 ? Infinity : 0;
+    const returnToDrawdown = maxDrawdown > 0 ? netPnl / maxDrawdown : netPnl > 0 ? 1 : 0;
 
     // Sharpe & Sortino (per-trade returns normalized by startingBalance)
     const returns = chronological.map((t) => (t.pnl || 0) / startingBalance);
@@ -431,7 +533,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       { symbol: string; count: number; wins: number; pnl: number; totalR: number; best: number }
     >();
     for (const t of chronological) {
-      const sym = (t.instrument || 'UNKNOWN').toUpperCase();
+      const sym = normalizeInstrumentName(t.instrument);
       const cur = symMap.get(sym) || { symbol: sym, count: 0, wins: 0, pnl: 0, totalR: 0, best: -Infinity };
       cur.count += 1;
       if ((t.pnl || 0) > 0) cur.wins += 1;
@@ -450,20 +552,32 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       winsCount: wins.length,
       lossesCount: losses.length,
       netPnl,
+      grossProfit,
+      netR,
       netPct,
       profitFactor,
       winRate,
       avgWin,
       avgLoss,
+      avgWinR,
+      avgLossR,
       payoffRatio,
       expectancy,
       avgR,
       avgRiskPerTrade,
       avgDurationMins,
       maxDrawdown,
+      maxDrawdownR,
       maxDrawdownPct,
       maxDdDurationTrades,
       returnToDrawdown,
+      ruleBreaks,
+      planFollowRate,
+      violations,
+      totalViolations,
+      deltaWeekPnl,
+      deltaWeekR,
+      deltaWeekTrades,
       sharpe,
       sortino,
       calmar,
@@ -540,6 +654,41 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     return Array.from(map.entries()).map(([date, count]) => ({ date, count }));
   }, [trades]);
 
+  const dailyPerformance = useMemo(() => {
+    const byDay = new Map<string, number>();
+    for (const trade of filteredTrades) {
+      const day = trade.entryDate || 'Unknown';
+      byDay.set(day, (byDay.get(day) || 0) + (trade.pnl || 0));
+    }
+    let running = 0;
+    return Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([date, pnl]) => {
+      running += pnl;
+      return { date, pnl, equity: running };
+    });
+  }, [filteredTrades]);
+
+  const ruleBreaks = filteredTrades.filter((trade) => trade.followedPlan === false || (trade.mistakes || []).length > 0).length;
+  const planFollowRate = filteredTrades.length > 0
+    ? (filteredTrades.filter((trade) => trade.followedPlan !== false).length / filteredTrades.length) * 100
+    : 0;
+  const guardrailItems = [
+    { label: 'Rule breaks', count: ruleBreaks, color: '#8b5cf6' },
+    { label: 'Losses', count: analytics.lossesCount, color: '#f43f5e' },
+    { label: 'Stop/target issues', count: filteredTrades.filter((trade) => (trade.mistakes || []).some((m) => /stop|target|exit/i.test(m))).length, color: '#f59e0b' },
+    { label: 'Plan followed', count: filteredTrades.filter((trade) => trade.followedPlan !== false).length, color: '#10b981' },
+  ];
+  const weekComparison = useMemo(() => {
+    const now = Date.now();
+    const thisWeek = trades.filter((trade) => trade.entryDate && now - new Date(trade.entryDate).getTime() <= 7 * 86_400_000);
+    const previousWeek = trades.filter((trade) => {
+      if (!trade.entryDate) return false;
+      const age = now - new Date(trade.entryDate).getTime();
+      return age > 7 * 86_400_000 && age <= 14 * 86_400_000;
+    });
+    const sum = (items: JournalTrade[]) => items.reduce((total, trade) => total + (trade.pnl || 0), 0);
+    return { pnlDelta: sum(thisWeek) - sum(previousWeek), countDelta: thisWeek.length - previousWeek.length };
+  }, [trades]);
+
   const handleExportCsv = () => {
     const headers = [
       'Entry Date',
@@ -611,7 +760,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
 
   return (
     <div className="w-full h-full flex-1 p-3 sm:p-6 lg:p-8 flex flex-col gap-4 sm:gap-6 overflow-y-auto bg-background text-foreground font-sans [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-      {/* 1. Clean Header (no double collapse, no 41 Trades badge, single Download menu) */}
+      {/* 1. Clean Header */}
       <div className="flex items-center justify-between gap-3 pb-2 border-b border-border/40 font-sans">
         <div className="flex items-center gap-2">
           <div className="sm:hidden">
@@ -621,55 +770,61 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
             Performance
           </h1>
         </div>
+      </div>
 
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-8 rounded-xl text-xs gap-1.5">
-              <DownloadSimple className="size-3.5" />
-              <span>Download</span>
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-44 p-1.5 rounded-xl border border-border/80 bg-popover shadow-xl flex flex-col gap-0.5 font-sans">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
-            >
-              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-                <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#E5483F" />
-                <path d="M14 2v5h5" fill="#B82B23" />
-                <text x="12" y="16" textAnchor="middle" fill="#FFFFFF" fontSize="6.5" fontWeight="700" fontFamily="Inter,sans-serif">PDF</text>
-              </svg>
-              <span>PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
-            >
-              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-                <path d="M6 2h8l5 5v11H6V2Z" fill="#E2E8F0" />
-                <path d="M14 2v5h5" fill="#94A3B8" />
-                <path d="M8 9h6M8 12h7" stroke="#16A34A" strokeWidth="1.5" strokeLinecap="round" />
-                <rect x="3" y="13" width="18" height="8" rx="2" fill="#16A34A" />
-                <text x="12" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="6" fontWeight="700" fontFamily="Inter,sans-serif">CSV</text>
-              </svg>
-              <span>CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportDoc}
-              className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
-            >
-              <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-                <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#3B82F6" />
-                <path d="M14 2v5h5" fill="#93C5FD" />
-                <path d="M7.5 11h9M7.5 14h9M7.5 17h5.5" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-              <span>DOC</span>
-            </button>
-          </PopoverContent>
-        </Popover>
+      {/* 2. Top Summary KPI Cards (Orders menu style with WallpaperBackground) */}
+      <div className="relative p-3.5 sm:p-4 rounded-2xl border border-border/70 overflow-hidden shadow-2xs font-sans">
+        <div className="absolute inset-0 pointer-events-none opacity-85 overflow-hidden">
+          <WallpaperBackground />
+        </div>
+        <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 font-sans">
+          {[
+            {
+              label: 'Win Rate',
+              value: `${analytics.winRate.toFixed(1)}%`,
+              icon: Trophy,
+              tone: analytics.winRate >= 50 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
+            },
+            {
+              label: 'Trades',
+              value: String(analytics.total),
+              icon: ChartBar,
+              tone: 'text-foreground',
+            },
+            {
+              label: 'Average R:R',
+              value: analytics.payoffRatio === Infinity ? '∞' : `1 : ${analytics.payoffRatio.toFixed(2)}`,
+              icon: Scales,
+              tone: analytics.payoffRatio >= 1.5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
+            },
+            {
+              label: 'Gross Profit',
+              value: fmtCompactInr(analytics.grossProfit),
+              icon: Wallet,
+              tone: 'text-emerald-600 dark:text-emerald-400',
+            },
+          ].map((kpi) => {
+            const Icon = kpi.icon;
+            return (
+              <div
+                key={kpi.label}
+                className="rounded-xl border border-border/70 bg-card/85 backdrop-blur-md p-3 sm:p-4 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans"
+              >
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
+                    <Icon className="size-3.5 text-muted-foreground" />
+                  </span>
+                  <span className="text-xs font-medium text-muted-foreground font-sans">{kpi.label}</span>
+                </div>
+                <div className="mt-2.5 sm:mt-3">
+                  <div className={`text-xl sm:text-2xl font-normal tracking-tight tabular-nums font-sans ${kpi.tone}`}>
+                    {kpi.value}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {!loading && analytics.total === 0 ? (
@@ -700,104 +855,8 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
         </Card>
       ) : (
         <>
-          {/* 1. Headline Summary KPI Strip with WallpaperBackground (OrdersView style) */}
-          <div className="relative p-3.5 sm:p-4 rounded-2xl border border-border/70 overflow-hidden shadow-2xs font-sans">
-            <div className="absolute inset-0 pointer-events-none opacity-85 overflow-hidden">
-              <WallpaperBackground />
-            </div>
-            <div className="relative z-10 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 font-sans">
-              <div className="rounded-xl border border-border/70 bg-card/85 backdrop-blur-md p-3 sm:p-4 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
-                      <Wallet className="size-3.5" />
-                    </span>
-                    <span className="text-xs font-medium text-muted-foreground">Net Profit</span>
-                  </div>
-                  <Badge variant="secondary" className="text-[10px] font-sans tabular-nums px-1.5 py-0 rounded-md">
-                    {analytics.netPct >= 0 ? '+' : ''}
-                    {analytics.netPct.toFixed(2)}%
-                  </Badge>
-                </div>
-                <div className="mt-2.5 sm:mt-3">
-                  <div
-                    className={`text-lg sm:text-2xl font-normal tracking-tight tabular-nums ${
-                      analytics.netPnl > 0
-                        ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                        : analytics.netPnl < 0
-                          ? 'text-rose-600 dark:text-rose-400 font-medium'
-                          : 'text-foreground'
-                    }`}
-                  >
-                    {fmtInr(analytics.netPnl)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border/70 bg-card/85 backdrop-blur-md p-3 sm:p-4 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
-                      <Target className="size-3.5" />
-                    </span>
-                    <span className="text-xs font-medium text-muted-foreground">Total Trades &amp; WR</span>
-                  </div>
-                  <span className="text-[10px] font-sans tabular-nums text-muted-foreground hidden sm:inline">
-                    {analytics.winsCount}W / {analytics.lossesCount}L
-                  </span>
-                </div>
-                <div className="mt-2.5 sm:mt-3 flex items-baseline gap-2">
-                  <span className="text-lg sm:text-2xl font-normal tracking-tight tabular-nums text-foreground">
-                    {analytics.winRate.toFixed(1)}%
-                  </span>
-                  <span className="text-xs font-sans tabular-nums text-muted-foreground">
-                    ({analytics.total}T)
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border/70 bg-card/85 backdrop-blur-md p-3 sm:p-4 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
-                      <TrendUp className="size-3.5" />
-                    </span>
-                    <span className="text-xs font-medium text-muted-foreground">Profit Factor</span>
-                  </div>
-                  <span className="text-[10px] font-sans tabular-nums text-muted-foreground hidden sm:inline">
-                    Payoff {analytics.payoffRatio === Infinity ? '∞' : analytics.payoffRatio.toFixed(2)}
-                  </span>
-                </div>
-                <div className="mt-2.5 sm:mt-3">
-                  <div className="text-lg sm:text-2xl font-normal tracking-tight tabular-nums text-foreground">
-                    {analytics.profitFactor === Infinity ? '∞' : analytics.profitFactor.toFixed(2)}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border/70 bg-card/85 backdrop-blur-md p-3 sm:p-4 shadow-2xs flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
-                      <ShieldWarning className="size-3.5" />
-                    </span>
-                    <span className="text-xs font-medium text-muted-foreground">Max Drawdown</span>
-                  </div>
-                  <span className="text-[10px] font-sans tabular-nums text-muted-foreground hidden sm:inline">
-                    -{analytics.maxDrawdownPct.toFixed(2)}%
-                  </span>
-                </div>
-                <div className="mt-2.5 sm:mt-3">
-                  <div className="text-lg sm:text-2xl font-normal tracking-tight tabular-nums text-rose-600 dark:text-rose-400">
-                    {analytics.maxDrawdown > 0 ? `-${fmtInr(analytics.maxDrawdown, false)}` : '₹0.00'}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Optional Side-by-Side Period Comparison */}
-          {showCompare && (
+          {false && showCompare && (
             <Card className="bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2.5">
@@ -850,25 +909,8 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
             </Card>
           )}
 
-          {/* Kortix Underline Section Navigation Tabs + Single Filter Button below KPI cards */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-1">
-            <Tabs value={sectionTab} onValueChange={(v) => setSectionTab(v as SectionTab)}>
-              <TabsList type="underline" className="gap-1">
-                <TabsTrigger value="overview" variant="underline" size="sm">
-                  Overview
-                </TabsTrigger>
-                <TabsTrigger value="metrics" variant="underline" size="sm">
-                  Metrics &amp; Risk
-                </TabsTrigger>
-                <TabsTrigger value="breakdowns" variant="underline" size="sm">
-                  Breakdowns
-                </TabsTrigger>
-                <TabsTrigger value="trades" variant="underline" size="sm">
-                  Trades ({filteredTrades.length})
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
+          {/* Filters remain available without secondary performance tabs. */}
+          <div className="flex flex-wrap items-center justify-end gap-3 border-b border-border/60 pb-1">
             <div className="flex flex-wrap items-center gap-2 pb-1">
               {selectedDate && (
                 <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
@@ -910,7 +952,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                   </button>
                 </Badge>
               )}
-              {showCompare && (
+              {false && showCompare && (
                 <Badge variant="secondary" className="text-[11px] font-sans gap-1 rounded-lg px-2 py-0.5">
                   <span>Compare</span>
                   <button type="button" onClick={() => setShowCompare(false)} className="hover:text-foreground cursor-pointer">
@@ -918,26 +960,6 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                   </button>
                 </Badge>
               )}
-
-              <div className="relative flex items-center">
-                <MagnifyingGlass className="size-3.5 absolute left-2.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search symbol..."
-                  className="h-8 w-36 sm:w-44 pl-8 pr-6 text-xs rounded-xl border border-border/70 bg-card text-foreground placeholder:text-muted-foreground outline-none focus:border-border transition-colors"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <X className="size-3" />
-                  </button>
-                )}
-              </div>
 
               <Popover>
                 <PopoverTrigger asChild>
@@ -1054,7 +1076,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                     </Select>
                   </div>
 
-                  <Button
+                  {false && <Button
                     variant={showCompare ? 'default' : 'outline'}
                     size="sm"
                     onClick={() => setShowCompare((v) => !v)}
@@ -1062,72 +1084,250 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                   >
                     <ArrowsLeftRight className="size-3.5" />
                     <span>Compare 30D vs Prior 30D</span>
+                  </Button>}
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-8 rounded-xl text-xs gap-1.5">
+                    <DownloadSimple className="size-3.5" />
+                    <span>Download</span>
                   </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-44 p-1.5 rounded-xl border border-border/80 bg-popover shadow-xl flex flex-col gap-0.5 font-sans">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+                  >
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                      <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#E5483F" />
+                      <path d="M14 2v5h5" fill="#B82B23" />
+                      <text x="12" y="16" textAnchor="middle" fill="#FFFFFF" fontSize="6.5" fontWeight="700" fontFamily="Inter,sans-serif">PDF</text>
+                    </svg>
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+                  >
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                      <path d="M6 2h8l5 5v11H6V2Z" fill="#E2E8F0" />
+                      <path d="M14 2v5h5" fill="#94A3B8" />
+                      <path d="M8 9h6M8 12h7" stroke="#16A34A" strokeWidth="1.5" strokeLinecap="round" />
+                      <rect x="3" y="13" width="18" height="8" rx="2" fill="#16A34A" />
+                      <text x="12" y="19" textAnchor="middle" fill="#FFFFFF" fontSize="6" fontWeight="700" fontFamily="Inter,sans-serif">CSV</text>
+                    </svg>
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportDoc}
+                    className="flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium rounded-lg hover:bg-muted/60 text-foreground cursor-pointer transition-colors w-full text-left"
+                  >
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+                      <path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#3B82F6" />
+                      <path d="M14 2v5h5" fill="#93C5FD" />
+                      <path d="M7.5 11h9M7.5 14h9M7.5 17h5.5" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
+                    </svg>
+                    <span>DOC</span>
+                  </button>
                 </PopoverContent>
               </Popover>
             </div>
           </div>
 
           {sectionTab === 'overview' && (
-            <div className="flex flex-col gap-5">
-              {/* Smooth Monotone Equity Curve + Underwater Drawdown */}
-              <EquityCurveChart
-                points={analytics.curve}
-                startingBalance={startingBalance}
-                peak={analytics.peakVal}
-                trough={analytics.troughVal}
-                maxDrawdown={analytics.maxDrawdown}
-              />
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-4 xl:grid-cols-[1fr_1.1fr]">
+                <Card className="rounded-2xl border-border/70 bg-gradient-to-b from-zinc-950/[0.03] via-card to-card dark:from-white/[0.04] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-foreground">Trading Plan Performance</h2>
+                      <p className="text-[11px] text-muted-foreground">Execution &amp; expectancy</p>
+                    </div>
+                  </div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="border-border/50 hover:bg-transparent">
+                        <TableHead className="h-8 text-[11px] font-medium text-muted-foreground">Metric</TableHead>
+                        <TableHead className="h-8 text-right text-[11px] font-medium text-muted-foreground">Value</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[
+                        [
+                          'Profit Factor',
+                          analytics.profitFactor === Infinity ? '∞' : analytics.profitFactor.toFixed(2),
+                          analytics.profitFactor >= 1,
+                        ],
+                        [
+                          'Max Drawdown',
+                          analytics.maxDrawdown > 0
+                            ? `-${fmtCompactInr(analytics.maxDrawdown).replace(/^[+-]/, '')}`
+                            : '₹0',
+                          analytics.maxDrawdown === 0,
+                        ],
+                        ['Expectancy', fmtCompactInr(analytics.expectancy), analytics.expectancy >= 0],
+                        [
+                          'Recovery Factor',
+                          analytics.maxDrawdown > 0 ? (analytics.netPnl / analytics.maxDrawdown).toFixed(2) : '—',
+                          analytics.maxDrawdown > 0 && analytics.netPnl > 0,
+                        ],
+                        [
+                          'Avg Hold Time',
+                          analytics.avgDurationMins > 0 ? `${Math.round(analytics.avgDurationMins)}m` : '—',
+                          true,
+                        ],
+                      ].map(([label, value, positive]) => (
+                        <TableRow key={String(label)} className="border-border/40">
+                          <TableCell className="py-2 text-xs text-muted-foreground">{label}</TableCell>
+                          <TableCell
+                            className={`py-2 text-right text-xs font-medium tabular-nums ${
+                              positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
+                            }`}
+                          >
+                            {value}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Card>
 
-              {/* Trade Distribution (Wavy Monochrome) + Trading Psychology (Wavy Monochrome) */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                <div className="lg:col-span-7 flex">
+                <Card className="rounded-2xl border-border/70 bg-gradient-to-b from-emerald-500/[0.04] via-card to-card p-4 shadow-sm hover:shadow-md transition-shadow">
+                  <div className="flex items-center justify-between border-b border-border/60 pb-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-foreground">Daily Performance</h2>
+                      <p className="text-[11px] text-muted-foreground">Cumulative P&amp;L over time</p>
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <DailyPerformanceChart data={dailyPerformance} height={210} />
+                  </div>
+                </Card>
+              </div>
+
+              {/* Row 4: Symbol Performance Table (Best to Worst) */}
+              <Card className="rounded-2xl border-border/70 bg-gradient-to-b from-zinc-950/[0.03] via-card to-card dark:from-white/[0.04] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col gap-3">
+                <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground">Market &amp; Symbol Performance</h2>
+                    <p className="text-[11px] text-muted-foreground">Ranked from best to worst by net P&amp;L</p>
+                  </div>
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-border/50 hover:bg-transparent">
+                      <TableHead className="h-8 text-[11px] font-medium text-muted-foreground">Symbol</TableHead>
+                      <TableHead className="h-8 text-right text-[11px] font-medium text-muted-foreground">Trades</TableHead>
+                      <TableHead className="h-8 text-right text-[11px] font-medium text-muted-foreground">Win Rate</TableHead>
+                      <TableHead className="h-8 text-right text-[11px] font-medium text-muted-foreground">Avg R/trade</TableHead>
+                      <TableHead className="h-8 text-right text-[11px] font-medium text-muted-foreground">Net P&amp;L</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {analytics.symbols.map((row, index) => {
+                      const wr = ((row.wins / Math.max(1, row.count)) * 100).toFixed(1);
+                      const avgR = row.totalR / Math.max(1, row.count);
+                      const isBest = index === 0 && analytics.symbols.length > 1;
+                      const isWorst = index === analytics.symbols.length - 1 && analytics.symbols.length > 1;
+                      return (
+                        <TableRow key={row.symbol} className="border-border/40">
+                          <TableCell className="py-2 text-xs font-medium text-foreground">
+                            <div className="flex items-center gap-2">
+                              <StockSymbolIcon symbol={row.symbol} size="xs" className="shrink-0" />
+                              <span>{row.symbol}</span>
+                              {isBest && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] font-sans rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-1.5 py-0"
+                                >
+                                  Best
+                                </Badge>
+                              )}
+                              {isWorst && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px] font-sans rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-400 px-1.5 py-0"
+                                >
+                                  Worst
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-xs font-sans tabular-nums text-foreground">
+                            {row.count}
+                          </TableCell>
+                          <TableCell className="py-2 text-right text-xs font-sans tabular-nums text-foreground">
+                            {wr}%
+                          </TableCell>
+                          <TableCell
+                            className={`py-2 text-right text-xs font-sans tabular-nums font-medium ${
+                              avgR >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {avgR >= 0 ? '+' : ''}
+                            {avgR.toFixed(2)}R
+                          </TableCell>
+                          <TableCell
+                            className={`py-2 text-right text-xs font-sans tabular-nums font-semibold ${
+                              row.pnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {fmtCompactInr(row.pnl)}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </Card>
+
+              {/* Row 5: The Two Circles (Trade Distribution + Trading Psychology) */}
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="min-h-[360px] flex">
                   <DitherDonutChart trades={filteredTrades} />
                 </div>
-                <Card className="lg:col-span-5 bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col items-center justify-between gap-3">
-                  <div className="w-full flex items-center justify-between border-b border-border/60 pb-3">
+                <Card className="rounded-2xl border-border/70 bg-card p-5 shadow-2xs flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-border/60 pb-3">
                     <div className="flex items-center gap-2.5">
                       <span className="size-7 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
                         <Brain className="size-4" />
                       </span>
                       <div>
-                        <h2 className="text-sm font-semibold text-foreground tracking-tight">
-                          Trading Psychology
-                        </h2>
-                        <p className="text-[11px] text-muted-foreground">
-                          Emotions &amp; discipline from logged trades
-                        </p>
+                        <h2 className="text-sm font-semibold text-foreground">Trading Psychology</h2>
+                        <p className="text-[11px] text-muted-foreground">Emotions and discipline from logged trades</p>
                       </div>
                     </div>
                     <Badge variant="secondary" className="text-[11px] font-sans tabular-nums rounded-md">
                       {filteredTrades.length}T
                     </Badge>
                   </div>
-                  <EmotionWheel
-                    segments={emotionSegments}
-                    maxValue={Math.max(4, ...emotionSegments.map((s) => s.value))}
-                    size={280}
-                  />
+                  <div className="flex min-h-[300px] items-center justify-center">
+                    <EmotionWheel
+                      segments={emotionSegments}
+                      maxValue={Math.max(4, ...emotionSegments.map((s) => s.value))}
+                      size={280}
+                    />
+                  </div>
                 </Card>
               </div>
 
-              {/* Activity & Returns Heatmap (2D Extraordinary Cobalt-Indigo Palette) */}
-              <ContributionSkyline
-                data={contributionDays}
-                unit="trade"
-                unitPlural="trades"
-                view="2d"
-                defaultView="2d"
-                showToggle={false}
-                palette={{
-                  light: ['#dbeafe', '#60a5fa', '#2563eb', '#1e1b4b'],
-                  dark: ['#1e293b', '#2563eb', '#38bdf8', '#f0f9ff'],
-                }}
+              {/* Row 6: Year of Trade Calendar Heatmap */}
+              <CalendarHeatmap
+                data={contributionDays.map((d): CalendarDay => ({
+                  t: Date.parse(`${d.date}T00:00:00Z`),
+                  value: d.count,
+                }))}
+                label="trades"
               />
             </div>
           )}
 
-          {sectionTab === 'metrics' && (
+          {false && sectionTab === 'metrics' && (
             <div className="flex flex-col gap-5">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <Card className="lg:col-span-6 bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-2">
@@ -1289,7 +1489,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
             </div>
           )}
 
-          {sectionTab === 'breakdowns' && (
+          {false && sectionTab === 'breakdowns' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <Card className="lg:col-span-5 bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
                 <div className="flex items-center gap-2.5 border-b border-border/60 pb-3">
@@ -1381,7 +1581,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
             </div>
           )}
 
-          {sectionTab === 'trades' && (
+          {false && sectionTab === 'trades' && (
             <Card className="bg-card border-border/70 rounded-2xl p-5 shadow-2xs flex flex-col gap-3">
               <div className="flex items-center justify-between border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2.5">

@@ -186,9 +186,22 @@ export function EquityCurveChart({
 
     let raf = 0;
     let phase = 0;
+    let isVisible = true;
     const area2d = new Path2D(chart.areaPath);
 
+    const io = new IntersectionObserver(
+      (entries) => {
+        isVisible = entries.some((e) => e.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(canvas);
+
     const draw = () => {
+      if (!isVisible || document.visibilityState !== 'visible') {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       phase += 0.035;
@@ -217,7 +230,10 @@ export function EquityCurveChart({
     };
 
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+    };
   }, [chart]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {

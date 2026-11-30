@@ -6,7 +6,7 @@ import {
   isExplicitlyDisconnected,
 } from '@/lib/dhan/session';
 import { getDhanConnectionRecord, saveDhanDashboardSnapshot } from '@/lib/dhan/db';
-import { getLastAutoLoginError, resetAutoLoginCooldown } from '@/lib/dhan/autologin';
+import { getCachedSession, getLastAutoLoginError, resetAutoLoginCooldown } from '@/lib/dhan/autologin';
 
 export async function GET(req: NextRequest) {
   const includeSnapshot = req.nextUrl.searchParams.get('includeSnapshot') === '1';
@@ -80,6 +80,13 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE() {
+  // Reconcile all executions before deliberately clearing the Dhan session.
+  // This protects the journal when the user disconnects near session expiry.
+  const session = (await getSession()) ?? getCachedSession();
+  if (session) {
+    const { runDhanJournalBackfillNow } = await import('@/lib/dhan/journal-backfill');
+    await runDhanJournalBackfillNow(session);
+  }
   await clearSession(true);
   resetAutoLoginCooldown();
   if (process.env.DHAN_ACCESS_TOKEN) {

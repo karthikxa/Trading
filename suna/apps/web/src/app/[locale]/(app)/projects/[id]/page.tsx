@@ -158,7 +158,7 @@ export default function ProjectIndexPage() {
 
   const [activeMarket, setActiveMarket] = useState<MarketId>('us');
   const [watchlistItems, setWatchlistItems] = useState<WatchlistEntry[]>(() => getStoredWatchlist());
-  const [selectedWatchlistStock, setSelectedWatchlistStock] = useState<string>('AAPL');
+  const [selectedWatchlistStock, setSelectedWatchlistStock] = useState<string>('RELIANCE');
 
   // Keep-alive set for sub-0.05ms instant tab switching
   const [visitedViews, setVisitedViews] = useState<Set<string>>(() => new Set([activeView]));

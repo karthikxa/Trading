@@ -37,7 +37,7 @@ export interface DhanLiveSnapshot {
 }
 
 const STORAGE_KEY = 'kortix_dhan_live_cache_v2';
-const HIGH_FREQ_TICK_MS = 50; // 50ms ultra-high-frequency (20 updates/sec) reactive tick loop
+const HIGH_FREQ_TICK_MS = 50; // Local repaint cadence only; it does not call Dhan.
 
 // Indian Standard Time (IST) Market Hours Check (9:15 AM to 3:30 PM, Monday - Friday)
 export function getIstMarketState(): {
@@ -74,13 +74,13 @@ export function getIstMarketState(): {
   };
 }
 
-// Adaptive polling interval based on market session & scheduled milestones:
-// - 9:14 AM to 3:31 PM (Live Market): 700ms (ultra-fast sub-second live polling)
-// - Off-market: 60s idle (with automatic trigger at 12:00 AM midnight and 8:00 AM morning)
+// Account endpoints are REST snapshots and cannot be made sub-50ms without
+// burning quota. Prices/P&L move through Dhan's WebSocket; this is only a
+// conservative REST fallback for account-state changes.
 export function getAdaptiveSyncInterval(): number {
   const { isMarketHours } = getIstMarketState();
   if (isMarketHours) {
-    return 700; // 700ms ultra-fast live polling during market hours (9:14 AM - 3:31 PM IST)
+    return 10000; // WebSocket handles ticks; REST checks account state every 10s.
   }
   return 60000; // 60s idle sleep outside market hours
 }
@@ -336,9 +336,9 @@ function scheduleNextSync() {
     } catch {}
   }
 
-  // Live market hours (9:14 AM - 3:31 PM): 700ms (server micro-TTL + quota guard protects Dhan API)
-  // Outside market hours: 60s idle sleep
-  const intervalMs = isMarketHours ? 700 : 60000;
+  // Live prices do not depend on this timer: they arrive from Dhan's socket.
+  // This timer only catches account changes when no order event is emitted.
+  const intervalMs = isMarketHours ? 10000 : 60000;
 
   syncTimer = setTimeout(async () => {
     await performSync();
@@ -431,8 +431,7 @@ function startLiveSync() {
     import('@/features/trading/dhanOrdersSync').then((m) => m.syncDhanOrders(true)).catch(() => {});
   } catch {}
 
-  // 1. 50ms Ultra-High-Frequency Local UI Tick Loop (20 updates/second)
-  // Pumps live reactive state to all components every 50ms with 0ms local latency
+  // 1. Local UI repaint loop. It never fetches Dhan and therefore consumes no quota.
   tickTimer = setInterval(() => {
     if (document.visibilityState === 'visible' && subscribers.size > 0) {
       subscribers.forEach((cb) => cb(currentSnapshot));

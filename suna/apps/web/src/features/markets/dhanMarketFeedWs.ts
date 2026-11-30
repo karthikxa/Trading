@@ -5,7 +5,7 @@
  * 
  * - Streams live LTP, Quote, and 5-level Market Depth (Bid/Ask) over binary WebSocket frames
  * - Consumes 0 REST API calls
- * - Sub-20ms tick-by-tick real-time streaming
+ * - Tick-by-tick streaming without REST quota consumption
  */
 
 export interface MarketTick {
@@ -68,7 +68,7 @@ class DhanMarketFeedManager {
       ws.onopen = () => {
         this.ws = ws;
         this.isConnecting = false;
-        console.log('[DhanMarketFeed] Connected to live market feed WebSocket (0 REST quota, <20ms)');
+        console.log('[DhanMarketFeed] Connected to live market feed WebSocket (0 REST quota for ticks)');
         this.resubscribeAll();
       };
 
@@ -108,14 +108,16 @@ class DhanMarketFeedManager {
     const view = new DataView(buffer);
 
     try {
+      // Dhan v2 response header: code[0], length[1..2], segment[3],
+      // security id[4..7]. All multi-byte values are little-endian.
       const responseCode = view.getUint8(0);
       const segment = view.getUint8(3);
-      const securityId = view.getInt32(4, true); // Little-endian
+      const securityId = view.getInt32(4, true);
 
       let tick: MarketTick | null = null;
 
-      // Response Code 15: Ticker Packet (16 bytes)
-      if (responseCode === 15 && buffer.byteLength >= 16) {
+      // RequestCode 15 produces ResponseCode 2 (Ticker Packet, 16 bytes).
+      if (responseCode === 2 && buffer.byteLength >= 16) {
         const ltp = view.getFloat32(8, true);
         const ltt = view.getInt32(12, true);
         tick = {
@@ -127,8 +129,8 @@ class DhanMarketFeedManager {
           timestamp: Date.now(),
         };
       }
-      // Response Code 17: Quote Packet (50 bytes)
-      else if (responseCode === 17 && buffer.byteLength >= 50) {
+      // RequestCode 17 produces ResponseCode 4 (Quote Packet).
+      else if (responseCode === 4 && buffer.byteLength >= 50) {
         const ltp = view.getFloat32(8, true);
         const ltt = view.getInt32(14, true);
         const volume = view.getInt32(22, true);

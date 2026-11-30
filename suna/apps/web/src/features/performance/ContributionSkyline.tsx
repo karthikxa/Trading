@@ -1326,22 +1326,7 @@ export default function ContributionSkyline({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 pt-3 pb-3 text-[12px] sm:px-4 text-muted-foreground">
-            {footer === undefined ? (
-              <span className="relative grid flex-1">
-                {hints.map((h) => (
-                  <span
-                    key={h}
-                    aria-hidden={h !== hint}
-                    className="[grid-area:1/1] transition-opacity duration-500 motion-reduce:transition-none"
-                    style={{ opacity: h === hint ? 1 : 0 }}
-                  >
-                    {h}
-                  </span>
-                ))}
-              </span>
-            ) : (
-              <span className="flex-1">{footer}</span>
-            )}
+            <span className="flex-1">{footer ?? null}</span>
             {showLegend && (
               <div className="flex items-center gap-1.5" onMouseLeave={() => setLegendLevel(-1)}>
                 <span className="mr-0.5">Less</span>

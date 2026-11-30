@@ -96,6 +96,14 @@ export async function GET(req: NextRequest) {
     await saveSession(session);
     setCachedSession(session);
     resetAutoLoginCooldown();
+    // Start the journal backfill after the in-memory session is available so the
+    // first historical/chart pass runs immediately after the connector callback.
+    const { startDhanJournalBackfill } = await import('@/lib/dhan/journal-backfill');
+    startDhanJournalBackfill(session);
+    const { startDhanServerFeed } = await import('@/lib/dhan/server-market-feed');
+    startDhanServerFeed(session);
+    const { startDhanServerOrderFeed } = await import('@/lib/dhan/server-order-feed');
+    startDhanServerOrderFeed(session);
 
     if (isPopup) {
       const payload = JSON.stringify({

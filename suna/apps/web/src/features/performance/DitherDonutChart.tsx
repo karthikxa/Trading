@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from '@kortix-components/tabs';
 import { ChartPie } from '@phosphor-icons/react';
 import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import type { JournalTrade } from '../journal/types';
+import { normalizeInstrumentName } from './symbolNormalize';
 
 function useCanvasSetup() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -178,7 +179,7 @@ export function DitherDonutChart({ trades, compact = false }: DitherDonutChartPr
     for (const t of inPeriod) {
       const key = groupByPlan
         ? (t.planName && t.planName.trim()) || 'Other'
-        : (t.instrument && t.instrument.trim().toUpperCase()) || 'Other';
+        : normalizeInstrumentName(t.instrument) || 'Other';
       const cur = map.get(key) || { count: 0, pnl: 0 };
       cur.count += 1;
       cur.pnl += t.pnl || 0;

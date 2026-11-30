@@ -1,7 +1,7 @@
 import { JournalTrade, Direction } from './types';
-import { getLocalTrades } from './storage';
+import { getLocalTrades, uploadChartImage } from './storage';
 import { formatSimpleTime } from '@/features/trading/dhanOrdersSync';
-import { captureTradeTimeframeSnapshots } from './chartSnapshot';
+import { captureTradeTimeframeSnapshots, isManualChartCaptureLocked } from './chartSnapshot';
 
 /**
  * Calculate Indian Stock Exchange (NSE/BSE) estimated statutory charges
@@ -389,6 +389,88 @@ function stableTradesChanged(prevRaw: string | null, nextTrades: JournalTrade[])
   }
 }
 
+async function dataUrlToFile(dataUrl: string, name: string): Promise<File> {
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+  return new File([blob], name, { type: blob.type || 'image/webp' });
+}
+
+/** Capture missing HTF/MTF/LTF charts and upload them as durable journal files. */
+async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<JournalTrade[]> {
+  if (typeof window === 'undefined') return trades;
+  const candidates = trades
+    .filter((trade) => {
+      if (trade.source !== 'auto' || !trade.securityId) return false;
+      const missingHtf = !trade.chartHtf && !isManualChartCaptureLocked(trade.id, 'htf');
+      const missingMtf = !trade.chartMtf && !isManualChartCaptureLocked(trade.id, 'mtf');
+      const missingLtf = !trade.chartLtf && !isManualChartCaptureLocked(trade.id, 'ltf');
+      return missingHtf || missingMtf || missingLtf;
+    });
+  if (candidates.length === 0) return trades;
+
+  let updatedAny = false;
+  const safeUpload = async (dataUrl: string | undefined, name: string, timeframe: 'htf' | 'mtf' | 'ltf') => {
+    if (!dataUrl) return undefined;
+    try {
+      const file = await dataUrlToFile(dataUrl, name);
+      return await uploadChartImage(file, timeframe);
+    } catch (error) {
+      console.warn(`Automatic ${timeframe.toUpperCase()} journal chart upload failed:`, error);
+      return undefined;
+    }
+  };
+  for (const trade of candidates) {
+    const snapshots = await captureTradeTimeframeSnapshots({
+      symbol: trade.instrument,
+      securityId: trade.securityId!,
+      exchangeSegment: trade.exchangeSegment,
+      direction: trade.direction,
+      entryPrice: trade.entryPrice,
+      exitPrice: trade.exitPrice,
+      stopLoss: trade.stopLoss,
+      takeProfit: trade.takeProfit,
+      entryDate: trade.entryDate,
+      entryTime: trade.entryTime,
+      exitDate: trade.exitDate,
+      isOpen: trade.isOpen,
+    });
+
+    const uploads: Array<Promise<string | undefined> | null> = [
+      !trade.chartHtf && !isManualChartCaptureLocked(trade.id, 'htf') && snapshots.chartHtf
+        ? safeUpload(snapshots.chartHtf, `${trade.id}-htf.webp`, 'htf')
+        : null,
+      !trade.chartMtf && !isManualChartCaptureLocked(trade.id, 'mtf') && snapshots.chartMtf
+        ? safeUpload(snapshots.chartMtf, `${trade.id}-mtf.webp`, 'mtf')
+        : null,
+      !trade.chartLtf && !isManualChartCaptureLocked(trade.id, 'ltf') && snapshots.chartLtf
+        ? safeUpload(snapshots.chartLtf, `${trade.id}-ltf.webp`, 'ltf')
+        : null,
+    ];
+    const [htf, mtf, ltf] = await Promise.all(uploads.map((upload) => upload || Promise.resolve(undefined)));
+    if (htf || mtf || ltf) {
+      trade.chartHtf = trade.chartHtf || htf;
+      trade.chartMtf = trade.chartMtf || mtf;
+      trade.chartLtf = trade.chartLtf || ltf;
+      updatedAny = true;
+    }
+    // Yield between trades so a large historical backfill does not freeze the UI
+    // or hit Dhan/Storage rate limits.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+
+  if (updatedAny) {
+    const latest = [...trades];
+    localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(latest));
+    window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: latest }));
+    await fetch('/api/journal/supabase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trades: candidates, replaceAuto: false }),
+    }).catch(() => {});
+  }
+  return trades;
+}
+
 export function syncDhanTradesToJournal(
   projectId?: string,
   forceRefresh = false
@@ -451,6 +533,15 @@ async function syncDhanTradesToJournalRemote(
           }));
 
           if (typeof window !== 'undefined') {
+            const localTrades = getLocalTrades();
+            const localById = new Map(localTrades.map((trade) => [trade.id, trade]));
+            for (const trade of cachedTrades) {
+              const local = localById.get(trade.id);
+              if (local?.securityId) {
+                trade.securityId = local.securityId;
+                trade.exchangeSegment = local.exchangeSegment;
+              }
+            }
             const cleanedCache = cachedTrades.filter((t) => !String(t.id || '').includes('_test'));
             const prevRaw = localStorage.getItem('kortix_trading_journal_trades_v2');
             if (stableTradesChanged(prevRaw, cleanedCache)) {
@@ -462,6 +553,7 @@ async function syncDhanTradesToJournalRemote(
                 new CustomEvent('trading-journal-updated', { detail: cleanedCache })
               );
             }
+            void autoCaptureJournalCharts(cleanedCache);
             // No background auto-reconcile against Dhan API here.
             // The WebSocket handles live order/trade events; Supabase is the source of truth.
             // Auto-reconciling on a timer causes the calendar to blank when the token expires.
@@ -561,64 +653,21 @@ async function syncDhanTradesToJournalRemote(
 
       window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: combinedTrades }));
 
-      // Persist to Supabase database so future visits never need to call Dhan again
-      try {
-        fetch('/api/journal/supabase', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ trades: matchedTrades, replaceAuto: true }),
-        }).catch((err) => console.warn('Supabase journal async persist error:', err));
-      } catch {}
-
-      // Background auto-capture of 1H (HTF), 15m (MTF), 1m (LTF) snapshots for running & previous trades
-      const candidates = matchedTrades
-        .filter(
-          (t) =>
-            t.securityId &&
-            (!t.chartHtf || !t.chartMtf || !t.chartLtf)
-        )
-        .slice(0, 15);
-
-      if (candidates.length > 0) {
-        void (async () => {
-          let updatedAny = false;
-          for (const t of candidates) {
-            const snaps = await captureTradeTimeframeSnapshots({
-              symbol: t.instrument,
-              securityId: t.securityId!,
-              exchangeSegment: t.exchangeSegment,
-              direction: t.direction,
-              entryPrice: t.entryPrice,
-              exitPrice: t.exitPrice,
-              stopLoss: t.stopLoss,
-              takeProfit: t.takeProfit,
-              entryDate: t.entryDate,
-              entryTime: t.entryTime,
-              exitDate: t.exitDate,
-              isOpen: t.isOpen,
-            });
-            if (snaps.chartHtf || snaps.chartMtf || snaps.chartLtf) {
-              t.chartHtf = t.chartHtf || snaps.chartHtf;
-              t.chartMtf = t.chartMtf || snaps.chartMtf;
-              t.chartLtf = t.chartLtf || snaps.chartLtf;
-              updatedAny = true;
-            }
-            await new Promise((r) => setTimeout(r, 150));
-          }
-          if (updatedAny) {
-            const latestCombined = [...matchedTrades, ...manualTrades];
-            try {
-              localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(latestCombined));
-              window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: latestCombined }));
-            } catch {}
-            fetch('/api/journal/supabase', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ trades: matchedTrades, replaceAuto: true }),
-            }).catch(() => {});
-          }
-        })();
+      // Persist to Supabase database ONLY when we actually have matched Dhan trades
+      // (never wipe Supabase auto trades if Dhan returned 0 trades while disconnected)
+      if (matchedTrades.length > 0) {
+        try {
+          fetch('/api/journal/supabase', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ trades: matchedTrades, replaceAuto: true, preserveCharts: true }),
+          }).catch((err) => console.warn('Supabase journal async persist error:', err));
+        } catch {}
       }
+
+      // Background auto-capture of durable 1H (HTF), 15m (MTF), and 1m (LTF)
+      // chart files for Dhan trades.
+      void autoCaptureJournalCharts(matchedTrades);
     }
 
     return {

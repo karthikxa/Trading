@@ -124,6 +124,12 @@ async function doLogin(): Promise<DhanSession | null> {
 
     await saveSession(session);
     setCachedSession(session);
+    const { startDhanJournalBackfill } = await import('./journal-backfill');
+    startDhanJournalBackfill(session);
+    const { startDhanServerFeed } = await import('./server-market-feed');
+    startDhanServerFeed(session);
+    const { startDhanServerOrderFeed } = await import('./server-order-feed');
+    startDhanServerOrderFeed(session);
     return session;
   } catch (err) {
     lastAutoLoginError = err instanceof Error ? err.message : 'Network error during Dhan login';

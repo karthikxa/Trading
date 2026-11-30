@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Direction, JournalTrade } from './types';
 import { uploadChartImage } from './storage';
+import { setManualChartCaptureLock } from './chartSnapshot';
 import { ChartLightbox } from './ChartLightbox';
 import { InstrumentPicker } from './InstrumentPicker';
 import { JournalDatePicker, JournalTimeSelect } from './JournalDateTimeFields';
@@ -502,6 +503,8 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
     // Reset input so choosing the same filename again still triggers onChange
     e.target.value = '';
     if (!file) return;
+
+    if (editTrade?.id) setManualChartCaptureLock(editTrade.id, type, false);
 
     // Instant local preview (<5ms)
     const objectUrl = URL.createObjectURL(file);
@@ -1188,7 +1191,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
                   Charts Proof
                 </h2>
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  Upload HTF, MTF, LTF screenshots for execution proof.
+                  Auto-capture Dhan candles for 1H (HTF), 15m (MTF), and 1m (LTF), or upload your own proof.
                 </p>
               </div>
             </div>
@@ -1202,21 +1205,30 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <ChartUploadSlot
                 type="htf"
-                title="HTF (Daily / 4H)"
+                title="HTF (1H)"
                 value={chartHtf}
-                onClear={() => setChartHtf(null)}
+                onClear={() => {
+                  setChartHtf(null);
+                  if (editTrade?.id) setManualChartCaptureLock(editTrade.id, 'htf', true);
+                }}
               />
               <ChartUploadSlot
                 type="mtf"
-                title="MTF (1H / 15M)"
+                title="MTF (15m)"
                 value={chartMtf}
-                onClear={() => setChartMtf(null)}
+                onClear={() => {
+                  setChartMtf(null);
+                  if (editTrade?.id) setManualChartCaptureLock(editTrade.id, 'mtf', true);
+                }}
               />
               <ChartUploadSlot
                 type="ltf"
-                title="LTF (5M / 1M)"
+                title="LTF (1m)"
                 value={chartLtf}
-                onClear={() => setChartLtf(null)}
+                onClear={() => {
+                  setChartLtf(null);
+                  if (editTrade?.id) setManualChartCaptureLock(editTrade.id, 'ltf', true);
+                }}
               />
             </div>
           </Card>

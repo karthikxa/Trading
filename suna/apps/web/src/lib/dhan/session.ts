@@ -118,6 +118,10 @@ export async function saveSession(session: DhanSession): Promise<void> {
     connectedAt: payload.connectedAt,
     expiresAt: payload.expiryTime,
   });
+
+  // Start unattended historical journal backfill as soon as the connector is
+  // connected. It continues independently of the Journal page being open.
+  void import('./journal-backfill').then(({ startDhanJournalBackfill }) => startDhanJournalBackfill()).catch(() => {});
 }
 
 export async function getSession(): Promise<DhanSession | null> {

@@ -87,8 +87,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // A Dhan reconciliation can arrive without the chart fields that are
+    // already stored on the journal row. Preserve those user files during the
+    // reconciliation; explicit Journal edits do not set this flag and can
+    // still clear or replace an image normally.
+    const existingCharts = new Map<string, { chart_htf: string | null; chart_mtf: string | null; chart_ltf: string | null }>();
+    if (body?.preserveCharts) {
+      const ids = trades.map((t: any) => String(t.id)).filter(Boolean);
+      if (ids.length > 0) {
+        const { data: existing } = await supabase
+          .from('journal_trades')
+          .select('id, chart_htf, chart_mtf, chart_ltf')
+          .in('id', ids);
+        for (const row of existing || []) existingCharts.set(String(row.id), row);
+      }
+    }
+
     // Map frontend trades to snake_case Supabase table schema
-    const rows = trades.map((t: any) => ({
+    const rows = trades.map((t: any) => {
+      const existing = existingCharts.get(String(t.id));
+      return ({
       id: t.id,
       project_id: t.projectId || null,
       instrument: t.instrument || 'STOCK',
@@ -113,12 +131,13 @@ export async function POST(req: NextRequest) {
       confluences: Array.isArray(t.confluences) ? t.confluences : [],
       mistakes: Array.isArray(t.mistakes) ? t.mistakes : [],
       notes: cleanReflectionNote(t.notes),
-      chart_htf: t.chartHtf || null,
-      chart_mtf: t.chartMtf || null,
-      chart_ltf: t.chartLtf || null,
+      chart_htf: t.chartHtf || existing?.chart_htf || null,
+      chart_mtf: t.chartMtf || existing?.chart_mtf || null,
+      chart_ltf: t.chartLtf || existing?.chart_ltf || null,
       source: t.source || 'auto',
       updated_at: new Date().toISOString(),
-    }));
+      });
+    });
 
     const { data, error } = await supabase.from('journal_trades').upsert(rows, { onConflict: 'id' }).select();
 
