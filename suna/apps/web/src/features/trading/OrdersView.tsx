@@ -625,7 +625,7 @@ export default function OrdersView({ projectId }: OrdersViewProps) {
               <div className="flex flex-col gap-0.5 pb-4 border-b border-border/40">
                 <span
                   className={cn(
-                    'text-2xl sm:text-3xl font-bold font-sans tabular-nums tracking-tight',
+                    'text-2xl sm:text-3xl font-normal font-sans tabular-nums tracking-tight',
                     pnlVal > 0
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : pnlVal < 0
@@ -667,7 +667,7 @@ export default function OrdersView({ projectId }: OrdersViewProps) {
                 </div>
 
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-bold font-sans tabular-nums text-foreground">
+                  <span className="text-sm font-normal font-sans tabular-nums text-foreground">
                     {tradeQty}
                   </span>
                   <span className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">

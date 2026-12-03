@@ -369,6 +369,8 @@ export async function POST(req: NextRequest) {
       endpoint = `${DHAN_BASE_URL}/orders/${orderId}`;
     } else if (action === 'intraday_charts') {
       endpoint = `${DHAN_BASE_URL}/charts/intraday`;
+    } else if (action === 'historical_charts') {
+      endpoint = `${DHAN_BASE_URL}/charts/historical`;
     }
 
     recordDhanCall();
@@ -388,7 +390,85 @@ export async function POST(req: NextRequest) {
 
     const data = await res.json().catch(() => ({}));
 
-    if (action !== 'intraday_charts') {
+    if ((action === 'intraday_charts' || action === 'historical_charts') && !res.ok && body?.symbol) {
+      const symClean = String(body.symbol)
+        .trim()
+        .toUpperCase()
+        .replace(/^(NSE|BSE|NFO|MCX):/, '')
+        .replace(/-(EQ|BE|BL|SM|BZ)$/, '');
+      const SYMBOL_ALIASES: Record<string, string> = {
+        'CENTRAL BANK OF INDIA': 'CENTRALBK',
+        'INDIAN OVERSEAS BANK': 'IOB',
+        'VODAFONE IDEA': 'IDEA',
+        NIFTY: '^NSEI',
+        'NIFTY 50': '^NSEI',
+        BANKNIFTY: '^NSEBANK',
+        SENSEX: '^BSESN',
+      };
+      const baseSym = SYMBOL_ALIASES[symClean] ?? symClean;
+      const yahooSym = baseSym.startsWith('^') ? baseSym : `${baseSym}.NS`;
+      const yfInterval =
+        action === 'historical_charts'
+          ? '1d'
+          : body.interval === '60'
+            ? '1h'
+            : body.interval === '15'
+              ? '15m'
+              : '1m';
+      const toEpoch = Math.floor(
+        (body.toDate ? new Date(String(body.toDate).replace(' ', 'T') + (String(body.toDate).includes('T') || String(body.toDate).includes('+') ? '' : '+05:30')).getTime() : Date.now()) / 1000,
+      );
+      const fromEpoch = Math.floor(
+        (body.fromDate ? new Date(String(body.fromDate).replace(' ', 'T') + (String(body.fromDate).includes('T') || String(body.fromDate).includes('+') ? '' : '+05:30')).getTime() : Date.now() - 7 * 86400_000) / 1000,
+      );
+      const tryYahoo = async (interval: string, p1: number, p2: number) => {
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=${interval}&period1=${p1}&period2=${p2}`;
+        const yr = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!yr.ok) return null;
+        const yj = await yr.json().catch(() => null);
+        const r0 = yj?.chart?.result?.[0];
+        const q = r0?.indicators?.quote?.[0];
+        const ts = r0?.timestamp;
+        if (!Array.isArray(ts) || !q || !Array.isArray(q.close)) return null;
+        const open: number[] = [];
+        const high: number[] = [];
+        const low: number[] = [];
+        const close: number[] = [];
+        const volume: number[] = [];
+        const timestamp: number[] = [];
+        for (let i = 0; i < ts.length; i++) {
+          if (q.open?.[i] == null || q.close?.[i] == null) continue;
+          open.push(Number(q.open[i]));
+          high.push(Number(q.high?.[i] ?? q.close[i]));
+          low.push(Number(q.low?.[i] ?? q.close[i]));
+          close.push(Number(q.close[i]));
+          volume.push(Number(q.volume?.[i] ?? 0));
+          timestamp.push(Number(ts[i]));
+        }
+        return close.length >= 2 ? { open, high, low, close, volume, timestamp } : null;
+      };
+
+      const p1 = Number.isFinite(fromEpoch) ? fromEpoch : Math.floor(Date.now() / 1000) - 7 * 86400;
+      const p2 = Number.isFinite(toEpoch) ? toEpoch : Math.floor(Date.now() / 1000);
+      const yData =
+        (await tryYahoo(yfInterval, p1, p2)) ??
+        (yfInterval !== '1d' ? await tryYahoo('1d', p2 - 180 * 86400, p2) : null);
+
+      if (yData) {
+        return NextResponse.json({
+          ok: true,
+          action,
+          status: 200,
+          source: 'yahoo',
+          data: yData,
+        });
+      }
+    }
+
+    if (action !== 'intraday_charts' && action !== 'historical_charts') {
       serverDhanCache.delete(`${session.clientId}_orders___`);
       serverDhanCache.delete(`${session.clientId}_positions___`);
     }

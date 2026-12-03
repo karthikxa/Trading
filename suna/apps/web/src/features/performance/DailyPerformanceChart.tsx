@@ -7,11 +7,6 @@ export type DailyEquityPoint = {
   equity: number;
 };
 
-const BACKGROUND = '#3b6978';
-const BACKGROUND_2 = '#204051';
-const ACCENT_COLOR = '#edffea';
-const ACCENT_COLOR_DARK = '#75daad';
-
 function formatInr(v: number): string {
   const abs = Math.abs(v);
   const formatted = new Intl.NumberFormat('en-IN', {
@@ -30,9 +25,6 @@ function formatDateLabel(dateStr: string): string {
   });
 }
 
-/**
- * Generates a smooth monotone cubic SVG path through ordered (x, y) points.
- */
 function buildSmoothPath(pts: { x: number; y: number }[]): string {
   if (pts.length === 0) return '';
   if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
@@ -67,6 +59,13 @@ export function DailyPerformanceChart({
     return () => ro.disconnect();
   }, []);
 
+  const isPositive = useMemo(() => {
+    if (data.length === 0) return true;
+    return data[data.length - 1].equity >= 0;
+  }, [data]);
+
+  const strokeHex = isPositive ? '#10b981' : '#f43f5e';
+
   const points = useMemo(() => {
     if (data.length === 0 || width < 10) return [];
     const padTop = 22;
@@ -99,6 +98,11 @@ export function DailyPerformanceChart({
     return Array.from({ length: cols - 1 }, (_, i) => ((i + 1) / cols) * width);
   }, [width]);
 
+  const gridRows = useMemo(() => {
+    const rows = 4;
+    return Array.from({ length: rows - 1 }, (_, i) => ((i + 1) / rows) * height);
+  }, [height]);
+
   const handlePointer = useCallback(
     (clientX: number) => {
       const el = containerRef.current;
@@ -124,8 +128,8 @@ export function DailyPerformanceChart({
   return (
     <div
       ref={containerRef}
-      className="relative w-full select-none overflow-hidden rounded-[14px]"
-      style={{ height, background: BACKGROUND }}
+      className="relative w-full select-none overflow-hidden rounded-xl border border-border/60 bg-muted/30 dark:bg-muted/20 font-sans"
+      style={{ height }}
     >
       {width > 10 && (
         <svg
@@ -143,47 +147,51 @@ export function DailyPerformanceChart({
           }}
         >
           <defs>
-            <linearGradient id="area-background-gradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={BACKGROUND} />
-              <stop offset="100%" stopColor={BACKGROUND_2} />
-            </linearGradient>
-            <linearGradient id="area-gradient" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={ACCENT_COLOR} stopOpacity={0.9} />
-              <stop offset="100%" stopColor={ACCENT_COLOR} stopOpacity={0.1} />
+            <linearGradient id="kortix-area-gradient" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={strokeHex} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={strokeHex} stopOpacity={0.01} />
             </linearGradient>
           </defs>
 
-          <rect
-            x={0}
-            y={0}
-            width={width}
-            height={height}
-            fill="url(#area-background-gradient)"
-            rx={14}
-          />
+          {gridRows.map((gy) => (
+            <line
+              key={`r-${gy}`}
+              x1={0}
+              x2={width}
+              y1={gy}
+              y2={gy}
+              stroke="currentColor"
+              className="text-border"
+              strokeOpacity={0.45}
+              strokeDasharray="2,4"
+              pointerEvents="none"
+            />
+          ))}
 
           {gridColumns.map((gx) => (
             <line
-              key={gx}
+              key={`c-${gx}`}
               x1={gx}
               x2={gx}
               y1={0}
               y2={height}
-              stroke={ACCENT_COLOR}
-              strokeOpacity={0.2}
-              strokeDasharray="1,3"
+              stroke="currentColor"
+              className="text-border"
+              strokeOpacity={0.45}
+              strokeDasharray="2,4"
               pointerEvents="none"
             />
           ))}
 
           {points.length > 1 && (
             <>
-              <path d={areaPath} fill="url(#area-gradient)" />
+              <path d={areaPath} fill="url(#kortix-area-gradient)" />
               <path
                 d={linePath}
                 fill="none"
-                stroke={ACCENT_COLOR}
-                strokeWidth={1.5}
+                stroke={strokeHex}
+                strokeWidth={2}
+                strokeLinecap="round"
               />
             </>
           )}
@@ -195,23 +203,18 @@ export function DailyPerformanceChart({
                 x2={active.x}
                 y1={0}
                 y2={height}
-                stroke={ACCENT_COLOR_DARK}
-                strokeWidth={2}
-                strokeDasharray="5,2"
-              />
-              <circle
-                cx={active.x}
-                cy={active.y + 1}
-                r={4}
-                fill="black"
-                fillOpacity={0.15}
+                stroke={strokeHex}
+                strokeWidth={1.5}
+                strokeOpacity={0.6}
+                strokeDasharray="4,3"
               />
               <circle
                 cx={active.x}
                 cy={active.y}
-                r={4}
-                fill={ACCENT_COLOR_DARK}
-                stroke="white"
+                r={4.5}
+                fill={strokeHex}
+                stroke="currentColor"
+                className="text-background"
                 strokeWidth={2}
               />
             </g>
@@ -222,19 +225,16 @@ export function DailyPerformanceChart({
       {active && (
         <>
           <div
-            className="pointer-events-none absolute z-10 rounded px-2 py-1 text-[11px] font-medium tabular-nums shadow-md"
+            className="pointer-events-none absolute z-10 rounded-lg border border-border bg-popover px-2.5 py-1 text-xs font-medium tabular-nums text-popover-foreground shadow-md"
             style={{
-              top: Math.max(8, active.y - 16),
-              left: active.x > width - 105 ? Math.max(8, active.x - 88) : active.x + 12,
-              background: BACKGROUND,
-              border: '1px solid white',
-              color: 'white',
+              top: Math.max(8, active.y - 18),
+              left: active.x > width - 110 ? Math.max(8, active.x - 94) : active.x + 12,
             }}
           >
             {formatInr(active.equity)}
           </div>
           <div
-            className="pointer-events-none absolute z-10 min-w-[72px] rounded bg-white px-2 py-0.5 text-center text-[10px] font-medium text-zinc-900 shadow-sm"
+            className="pointer-events-none absolute z-10 min-w-[72px] rounded-md bg-foreground px-2 py-0.5 text-center text-[10px] font-medium text-background shadow-sm"
             style={{
               bottom: 10,
               left: Math.max(44, Math.min(width - 44, active.x)),

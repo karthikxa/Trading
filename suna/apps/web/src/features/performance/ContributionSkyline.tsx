@@ -641,7 +641,7 @@ export default function ContributionSkyline({
       gutter = W < 520 ? 0 : labelW;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       const b2 = extent(camera(0), 0, true);
-      H2 = 20 + 4 + ((b2.maxy - b2.miny) / (b2.maxx - b2.minx)) * (W - gutter - 4);
+      H2 = Math.min(148, 20 + 4 + ((b2.maxy - b2.miny) / (b2.maxx - b2.minx)) * (W - gutter - 4));
       const b3 = extent(camera(1), 1, true);
       const natural = ((b3.maxy - b3.miny) / (b3.maxx - b3.minx)) * (W - 40) + 40;
       H3 = Math.max(Math.min(natural, W * 0.72, 520), Math.min(natural, 220));
@@ -674,11 +674,13 @@ export default function ContributionSkyline({
       const bw = Math.max(1e-6, b.maxx - b.minx);
       const bh = Math.max(1e-6, b.miny < b.maxy ? b.maxy - b.miny : 1e-6);
       const s = Math.min(aw / bw, ah / bh);
-      const ox = left + (aw - bw * s) / 2 - b.minx * s;
-      const oy = top + (ah - bh * s) / 2 - b.miny * s;
+      const sx = lerp(aw / bw, s, e);
+      const sy = lerp(ah / bh, s, e);
+      const ox = left + (aw - bw * sx) / 2 - b.minx * sx;
+      const oy = top + (ah - bh * sy) / 2 - b.miny * sy;
       const { cs, sn, se, ce } = cam;
-      const px = (x: number, y: number) => ox + (x * cs - y * sn) * s;
-      const py = (x: number, y: number, z: number) => oy + ((x * sn + y * cs) * se - z * ce) * s;
+      const px = (x: number, y: number) => ox + (x * cs - y * sn) * sx;
+      const py = (x: number, y: number, z: number) => oy + ((x * sn + y * cs) * se - z * ce) * sy;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, Hmax);

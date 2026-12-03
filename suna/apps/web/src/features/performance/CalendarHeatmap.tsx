@@ -27,9 +27,12 @@ function formatCount(n: number): string {
   return new Intl.NumberFormat('en-IN').format(n);
 }
 
-function intensityColor(ratio: number, hue: string): string {
-  const pct = Math.round(28 + Math.max(0, Math.min(1, ratio)) * 72);
-  return `color-mix(in oklch, ${hue} ${pct}%, ${TRACK})`;
+function getStepColor(step: number, isDark: boolean): string {
+  if (step === 0) return isDark ? '#161b22' : '#ebedf0';
+  const lightRamp = ['#9be9a8', '#40c463', '#30a14e', '#216e39'];
+  const darkRamp = ['#0e4429', '#006d32', '#26a641', '#39d353'];
+  const ramp = isDark ? darkRamp : lightRamp;
+  return ramp[Math.min(ramp.length - 1, Math.max(0, step - 1))];
 }
 
 function weekStart(t: number): number {
@@ -78,11 +81,19 @@ export function CalendarHeatmap({
   data,
   cell = 14,
   label = 'trades',
-  hue = '#14f1d9',
 }: CalendarHeatmapProps) {
   const reduce = usePrefersReducedMotion();
   const [wrapRef, width] = useElementWidth<HTMLDivElement>();
   const [hovered, setHovered] = React.useState<CalendarDay | null>(null);
+  const [isDark, setIsDark] = React.useState(false);
+
+  React.useEffect(() => {
+    const check = () => setIsDark(document.documentElement.classList.contains('dark'));
+    check();
+    const mo = new MutationObserver(check);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    return () => mo.disconnect();
+  }, []);
 
   const byDay = React.useMemo(() => {
     const map = new Map<number, CalendarDay>();
@@ -90,52 +101,55 @@ export function CalendarHeatmap({
     return map;
   }, [data]);
 
-  const weeks = React.useMemo(() => {
-    if (!data.length) return [];
-    const sorted = [...data].sort((a, b) => a.t - b.t);
-    const first = weekStart(sorted[0].t);
-    const last = weekStart(sorted[sorted.length - 1].t);
+  const { fullDays, weeks } = React.useMemo(() => {
+    const now = new Date();
+    const endMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const startMs = endMs - 364 * DAY_MS;
+
+    const days: CalendarDay[] = [];
+    for (let t = startMs; t <= endMs; t += DAY_MS) {
+      days.push(byDay.get(t) ?? { t, value: 0 });
+    }
+
+    const first = weekStart(startMs);
+    const last = weekStart(endMs);
     const columns: (CalendarDay | null)[][] = [];
     for (let w = first; w <= last; w += 7 * DAY_MS) {
       const column: (CalendarDay | null)[] = [];
       for (let d = 0; d < 7; d += 1) {
         const t = w + d * DAY_MS;
         column.push(
-          byDay.get(t) ??
-            (t >= sorted[0].t && t <= sorted[sorted.length - 1].t ? { t, value: 0 } : null),
+          t >= startMs && t <= endMs ? (byDay.get(t) ?? { t, value: 0 }) : null,
         );
       }
       columns.push(column);
     }
-    return columns;
-  }, [data, byDay]);
+    return { fullDays: days, weeks: columns };
+  }, [byDay]);
 
-  const max = React.useMemo(() => Math.max(1, ...data.map((d) => d.value)), [data]);
-  const total = React.useMemo(() => data.reduce((sum, d) => sum + d.value, 0), [data]);
+  const max = React.useMemo(() => Math.max(1, ...fullDays.map((d) => d.value)), [fullDays]);
+  const total = React.useMemo(() => fullDays.reduce((sum, d) => sum + d.value, 0), [fullDays]);
 
   const streaks = React.useMemo(() => {
-    const sorted = [...data].sort((a, b) => a.t - b.t);
     let longest = 0;
     let run = 0;
-    for (const day of sorted) {
+    for (const day of fullDays) {
       run = day.value > 0 ? run + 1 : 0;
       longest = Math.max(longest, run);
     }
     let current = 0;
-    for (let i = sorted.length - 1; i >= 0 && sorted[i].value > 0; i -= 1) {
+    for (let i = fullDays.length - 1; i >= 0 && fullDays[i].value > 0; i -= 1) {
       current += 1;
     }
     return { longest, current };
-  }, [data]);
+  }, [fullDays]);
 
   const LABEL_W = 32;
   const MONTH_H = 20;
-  const available = Math.max(240, width - LABEL_W - 8);
-  const size = Math.max(
-    8,
-    Math.min(cell, Math.floor(available / Math.max(weeks.length, 1)) - 2),
-  );
-  const gapped = size + 2;
+  const available = Math.max(240, width - LABEL_W);
+  const gapped = available / Math.max(weeks.length, 1);
+  const gap = Math.max(2, Math.round(gapped * 0.18));
+  const size = Math.max(8, gapped - gap);
 
   const gridW = weeks.length * gapped;
   const gridH = 7 * gapped;
@@ -192,7 +206,7 @@ export function CalendarHeatmap({
                 key={step}
                 className="size-[11px] rounded-[2.5px]"
                 style={{
-                  background: step === 0 ? TRACK : intensityColor(step / 4, hue),
+                  background: getStepColor(step, isDark),
                 }}
               />
             ))}
@@ -205,10 +219,9 @@ export function CalendarHeatmap({
             <div style={{ height: h }} />
           ) : (
             <svg
-              width={w}
-              height={h}
+              width="100%"
               viewBox={`0 0 ${w} ${h}`}
-              className="block select-none"
+              className="block w-full h-auto select-none"
               role="img"
               aria-label={`${formatCount(total)} ${label} over the last year. Longest streak ${streaks.longest} days.`}
               onPointerLeave={() => setHovered(null)}
@@ -253,7 +266,7 @@ export function CalendarHeatmap({
                       width={size}
                       height={size}
                       rx={Math.max(2, size * 0.22)}
-                      fill={step === 0 ? TRACK : intensityColor(step / 4, hue)}
+                      fill={getStepColor(step, isDark)}
                       stroke={active ? 'currentColor' : 'transparent'}
                       strokeWidth={1.25}
                       className="text-neutral-900 dark:text-white"

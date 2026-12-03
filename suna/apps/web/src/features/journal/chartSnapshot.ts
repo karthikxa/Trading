@@ -106,6 +106,7 @@ async function fetchDhanCandles(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      symbol,
       securityId: String(securityId).replace(/\.0$/, ''),
       exchangeSegment: exchangeSegment || 'NSE_EQ',
       instrument: resolveDhanInstrument(exchangeSegment, symbol),
@@ -116,26 +117,51 @@ async function fetchDhanCandles(
     }),
   });
 
-  if (!res.ok) return [];
-  const json = await res.json().catch(() => null);
-  const d = json?.data;
-  if (!d || !Array.isArray(d.close) || !Array.isArray(d.open)) return [];
+  const parseCandles = (json: any): Candle[] => {
+    const d = json?.data;
+    if (!d || !Array.isArray(d.close) || !Array.isArray(d.open)) return [];
+    const candles: Candle[] = [];
+    const len = Math.min(d.open.length, d.high.length, d.low.length, d.close.length);
+    for (let i = 0; i < len; i++) {
+      const rawTs = Number(d.timestamp?.[i] || 0);
+      const ts = rawTs > 1e12 ? rawTs : rawTs * 1000;
+      candles.push({
+        open: Number(d.open[i]),
+        high: Number(d.high[i]),
+        low: Number(d.low[i]),
+        close: Number(d.close[i]),
+        volume: Number(d.volume?.[i] || 0),
+        ts,
+      });
+    }
+    return candles.slice(-75);
+  };
 
-  const candles: Candle[] = [];
-  const len = Math.min(d.open.length, d.high.length, d.low.length, d.close.length);
-  for (let i = 0; i < len; i++) {
-    const rawTs = Number(d.timestamp?.[i] || 0);
-    const ts = rawTs > 1e12 ? rawTs : rawTs * 1000;
-    candles.push({
-      open: Number(d.open[i]),
-      high: Number(d.high[i]),
-      low: Number(d.low[i]),
-      close: Number(d.close[i]),
-      volume: Number(d.volume?.[i] || 0),
-      ts,
-    });
+  if (res.ok) {
+    const json = await res.json().catch(() => null);
+    const intraday = parseCandles(json);
+    if (intraday.length >= 2) return intraday;
   }
-  return candles.slice(-75);
+
+  // Fallback to Dhan historical daily candles for older/previous trades outside intraday retention
+  const histFrom = new Date(toDateObj.getTime() - 180 * 24 * 60 * 60 * 1000);
+  const histRes = await fetch('/api/dhan?action=historical_charts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      symbol,
+      securityId: String(securityId).replace(/\.0$/, ''),
+      exchangeSegment: exchangeSegment || 'NSE_EQ',
+      instrument: resolveDhanInstrument(exchangeSegment, symbol),
+      expiryCode: 0,
+      oi: false,
+      fromDate: histFrom.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+      toDate: toDateObj.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+    }),
+  });
+  if (!histRes.ok) return [];
+  const histJson = await histRes.json().catch(() => null);
+  return parseCandles(histJson);
 }
 
 function renderCandlestickToDataUrl(
@@ -153,8 +179,8 @@ function renderCandlestickToDataUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return undefined;
 
-  // Background
-  ctx.fillStyle = '#0b0e14';
+  // Clean white Kortix background
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
   const padLeft = 18;
@@ -190,10 +216,10 @@ function renderCandlestickToDataUrl(
   const yOf = (p: number) => padTop + ((maxP - p) / (maxP - minP)) * plotH;
 
   // Grid lines & right price labels
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.07)';
   ctx.lineWidth = 1;
   ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#71717a';
+  ctx.fillStyle = '#64748b';
   for (let i = 0; i <= 4; i++) {
     const p = minP + ((maxP - minP) * i) / 4;
     const y = yOf(p);
@@ -258,33 +284,31 @@ function renderCandlestickToDataUrl(
 
     ctx.fillStyle = color;
     ctx.fillRect(width - padRight + 4, y - 9, 66, 18);
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
     ctx.fillText(`${label} ${price.toFixed(1)}`, width - padRight + 7, y + 3.5);
   };
 
-  drawLevel(input.stopLoss, 'SL', '#f43f5e');
-  drawLevel(input.takeProfit, 'TP', '#10b981');
-  drawLevel(input.entryPrice, 'IN', '#3b82f6');
+  drawLevel(input.entryPrice, 'IN', '#2563eb');
   if (!input.isOpen && input.exitPrice && input.exitPrice !== input.entryPrice) {
-    drawLevel(input.exitPrice, 'OUT', '#f59e0b');
+    drawLevel(input.exitPrice, 'OUT', '#d97706');
   }
 
   // Header bar
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 14px Inter, system-ui, sans-serif';
+  ctx.fillStyle = '#09090b';
+  ctx.font = '600 14px Inter, system-ui, sans-serif';
   ctx.fillText(`${input.symbol}  ·  ${tfLabel}`, padLeft, 26);
 
-  ctx.fillStyle = input.direction === 'Buy' ? '#10b981' : '#f43f5e';
-  ctx.font = 'bold 12px Inter, system-ui, sans-serif';
+  ctx.fillStyle = input.direction === 'Buy' ? '#059669' : '#e11d48';
+  ctx.font = '600 12px Inter, system-ui, sans-serif';
   const dirText = `${input.direction.toUpperCase()} @ ₹${input.entryPrice.toFixed(2)}`;
   ctx.fillText(dirText, 240, 26);
 
   if (input.isOpen) {
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
     ctx.fillRect(width - 130, 11, 56, 20);
-    ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+    ctx.fillStyle = '#059669';
+    ctx.font = '600 10px Inter, system-ui, sans-serif';
     ctx.fillText('● LIVE', width - 120, 25);
   }
 

@@ -173,13 +173,9 @@ export function DitherDonutChart({ trades, compact = false }: DitherDonutChartPr
     });
 
     const palette = isDark ? SLICE_COLORS_DARK : SLICE_COLORS;
-    const distinctPlans = new Set(inPeriod.map((t) => (t.planName || '').trim()).filter(Boolean));
-    const groupByPlan = distinctPlans.size > 1;
     const map = new Map<string, { count: number; pnl: number }>();
     for (const t of inPeriod) {
-      const key = groupByPlan
-        ? (t.planName && t.planName.trim()) || 'Other'
-        : normalizeInstrumentName(t.instrument) || 'Other';
+      const key = normalizeInstrumentName(t.instrument) || 'Other';
       const cur = map.get(key) || { count: 0, pnl: 0 };
       cur.count += 1;
       cur.pnl += t.pnl || 0;

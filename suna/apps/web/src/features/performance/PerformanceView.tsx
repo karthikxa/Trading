@@ -57,7 +57,7 @@ import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import { ChartCandlestickIcon } from './ChartCandlestickIcon';
 import { DitherDonutChart } from './DitherDonutChart';
 import { EmotionWheel, type EmotionSegment } from './EmotionWheel';
-import { CalendarHeatmap, type CalendarDay } from './CalendarHeatmap';
+import ContributionSkyline from './ContributionSkyline';
 import { DailyPerformanceChart } from './DailyPerformanceChart';
 import { Vo2MaxCard } from './Vo2MaxCard';
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
@@ -65,7 +65,7 @@ import { normalizeInstrumentName } from './symbolNormalize';
 import { EquityCurveChart } from './EquityCurveChart';
 import { getJournalTrades, getLocalTrades, sortJournalTrades } from '../journal/storage';
 import { JournalTrade } from '../journal/types';
-import { getIndianTradingSession } from '../journal/dhanSync';
+import { getIndianTradingSession, syncDhanTradesToJournal } from '../journal/dhanSync';
 
 type RangeKey = 'all' | '30d' | '7d' | 'today';
 type AccountFilter = 'all' | 'live' | 'paper';
@@ -213,6 +213,13 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
           setTargetGoal(remoteTarget);
         }
         if (Array.isArray(ordersData?.data)) setOrders(ordersData.data);
+
+        // Sync latest Dhan executions into the journal store so Performance never stays empty after connecting Dhan
+        const synced = await syncDhanTradesToJournal(projectId, true);
+        if (mounted && Array.isArray(synced.trades) && synced.trades.length > 0) {
+          const fresh = getLocalTrades();
+          setTrades(sortJournalTrades(fresh.length > 0 ? fresh : synced.trades));
+        }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -224,12 +231,24 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
       const fresh = Array.isArray(detail) && detail.length > 0 ? detail : getLocalTrades();
       if (fresh.length > 0) setTrades(sortJournalTrades(fresh));
     };
+    const onDhanTokenUpdated = (e: Event) => {
+      const detail = e instanceof CustomEvent ? e.detail : undefined;
+      if (detail && detail.connected === false) return;
+      void syncDhanTradesToJournal(projectId, true).then((res) => {
+        if (mounted && res?.trades?.length) {
+          const fresh = getLocalTrades();
+          setTrades(sortJournalTrades(fresh.length > 0 ? fresh : res.trades));
+        }
+      });
+    };
     window.addEventListener('trading-journal-updated', onUpdated);
     window.addEventListener('dhan-records-updated', onUpdated);
+    window.addEventListener('dhan-token-updated', onDhanTokenUpdated);
     return () => {
       mounted = false;
       window.removeEventListener('trading-journal-updated', onUpdated);
       window.removeEventListener('dhan-records-updated', onUpdated);
+      window.removeEventListener('dhan-token-updated', onDhanTokenUpdated);
     };
   }, [projectId]);
 
@@ -644,7 +663,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
     return counts.map((c) => ({ ...c, maxValue: maxVal }));
   }, [filteredTrades]);
 
-  const contributionDays = useMemo<ContributionDay[]>(() => {
+  const contributionDays = useMemo<{ date: string; count: number }[]>(() => {
     const map = new Map<string, number>();
     for (const t of trades) {
       if (!t.entryDate) continue;
@@ -798,10 +817,10 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
               tone: analytics.payoffRatio >= 1.5 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
             },
             {
-              label: 'Gross Profit',
-              value: fmtCompactInr(analytics.grossProfit),
+              label: 'Net P&L',
+              value: fmtCompactInr(analytics.netPnl),
               icon: Wallet,
-              tone: 'text-emerald-600 dark:text-emerald-400',
+              tone: analytics.netPnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
             },
           ].map((kpi) => {
             const Icon = kpi.icon;
@@ -1316,13 +1335,17 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                 </Card>
               </div>
 
-              {/* Row 6: Year of Trade Calendar Heatmap */}
-              <CalendarHeatmap
-                data={contributionDays.map((d): CalendarDay => ({
-                  t: Date.parse(`${d.date}T00:00:00Z`),
-                  value: d.count,
-                }))}
-                label="trades"
+              {/* Row 6: 2D Contribution Skyline (GitHub palette, Kortix UI font style) */}
+              <ContributionSkyline
+                data={contributionDays}
+                endDate={new Date()}
+                unit="trade"
+                unitPlural="trades"
+                view="2d"
+                defaultView="2d"
+                showToggle={false}
+                palette="github"
+                footer={null}
               />
             </div>
           )}

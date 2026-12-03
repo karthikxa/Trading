@@ -108,17 +108,13 @@ export default function JournalView({ projectId }: JournalViewProps) {
     async function loadData() {
       try {
         const loaded = await getJournalTrades(projectId);
-        // Only force a Dhan sync if there are truly no trades at all.
-        // The old `hasMock` check was incorrectly treating UUID manual trades as mocks.
-        if (loaded.length === 0) {
-          const synced = await syncDhanTradesToJournal(projectId);
-          if (isMounted && Array.isArray(synced.trades) && synced.trades.length > 0) {
-            setTrades(sortJournalTrades(synced.trades));
-            return;
-          }
-        }
         if (isMounted && Array.isArray(loaded) && loaded.length > 0) {
           setTrades(sortJournalTrades(loaded));
+        }
+        // Always sync latest Dhan executions on mount (safe: dhanSync preserves Supabase/local trades if Dhan is disconnected or returns 0)
+        const synced = await syncDhanTradesToJournal(projectId, true);
+        if (isMounted && Array.isArray(synced.trades) && synced.trades.length > 0) {
+          setTrades(sortJournalTrades(getLocalTrades().length > 0 ? getLocalTrades() : synced.trades));
         }
       } catch (err) {
         console.error('Failed to load journal trades:', err);
@@ -149,12 +145,27 @@ export default function JournalView({ projectId }: JournalViewProps) {
       if (fresh.length > 0) setTrades(sortJournalTrades(fresh));
     };
     window.addEventListener('dhan-records-updated', onDhanRecordsUpdated);
+    const onDhanTokenUpdated = (e: Event) => {
+      const detail = e instanceof CustomEvent ? e.detail : undefined;
+      if (detail && detail.connected === false) return;
+      void handleSyncDhan(false);
+    };
+    window.addEventListener('dhan-token-updated', onDhanTokenUpdated);
 
-    // Supabase-backed sync: 60s is plenty — data is durable in Supabase.
-    // 3s was causing back-to-back reconciles that wiped the calendar.
+    const onDhanOrderPlaced = () => {
+      void handleSyncDhan(false);
+    };
+    window.addEventListener('dhan-order-placed', onDhanOrderPlaced);
+
+    // Background sync every 60s when tab is visible
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        handleSyncDhan(true);
+        void syncDhanTradesToJournal(projectId, true).then((res) => {
+          if (isMounted && res?.trades?.length) {
+            const latest = sortJournalTrades(getLocalTrades());
+            if (latest.length > 0) setTrades(latest);
+          }
+        });
       }
     }, 60000);
 
@@ -162,6 +173,8 @@ export default function JournalView({ projectId }: JournalViewProps) {
       isMounted = false;
       window.removeEventListener('trading-journal-updated', onJournalUpdated);
       window.removeEventListener('dhan-records-updated', onDhanRecordsUpdated);
+      window.removeEventListener('dhan-token-updated', onDhanTokenUpdated);
+      window.removeEventListener('dhan-order-placed', onDhanOrderPlaced);
       clearInterval(interval);
     };
   }, [projectId, handleSyncDhan]);

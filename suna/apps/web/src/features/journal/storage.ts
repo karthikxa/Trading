@@ -363,8 +363,31 @@ export async function getJournalTrades(projectId?: string): Promise<JournalTrade
         ]);
       }
 
-      const rows = await getTradingJournalTrades(projectId);
-      if (Array.isArray(rows)) {
+      let rows: any[] | null = null;
+      try {
+        const backendRows = await getTradingJournalTrades(projectId);
+        if (Array.isArray(backendRows) && backendRows.length > 0) {
+          rows = backendRows;
+        }
+      } catch {
+        // Backend /v1/trading/journal may be unavailable in lean/standalone mode; fallback to Supabase below.
+      }
+
+      if (!rows || rows.length === 0) {
+        try {
+          const supaRes = await fetch('/api/journal/supabase', { cache: 'no-store' });
+          if (supaRes.ok) {
+            const supaJson = await supaRes.json().catch(() => null);
+            if (supaJson?.ok && Array.isArray(supaJson.data) && supaJson.data.length > 0) {
+              rows = supaJson.data.filter((r: any) => !String(r?.id || '').includes('_test'));
+            }
+          }
+        } catch {
+          // Ignore network errors; fallback to localStorage below.
+        }
+      }
+
+      if (Array.isArray(rows) && rows.length > 0) {
         const remaining = getPendingSync();
         const deletedSet = new Set(remaining.deletes);
         const dbMap = new Map<string, JournalTrade>();
@@ -381,7 +404,9 @@ export async function getJournalTrades(projectId?: string): Promise<JournalTrade
           }
         }
         const merged = sortJournalTrades(Array.from(dbMap.values()));
-        saveLocalTrades(merged);
+        if (merged.length > 0) {
+          saveLocalTrades(merged);
+        }
         return merged;
       }
     } catch (err) {

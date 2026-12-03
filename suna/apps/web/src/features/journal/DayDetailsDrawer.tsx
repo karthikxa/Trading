@@ -318,7 +318,7 @@ export function DayDetailsDrawer({
             </Badge>
           </div>
           <div
-            className={`text-2xl font-semibold font-sans tabular-nums tracking-tight ${
+            className={`text-2xl font-normal font-sans tabular-nums tracking-tight ${
               netPnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
             }`}
           >

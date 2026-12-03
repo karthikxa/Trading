@@ -260,13 +260,6 @@ export function matchDhanExecutions(
           const riskR = Number((riskPerShare * totalLots).toFixed(2));
           const returnR = riskR > 0 ? Number((netPnl / riskR).toFixed(2)) : null;
 
-          const stopLoss = pos.isLong
-            ? Number((avgEntry - riskPerShare).toFixed(2))
-            : Number((avgEntry + riskPerShare).toFixed(2));
-          const takeProfit = pos.isLong
-            ? Number((avgEntry + riskPerShare * 2).toFixed(2))
-            : Number((avgEntry - riskPerShare * 2).toFixed(2));
-
           const tradeId = `dhan_${pos.firstOrderId}_${pos.lastOrderId}_${totalLots}`;
           const openTradeId = `dhan_open_${sym}_${pos.firstOrderId}`;
           const existing = existingMap.get(tradeId) || existingMap.get(openTradeId);
@@ -279,8 +272,8 @@ export function matchDhanExecutions(
             lots: totalLots,
             entryPrice: Number(avgEntry.toFixed(2)),
             exitPrice: Number(avgExit.toFixed(2)),
-            stopLoss: existing?.stopLoss ?? stopLoss,
-            takeProfit: existing?.takeProfit ?? takeProfit,
+            stopLoss: existing?.stopLoss ?? null,
+            takeProfit: existing?.takeProfit ?? null,
             entryDate,
             entryTime,
             exitDate,
@@ -322,12 +315,6 @@ export function matchDhanExecutions(
     const entryTime = formatSimpleTime(entryIst.time);
     const riskPerShare = Math.max(0.5, avgEntry * 0.01);
     const riskR = Number((riskPerShare * pos.netQty).toFixed(2));
-    const stopLoss = pos.isLong
-      ? Number((avgEntry - riskPerShare).toFixed(2))
-      : Number((avgEntry + riskPerShare).toFixed(2));
-    const takeProfit = pos.isLong
-      ? Number((avgEntry + riskPerShare * 2).toFixed(2))
-      : Number((avgEntry - riskPerShare * 2).toFixed(2));
 
     const openTradeId = `dhan_open_${sym}_${pos.firstOrderId}`;
     const existing = existingMap.get(openTradeId);
@@ -340,8 +327,8 @@ export function matchDhanExecutions(
       lots: pos.netQty,
       entryPrice: Number(avgEntry.toFixed(2)),
       exitPrice: Number(avgEntry.toFixed(2)),
-      stopLoss: existing?.stopLoss ?? stopLoss,
-      takeProfit: existing?.takeProfit ?? takeProfit,
+      stopLoss: existing?.stopLoss ?? null,
+      takeProfit: existing?.takeProfit ?? null,
       entryDate,
       entryTime,
       exitDate: entryDate,
@@ -395,17 +382,73 @@ async function dataUrlToFile(dataUrl: string, name: string): Promise<File> {
   return new File([blob], name, { type: blob.type || 'image/webp' });
 }
 
+const KNOWN_SECURITY_IDS: Record<string, { securityId: string; exchangeSegment: string }> = {
+  CENTRALBK: { securityId: '14894', exchangeSegment: 'NSE_EQ' },
+  'CENTRAL BANK OF INDIA': { securityId: '14894', exchangeSegment: 'NSE_EQ' },
+  IOB: { securityId: '9348', exchangeSegment: 'NSE_EQ' },
+  'INDIAN OVERSEAS BANK': { securityId: '9348', exchangeSegment: 'NSE_EQ' },
+  IDEA: { securityId: '14366', exchangeSegment: 'NSE_EQ' },
+  'VODAFONE IDEA': { securityId: '14366', exchangeSegment: 'NSE_EQ' },
+  YESBANK: { securityId: '11915', exchangeSegment: 'NSE_EQ' },
+  UCOBANK: { securityId: '11223', exchangeSegment: 'NSE_EQ' },
+  SBIN: { securityId: '3045', exchangeSegment: 'NSE_EQ' },
+  RELIANCE: { securityId: '2885', exchangeSegment: 'NSE_EQ' },
+  TCS: { securityId: '11536', exchangeSegment: 'NSE_EQ' },
+  INFY: { securityId: '1594', exchangeSegment: 'NSE_EQ' },
+  HDFCBANK: { securityId: '1333', exchangeSegment: 'NSE_EQ' },
+};
+
+function resolveTradeSecurity(trade: JournalTrade): { securityId?: string; exchangeSegment?: string } {
+  if (trade.securityId) {
+    return { securityId: trade.securityId, exchangeSegment: trade.exchangeSegment || 'NSE_EQ' };
+  }
+  const sym = (trade.instrument || '').trim().toUpperCase();
+  if (KNOWN_SECURITY_IDS[sym]) return KNOWN_SECURITY_IDS[sym];
+  try {
+    const rawOrders = localStorage.getItem('kortix_trading_dhan_orders_v1');
+    if (rawOrders) {
+      const orders = JSON.parse(rawOrders);
+      if (Array.isArray(orders)) {
+        const match = orders.find(
+          (o: any) => String(o?.tradingSymbol || '').trim().toUpperCase() === sym && o?.securityId,
+        );
+        if (match) {
+          return {
+            securityId: String(match.securityId),
+            exchangeSegment: String(match.exchangeSegment || 'NSE_EQ'),
+          };
+        }
+      }
+    }
+  } catch {}
+  return {};
+}
+
 /** Capture missing HTF/MTF/LTF charts and upload them as durable journal files. */
 async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<JournalTrade[]> {
   if (typeof window === 'undefined') return trades;
+  const SNAPSHOT_THEME_KEY = 'kortix_chart_snapshot_theme_v2_white';
+  const needsWhiteRefresh = localStorage.getItem(SNAPSHOT_THEME_KEY) !== '1';
   const candidates = trades
     .filter((trade) => {
-      if (trade.source !== 'auto' || !trade.securityId) return false;
+      if (trade.source !== 'auto') return false;
+      const resolved = resolveTradeSecurity(trade);
+      if (!resolved.securityId) return false;
+      trade.securityId = resolved.securityId;
+      trade.exchangeSegment = resolved.exchangeSegment;
+      if (needsWhiteRefresh) {
+        if (!isManualChartCaptureLocked(trade.id, 'htf')) trade.chartHtf = undefined;
+        if (!isManualChartCaptureLocked(trade.id, 'mtf')) trade.chartMtf = undefined;
+        if (!isManualChartCaptureLocked(trade.id, 'ltf')) trade.chartLtf = undefined;
+      }
       const missingHtf = !trade.chartHtf && !isManualChartCaptureLocked(trade.id, 'htf');
       const missingMtf = !trade.chartMtf && !isManualChartCaptureLocked(trade.id, 'mtf');
       const missingLtf = !trade.chartLtf && !isManualChartCaptureLocked(trade.id, 'ltf');
       return missingHtf || missingMtf || missingLtf;
     });
+  if (needsWhiteRefresh && candidates.length > 0) {
+    localStorage.setItem(SNAPSHOT_THEME_KEY, '1');
+  }
   if (candidates.length === 0) return trades;
 
   let updatedAny = false;
@@ -413,10 +456,11 @@ async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<Journal
     if (!dataUrl) return undefined;
     try {
       const file = await dataUrlToFile(dataUrl, name);
-      return await uploadChartImage(file, timeframe);
+      const uploaded = await uploadChartImage(file, timeframe);
+      return uploaded || dataUrl;
     } catch (error) {
-      console.warn(`Automatic ${timeframe.toUpperCase()} journal chart upload failed:`, error);
-      return undefined;
+      console.warn(`Automatic ${timeframe.toUpperCase()} journal chart upload failed, keeping inline snapshot:`, error);
+      return dataUrl;
     }
   };
   for (const trade of candidates) {
@@ -452,10 +496,13 @@ async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<Journal
       trade.chartMtf = trade.chartMtf || mtf;
       trade.chartLtf = trade.chartLtf || ltf;
       updatedAny = true;
+      if (candidates.indexOf(trade) % 5 === 0 || candidates.indexOf(trade) === candidates.length - 1) {
+        const snap = [...trades];
+        localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(snap));
+        window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: snap }));
+      }
     }
-    // Yield between trades so a large historical backfill does not freeze the UI
-    // or hit Dhan/Storage rate limits.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
   if (updatedAny) {

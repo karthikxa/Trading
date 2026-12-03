@@ -424,6 +424,7 @@ export default function ProjectIndexPage() {
   const todayRealizedPnl = dhanLiveRealized !== 0
     ? dhanLiveRealized
     : (todayTrades.length > 0 ? todayJournalPnl : totalJournalPnl);
+  const overallPnl = totalJournalTrades > 0 ? totalJournalPnl : dhanLiveRealized;
   const todayTradesCount = todayTrades.length > 0 ? todayTrades.length : totalJournalTrades;
 
   const displayBalance = dhanFunds?.availabelBalance != null ? dhanFunds.availabelBalance : (startingCapital + totalJournalPnl);
@@ -634,39 +635,39 @@ export default function ProjectIndexPage() {
                   </div>
                 </Card>
 
-                {/* 2. Realized PnL */}
+                {/* 2. Overall PnL */}
                 <div className="rounded-xl border border-border/70 bg-card p-3 sm:p-5 shadow-2xs transition-all hover:border-border flex flex-col justify-between font-sans">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <span className="size-6 rounded-full bg-muted/80 text-muted-foreground flex items-center justify-center shrink-0">
                       <ChartLineUp className="size-3.5 text-muted-foreground" />
                     </span>
-                    <span className="text-xs font-medium text-muted-foreground font-sans">Realized PnL</span>
+                    <span className="text-xs font-medium text-muted-foreground font-sans">Overall PnL</span>
                   </div>
                   <div className="mt-2.5 sm:mt-3">
                     <div className={cn(
                       'text-lg sm:text-[23px] font-normal tracking-tight tabular-nums font-sans',
-                      todayRealizedPnl > 0
+                      overallPnl > 0
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : todayRealizedPnl < 0
+                        : overallPnl < 0
                           ? 'text-rose-600 dark:text-rose-400'
                           : 'text-foreground'
                     )}>
-                      {todayRealizedPnl > 0 ? '+' : todayRealizedPnl < 0 ? '-' : ''}₹{Math.abs(todayRealizedPnl).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {overallPnl > 0 ? '+' : overallPnl < 0 ? '-' : ''}₹{Math.abs(overallPnl).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                   </div>
                   <div className="mt-2 sm:mt-2.5 flex items-center justify-between text-[11px] sm:text-[11.5px] font-medium text-muted-foreground font-sans">
                     <div className="flex items-center gap-1.5">
                       <span className={cn(
                         'inline-flex items-center rounded px-1.5 py-0.5 text-[10.5px] sm:text-[11px] font-medium font-sans',
-                        todayRealizedPnl > 0
+                        overallPnl >= 0
                           ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                           : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
                       )}>
-                        {todayRealizedPnl >= 0 ? 'Profit' : 'Loss'}
+                        {overallPnl >= 0 ? 'Profit' : 'Loss'}
                       </span>
-                      <span className="font-sans hidden xs:inline">Day ({todayTradesCount})</span>
+                      <span className="font-sans hidden xs:inline">All ({totalJournalTrades})</span>
                     </div>
-                    <span className="text-[10px] text-muted-foreground/70 tabular-nums hidden sm:inline">Total: {totalJournalPnl >= 0 ? '+' : ''}₹{totalJournalPnl.toFixed(2)}</span>
+                    <span className="text-[10px] text-muted-foreground/70 tabular-nums hidden sm:inline">Today: {todayRealizedPnl >= 0 ? '+' : '-'}₹{Math.abs(todayRealizedPnl).toFixed(2)}</span>
                   </div>
                 </div>
 
