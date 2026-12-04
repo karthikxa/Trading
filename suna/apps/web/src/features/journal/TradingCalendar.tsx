@@ -79,6 +79,34 @@ export const TradingCalendar = React.memo(function TradingCalendar({
   const now = new Date();
   const todayStr = formatDateKey(now.getFullYear(), now.getMonth(), now.getDate());
 
+  const [dhanCapital, setDhanCapital] = useState<number>(() => {
+    if (typeof window === 'undefined') return 100000;
+    try {
+      const raw = localStorage.getItem('kortix_trading_dhan_funds');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const bal = Number(parsed?.availabelBalance || parsed?.sodLimit || parsed?.withdrawableBalance || 0);
+        if (bal > 0) return bal;
+      }
+    } catch {}
+    return 100000;
+  });
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/dhan?action=funds', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!active) return;
+        const bal = Number(res?.data?.availabelBalance || res?.data?.sodLimit || res?.data?.withdrawableBalance || 0);
+        if (bal > 0) setDhanCapital(bal);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Helper to format currency/return
   const formatValue = (pnl: number, r: number) => {
     if (currencyMode === 'R') {
@@ -86,7 +114,8 @@ export const TradingCalendar = React.memo(function TradingCalendar({
       return `${sign}${r.toFixed(2)}R`;
     }
     if (currencyMode === '%') {
-      const pct = (pnl / 100000) * 100;
+      const capital = dhanCapital > 0 ? dhanCapital : 100000;
+      const pct = (pnl / capital) * 100;
       const sign = pct >= 0 ? '+' : '';
       return `${sign}${pct.toFixed(2)}%`;
     }
@@ -104,7 +133,8 @@ export const TradingCalendar = React.memo(function TradingCalendar({
       return `${sign}${r.toFixed(1)}R`;
     }
     if (currencyMode === '%') {
-      const pct = (pnl / 100000) * 100;
+      const capital = dhanCapital > 0 ? dhanCapital : 100000;
+      const pct = (pnl / capital) * 100;
       const sign = pct >= 0 ? '+' : '';
       return `${sign}${pct.toFixed(1)}%`;
     }
@@ -267,16 +297,6 @@ export const TradingCalendar = React.memo(function TradingCalendar({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onJumpThisMonth}
-            className="hidden md:inline-flex h-7 sm:h-8 px-2 sm:px-3 text-xs rounded-lg bg-white hover:bg-zinc-50 text-zinc-800 font-semibold border-zinc-200 shadow-2xs cursor-pointer"
-          >
-            This Month
-          </Button>
-
           {/* Filter Popover for Currency, Perc, Ratio (% RS R) */}
           <Popover>
             <PopoverTrigger
@@ -364,7 +384,11 @@ export const TradingCalendar = React.memo(function TradingCalendar({
             const dayTrades = tradesByDate[cell.dateStr] || [];
             const hasTrades = dayTrades.length > 0;
             const dayPnl = dayTrades.reduce((acc, t) => acc + (t.pnl || 0), 0);
-            const dayR = dayTrades.reduce((acc, t) => acc + (t.returnR || 0), 0);
+            const dayR = dayTrades.reduce((acc, t) => {
+              if (typeof t.returnR === 'number' && Number.isFinite(t.returnR)) return acc + t.returnR;
+              const risk = t.riskR && t.riskR > 0 ? t.riskR : Math.max(1, Math.abs((t.entryPrice || 0) * (t.lots || 1) * 0.01));
+              return acc + (t.pnl || 0) / risk;
+            }, 0);
             const isProfitable = dayPnl >= 0;
             const isSelected = selectedDate === cell.dateStr;
             const isToday = todayStr === cell.dateStr;

@@ -23,6 +23,8 @@ import { Button } from '@kortix-components/button';
 import { Card } from '@kortix-components/card';
 import { Badge } from '@kortix-components/badge';
 import { formatSimpleTime } from '@/features/trading/dhanOrdersSync';
+import { saveJournalTrade } from './storage';
+import { setManualChartCaptureLock } from './chartSnapshot';
 
 function AlertCircleFilled({ className = 'size-3.5' }: { className?: string }) {
   return (
@@ -61,7 +63,13 @@ export function TradeDetailView({
   onNavigateTrade,
 }: TradeDetailViewProps) {
   const [currentTrade, setCurrentTrade] = useState<JournalTrade>(trade);
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    title: string;
+    slot?: 'HTF' | 'MTF' | 'LTF';
+    tradeId?: string;
+    projectId?: string;
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -130,10 +138,15 @@ export function TradeDetailView({
     }
   };
 
-  /**
-   * Read-only chart display slot.
-   * Charts can only be uploaded/modified/deleted by clicking "Edit Trade".
-   */
+  const handleDeleteChartSlot = (label: string) => {
+    const slotKey = label.toLowerCase() as 'htf' | 'mtf' | 'ltf';
+    const field = label === 'MTF' ? 'chartMtf' : label === 'LTF' ? 'chartLtf' : 'chartHtf';
+    const updated: JournalTrade = { ...currentTrade, [field]: undefined };
+    setManualChartCaptureLock(currentTrade.id, slotKey, true);
+    onTradeUpdated?.(updated);
+    void saveJournalTrade(updated, currentTrade.projectId);
+  };
+
   const renderReadOnlyChartSlot = (label: string, imageUrl?: string) => (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-700">
@@ -141,28 +154,46 @@ export function TradeDetailView({
       </div>
 
       {imageUrl ? (
-        <button
-          type="button"
-          aria-label={`Preview ${label} chart`}
-          onClick={() =>
-            setLightboxImage({
-              url: imageUrl,
-              title: `${currentTrade.instrument} · ${label}`,
-            })
-          }
-          className="relative group rounded-xl overflow-hidden border border-zinc-200 bg-white aspect-[4/3] shadow-2xs cursor-pointer w-full text-left"
-        >
+        <div className="relative group rounded-xl overflow-hidden border border-zinc-200 bg-white aspect-[4/3] shadow-2xs w-full">
           <img
             src={imageUrl}
             alt={`${label} Chart`}
             className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
           />
-          <div className="pointer-events-none absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-            <span className="p-2.5 rounded-lg bg-white/20 text-white backdrop-blur-xs">
-              <Eye className="size-4.5" />
-            </span>
+          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center gap-2 transition-opacity">
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              aria-label={`Preview ${label} chart`}
+              title="View fullscreen"
+              onClick={() =>
+                setLightboxImage({
+                  url: imageUrl,
+                  title: `${currentTrade.instrument} · ${label}`,
+                  slot: label as 'HTF' | 'MTF' | 'LTF',
+                  tradeId: currentTrade.id,
+                  projectId: currentTrade.projectId,
+                })
+              }
+            >
+              <Eye className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="icon"
+              aria-label={`Delete ${label} chart`}
+              title={`Delete ${label} chart`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleDeleteChartSlot(label);
+              }}
+            >
+              <Trash2 className="size-4" />
+            </Button>
           </div>
-        </button>
+        </div>
       ) : (
         <div className="border border-dashed border-zinc-200 bg-zinc-50/50 rounded-xl flex flex-col items-center justify-center text-center aspect-[4/3] select-none">
           <ImageOff className="size-4.5 text-zinc-300 mb-1.5" />
@@ -179,7 +210,26 @@ export function TradeDetailView({
   return (
     <div className="flex flex-col gap-8 w-full px-6 py-6 sm:px-8 sm:py-8 pb-16 font-sans text-zinc-950">
       {/* COSS Dialog Modal for Chart Zoom Lightbox */}
-      <ChartLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
+      <ChartLightbox
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+        onSaveAnnotated={(dataUrl, img) => {
+          const field =
+            img.slot === 'HTF'
+              ? 'chartHtf'
+              : img.slot === 'MTF'
+                ? 'chartMtf'
+                : img.slot === 'LTF'
+                  ? 'chartLtf'
+                  : null;
+          if (!field) return;
+          const updated = { ...currentTrade, [field]: dataUrl };
+          setCurrentTrade(updated);
+          import('./storage').then(({ saveJournalTrade }) => {
+            void saveJournalTrade(updated, updated.projectId);
+          });
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* 1. TOP HEADER BAR                                                         */}
@@ -346,7 +396,17 @@ export function TradeDetailView({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-zinc-500">Session</span>
-                <span className="text-zinc-950 font-medium">{currentTrade.session || '—'}</span>
+                <span className="text-zinc-950 font-medium">
+                  {currentTrade.session
+                    ? currentTrade.session.toLowerCase().includes('asian')
+                      ? 'Asian'
+                      : currentTrade.session.toLowerCase().includes('london')
+                        ? 'London'
+                        : currentTrade.session.toLowerCase().includes('new york')
+                          ? 'New York'
+                          : currentTrade.session
+                    : '—'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-zinc-500">Duration</span>

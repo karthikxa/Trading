@@ -1311,6 +1311,9 @@ importers:
       next-themes:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.0)(react@19.3.0)
+      openalgo-charts:
+        specifier: ^2.7.5
+        version: 2.7.5
       papaparse:
         specifier: ^5.5.2
         version: 5.7.0
@@ -27617,6 +27620,11 @@ packages:
     dependencies:
       undici: 8.12.2(patch_hash=mu6tw5d72jgydn6wat3dblh4w4)
       zod: 3.25.76
+    dev: false
+
+  /openalgo-charts@2.7.5:
+    resolution: {integrity: sha512-ncgxm9YEvzda1qm5Cbmtttn+xT53SGT/c485XK8YKUMLhflSQ0fVTvgom95UxEQDlY6xPsAvei03bFkVpVwj9g==}
+    engines: {node: '>=20'}
     dev: false
 
   /openapi-sampler@1.7.5:

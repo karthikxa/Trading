@@ -487,11 +487,11 @@ export default function OrdersView({ projectId }: OrdersViewProps) {
       return true;
     });
 
-    // Sort by latest execution timestamp first (current day orders placed on top)
+    // Sort ascending by execution timestamp (earliest order first)
     return list.sort((a: DhanOrderItem, b: DhanOrderItem) => {
       const timeA = new Date(a.exchangeTime || a.updateTime || 0).getTime() || 0;
       const timeB = new Date(b.exchangeTime || b.updateTime || 0).getTime() || 0;
-      return timeB - timeA;
+      return timeA - timeB;
     });
   }, [orders, statusFilter, productFilter, sideFilter, selectedDate, searchQuery]);
 

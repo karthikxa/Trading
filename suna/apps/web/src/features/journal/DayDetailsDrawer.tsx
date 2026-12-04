@@ -18,6 +18,7 @@ import {
 } from '@phosphor-icons/react';
 import { JournalTrade } from './types';
 import { getDayNote, saveDayNote } from './storage';
+import { VoiceMicButton } from './VoiceMicButton';
 import { TradingPairIcon } from './TradingPairIcon';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
@@ -462,16 +463,14 @@ export function DayDetailsDrawer({
             {noteSaved && (
               <span className="text-[10px] text-emerald-600 font-medium">Saved</span>
             )}
-            <button
-              type="button"
-              onClick={handleVoiceDictation}
-              title={isListening ? 'Stop recording' : 'Voice note'}
-              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                isListening ? 'text-rose-600 animate-pulse' : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-              }`}
-            >
-              <Microphone className="size-3.5" />
-            </button>
+            <VoiceMicButton
+              onTranscript={(transcript) => {
+                const updated = noteInput ? `${noteInput} ${transcript}` : transcript;
+                setNoteInput(updated);
+                saveDayNote(date, updated);
+                setNoteSaved(true);
+              }}
+            />
           </div>
         </div>
 

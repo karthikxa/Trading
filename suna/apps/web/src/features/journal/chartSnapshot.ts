@@ -173,22 +173,32 @@ function renderCandlestickToDataUrl(
 
   const width = 800;
   const height = 440;
+  const dpr = 2; // 1600x880 high-DPI retina snapshot
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
   const ctx = canvas.getContext('2d');
   if (!ctx) return undefined;
+  ctx.scale(dpr, dpr);
 
-  // Clean white Kortix background
+  // Clean Kortix white surface + subtle plot panel
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
   const padLeft = 18;
-  const padRight = 74;
-  const padTop = 48;
+  const padRight = 76;
+  const padTop = 52;
   const padBottom = 32;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
+
+  ctx.fillStyle = '#fafafa';
+  ctx.beginPath();
+  ctx.roundRect(padLeft, padTop, plotW, plotH, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#f4f4f5';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
   // Price bounds including entry/exit/SL/TP
   let minP = Infinity;
@@ -215,11 +225,13 @@ function renderCandlestickToDataUrl(
   maxP += range * 0.1;
   const yOf = (p: number) => padTop + ((maxP - p) / (maxP - minP)) * plotH;
 
-  // Grid lines & right price labels
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.07)';
+  // Grid lines & right price labels (Kortix font-sans dashed zinc)
+  ctx.save();
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = 'rgba(24, 24, 27, 0.07)';
   ctx.lineWidth = 1;
-  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#64748b';
+  ctx.font = '500 11px Geist, Inter, -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillStyle = '#71717a';
   for (let i = 0; i <= 4; i++) {
     const p = minP + ((maxP - minP) * i) / 4;
     const y = yOf(p);
@@ -229,92 +241,227 @@ function renderCandlestickToDataUrl(
     ctx.stroke();
     ctx.fillText(`₹${p.toFixed(2)}`, width - padRight + 8, y + 4);
   }
+  ctx.restore();
 
-  // Volume bars (subtle bottom 18% of plot)
+  // Volume bars (subtle monochrome zinc bottom 14% of plot)
   const stepX = plotW / candles.length;
-  const barW = Math.max(2, stepX * 0.62);
+  const barW = Math.max(2, stepX * 0.58);
   if (maxVol > 0) {
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const isUp = c.close >= c.open;
-      const vh = (c.volume / maxVol) * (plotH * 0.16);
+      const vh = (c.volume / maxVol) * (plotH * 0.14);
       const x = padLeft + i * stepX + (stepX - barW) / 2;
-      ctx.fillStyle = isUp ? 'rgba(16, 185, 129, 0.18)' : 'rgba(244, 63, 94, 0.18)';
-      ctx.fillRect(x, padTop + plotH - vh, barW, vh);
+      ctx.fillStyle = isUp ? 'rgba(24, 24, 27, 0.10)' : 'rgba(113, 113, 122, 0.08)';
+      ctx.beginPath();
+      ctx.roundRect(x, padTop + plotH - vh, barW, vh, [2, 2, 0, 0]);
+      ctx.fill();
     }
   }
 
-  // Candlesticks
+  // Locate entry & exit candles
+  const findClosestIdx = (targetPrice: number) => {
+    let idx = candles.length - 1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const diff =
+        targetPrice >= c.low && targetPrice <= c.high
+          ? 0
+          : Math.min(Math.abs(c.close - targetPrice), Math.abs(c.open - targetPrice));
+      if (diff <= bestDiff) {
+        bestDiff = diff;
+        idx = i;
+      }
+    }
+    return idx;
+  };
+  const entryCandleIdx = findClosestIdx(input.entryPrice);
+  const exitCandleIdx =
+    !input.isOpen && input.exitPrice && input.exitPrice > 0
+      ? findClosestIdx(input.exitPrice)
+      : -1;
+
+  // Candlesticks: Bullish = #000000 body, Bearish = #787b86 body, Borders & Wick = #000000
   for (let i = 0; i < candles.length; i++) {
     const c = candles[i];
     const isUp = c.close >= c.open;
-    const color = isUp ? '#10b981' : '#f43f5e';
     const cx = padLeft + i * stepX + stepX / 2;
     const yHigh = yOf(c.high);
     const yLow = yOf(c.low);
     const yOpen = yOf(c.open);
     const yClose = yOf(c.close);
 
-    ctx.strokeStyle = color;
+    // Black wick
+    ctx.strokeStyle = '#000000';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(cx, yHigh);
     ctx.lineTo(cx, yLow);
     ctx.stroke();
 
-    ctx.fillStyle = color;
+    // Body + crisp black border (including gray bearish candles)
     const bodyTop = Math.min(yOpen, yClose);
-    const bodyH = Math.max(1.5, Math.abs(yClose - yOpen));
+    const bodyH = Math.max(2, Math.abs(yClose - yOpen));
+    ctx.fillStyle = isUp ? '#000000' : '#787b86';
     ctx.fillRect(cx - barW / 2, bodyTop, barW, bodyH);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(cx - barW / 2, bodyTop, barW, bodyH);
   }
 
-  // Helper to draw horizontal level line + tag
-  const drawLevel = (price: number | null | undefined, label: string, color: string) => {
+  // Draw crisp TradingView-style Buy (blue ↑) / Sell (red ↓) arrows on top of the candle
+  const drawArrow = (idx: number, kind: 'buy' | 'sell', xOffset = 0) => {
+    if (idx < 0 || idx >= candles.length) return;
+    const c = candles[idx];
+    const cx = padLeft + idx * stepX + stepX / 2 + xOffset;
+    const isBuy = kind === 'buy';
+    const color = isBuy ? '#2962ff' : '#f23645';
+    const baseTopY = Math.max(padTop + 18, yOf(c.high) - 8);
+    const tipY = isBuy ? baseTopY - 13 : baseTopY;
+    const tailY = isBuy ? baseTopY : baseTopY - 13;
+    const wingY = isBuy ? tipY + 5.5 : tipY - 5.5;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // White halo so arrow stands out cleanly over black candles/wicks
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, tailY);
+    ctx.lineTo(cx, tipY);
+    ctx.moveTo(cx - 5, wingY);
+    ctx.lineTo(cx, tipY);
+    ctx.lineTo(cx + 5, wingY);
+    ctx.stroke();
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, tailY);
+    ctx.lineTo(cx, tipY);
+    ctx.moveTo(cx - 5, wingY);
+    ctx.lineTo(cx, tipY);
+    ctx.lineTo(cx + 5, wingY);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const sameCandle = exitCandleIdx >= 0 && exitCandleIdx === entryCandleIdx;
+  if (input.direction === 'Buy') {
+    drawArrow(entryCandleIdx, 'buy', sameCandle ? -7 : 0);
+    if (exitCandleIdx >= 0) drawArrow(exitCandleIdx, 'sell', sameCandle ? 7 : 0);
+  } else {
+    drawArrow(entryCandleIdx, 'sell', sameCandle ? -7 : 0);
+    if (exitCandleIdx >= 0) drawArrow(exitCandleIdx, 'buy', sameCandle ? 7 : 0);
+  }
+
+  // Kortix rounded pill level tags
+  const drawLevel = (price: number | null | undefined, label: string, bgHex: string, lineHex: string) => {
     if (!price || price <= 0 || price < minP || price > maxP) return;
     const y = yOf(price);
     ctx.save();
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = lineHex;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(padLeft, y);
     ctx.lineTo(width - padRight, y);
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = color;
-    ctx.fillRect(width - padRight + 4, y - 9, 66, 18);
+    ctx.fillStyle = bgHex;
+    ctx.beginPath();
+    ctx.roundRect(width - padRight + 6, y - 10, 64, 20, 6);
+    ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 10px ui-monospace, SFMono-Regular, monospace';
-    ctx.fillText(`${label} ${price.toFixed(1)}`, width - padRight + 7, y + 3.5);
+    ctx.font = '600 10px Inter, ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText(`${label} ${price.toFixed(1)}`, width - padRight + 11, y + 3.5);
   };
 
-  drawLevel(input.entryPrice, 'IN', '#2563eb');
+  drawLevel(input.entryPrice, 'IN', '#2962ff', 'rgba(41, 98, 255, 0.45)');
   if (!input.isOpen && input.exitPrice && input.exitPrice !== input.entryPrice) {
-    drawLevel(input.exitPrice, 'OUT', '#d97706');
+    drawLevel(input.exitPrice, 'OUT', '#f23645', 'rgba(242, 54, 69, 0.45)');
   }
 
-  // Header bar
+  // Kortix header bar with vector symbol SVG + symbol name + direction pill
+  const symUpper = input.symbol.trim().toUpperCase();
+  const isIOB = symUpper.includes('INDIAN OVERSEAS') || symUpper === 'IOB';
+  const isVI = symUpper.includes('VODAFONE') || symUpper === 'IDEA';
+  const isCB = symUpper.includes('CENTRAL');
+
+  const logoCx = padLeft + 11;
+  const logoCy = 24;
+  ctx.save();
+  if (isCB) {
+    // Central Bank of India vector pinwheel SVG
+    ctx.fillStyle = '#f4f4f5';
+    ctx.beginPath();
+    ctx.arc(logoCx, logoCy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#be123c';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(logoCx, logoCy - 6);
+    ctx.lineTo(logoCx + 6, logoCy);
+    ctx.lineTo(logoCx, logoCy + 6);
+    ctx.lineTo(logoCx - 6, logoCy);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = '#be123c';
+    ctx.beginPath();
+    ctx.arc(logoCx, logoCy, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (isIOB) {
+    // Indian Overseas Bank vector chevrons SVG
+    ctx.fillStyle = '#0a3d91';
+    ctx.beginPath();
+    ctx.arc(logoCx, logoCy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(logoCx - 5, logoCy + 2);
+    ctx.lineTo(logoCx, logoCy - 4);
+    ctx.lineTo(logoCx + 5, logoCy + 2);
+    ctx.moveTo(logoCx - 3, logoCy + 5);
+    ctx.lineTo(logoCx, logoCy + 1);
+    ctx.lineTo(logoCx + 3, logoCy + 5);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = isVI ? '#e11d48' : '#18181b';
+    ctx.beginPath();
+    ctx.arc(logoCx, logoCy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 8.5px Geist, Inter, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isVI ? 'VI' : symUpper.slice(0, 2), logoCx, 27);
+    ctx.textAlign = 'left';
+  }
+  ctx.restore();
+
+  const symX = padLeft + 28;
   ctx.fillStyle = '#09090b';
-  ctx.font = '600 14px Inter, system-ui, sans-serif';
-  ctx.fillText(`${input.symbol}  ·  ${tfLabel}`, padLeft, 26);
+  ctx.font = '600 14px Geist, Inter, -apple-system, sans-serif';
+  ctx.fillText(input.symbol, symX, 28);
+  const symW = ctx.measureText(input.symbol).width;
 
-  ctx.fillStyle = input.direction === 'Buy' ? '#059669' : '#e11d48';
-  ctx.font = '600 12px Inter, system-ui, sans-serif';
-  const dirText = `${input.direction.toUpperCase()} @ ₹${input.entryPrice.toFixed(2)}`;
-  ctx.fillText(dirText, 240, 26);
+  ctx.font = '500 11px Geist, Inter, -apple-system, sans-serif';
+  const dirText = `${input.direction} @ ₹${input.entryPrice.toFixed(2)}`;
+  const dirW = ctx.measureText(dirText).width + 16;
+  const dirX = symX + symW + 10;
+  ctx.fillStyle = input.direction === 'Buy' ? 'rgba(41, 98, 255, 0.1)' : 'rgba(242, 54, 69, 0.12)';
+  ctx.beginPath();
+  ctx.roundRect(dirX, 13, dirW, 22, 6);
+  ctx.fill();
+  ctx.fillStyle = input.direction === 'Buy' ? '#2962ff' : '#f23645';
+  ctx.fillText(dirText, dirX + 8, 28);
 
-  if (input.isOpen) {
-    ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
-    ctx.fillRect(width - 130, 11, 56, 20);
-    ctx.fillStyle = '#059669';
-    ctx.font = '600 10px Inter, system-ui, sans-serif';
-    ctx.fillText('● LIVE', width - 120, 25);
-  }
-
-  // Bottom time labels
+  // Bottom time labels (Kortix font-sans)
   ctx.fillStyle = '#71717a';
-  ctx.font = '10px ui-monospace, SFMono-Regular, monospace';
+  ctx.font = '500 10.5px Geist, Inter, -apple-system, BlinkMacSystemFont, sans-serif';
   const timeIndices = [0, Math.floor(candles.length / 2), candles.length - 1];
   for (const idx of timeIndices) {
     const c = candles[idx];
@@ -330,9 +477,9 @@ function renderCandlestickToDataUrl(
   }
 
   try {
-    return canvas.toDataURL('image/webp', 0.84);
+    return canvas.toDataURL('image/webp', 0.94);
   } catch {
-    return canvas.toDataURL('image/jpeg', 0.82);
+    return canvas.toDataURL('image/png');
   }
 }
 

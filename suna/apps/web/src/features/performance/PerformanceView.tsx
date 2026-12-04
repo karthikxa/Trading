@@ -59,6 +59,7 @@ import { DitherDonutChart } from './DitherDonutChart';
 import { EmotionWheel, type EmotionSegment } from './EmotionWheel';
 import ContributionSkyline from './ContributionSkyline';
 import { DailyPerformanceChart } from './DailyPerformanceChart';
+import { DotGraphCard } from './DotGraphCard';
 import { Vo2MaxCard } from './Vo2MaxCard';
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { normalizeInstrumentName } from './symbolNormalize';
@@ -1160,7 +1161,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
 
           {sectionTab === 'overview' && (
             <div className="flex flex-col gap-4">
-              <div className="grid gap-4 xl:grid-cols-[1fr_1.1fr]">
+              <div className="grid gap-4 xl:grid-cols-2">
                 <Card className="rounded-2xl border-border/70 bg-gradient-to-b from-zinc-950/[0.03] via-card to-card dark:from-white/[0.04] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3">
                   <div className="flex items-center justify-between border-b border-border/60 pb-3">
                     <div>
@@ -1178,27 +1179,29 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                     <TableBody>
                       {[
                         [
-                          'Profit Factor',
-                          analytics.profitFactor === Infinity ? '∞' : analytics.profitFactor.toFixed(2),
-                          analytics.profitFactor >= 1,
+                          'Best Trade',
+                          analytics.total > 0 ? fmtCompactInr(analytics.bestTrade) : '—',
+                          analytics.bestTrade > 0,
                         ],
                         [
-                          'Max Drawdown',
-                          analytics.maxDrawdown > 0
-                            ? `-${fmtCompactInr(analytics.maxDrawdown).replace(/^[+-]/, '')}`
-                            : '₹0',
-                          analytics.maxDrawdown === 0,
-                        ],
-                        ['Expectancy', fmtCompactInr(analytics.expectancy), analytics.expectancy >= 0],
-                        [
-                          'Recovery Factor',
-                          analytics.maxDrawdown > 0 ? (analytics.netPnl / analytics.maxDrawdown).toFixed(2) : '—',
-                          analytics.maxDrawdown > 0 && analytics.netPnl > 0,
+                          'Worst Trade',
+                          analytics.total > 0 ? fmtCompactInr(analytics.worstTrade) : '—',
+                          analytics.worstTrade >= 0,
                         ],
                         [
-                          'Avg Hold Time',
-                          analytics.avgDurationMins > 0 ? `${Math.round(analytics.avgDurationMins)}m` : '—',
+                          'Avg Win',
+                          analytics.winsCount > 0 ? fmtCompactInr(analytics.avgWin) : '—',
                           true,
+                        ],
+                        [
+                          'Avg Loss',
+                          analytics.lossesCount > 0 ? `-${fmtCompactInr(analytics.avgLoss).replace(/^[+-]/, '')}` : '₹0',
+                          analytics.lossesCount === 0,
+                        ],
+                        [
+                          'Best Win Streak',
+                          `${analytics.bestWinStreak} ${analytics.bestWinStreak === 1 ? 'trade' : 'trades'}`,
+                          analytics.bestWinStreak > 0,
                         ],
                       ].map(([label, value, positive]) => (
                         <TableRow key={String(label)} className="border-border/40">
@@ -1216,17 +1219,7 @@ export default function PerformanceView({ projectId }: { projectId: string }) {
                   </Table>
                 </Card>
 
-                <Card className="rounded-2xl border-border/70 bg-gradient-to-b from-emerald-500/[0.04] via-card to-card p-4 shadow-sm hover:shadow-md transition-shadow">
-                  <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                    <div>
-                      <h2 className="text-base font-semibold text-foreground">Daily Performance</h2>
-                      <p className="text-[11px] text-muted-foreground">Cumulative P&amp;L over time</p>
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <DailyPerformanceChart data={dailyPerformance} height={210} />
-                  </div>
-                </Card>
+                <DotGraphCard trades={filteredTrades} capital={startingBalance} />
               </div>
 
               {/* Row 4: Symbol Performance Table (Best to Worst) */}

@@ -19,6 +19,7 @@ import { Direction, JournalTrade } from './types';
 import { uploadChartImage } from './storage';
 import { setManualChartCaptureLock } from './chartSnapshot';
 import { ChartLightbox } from './ChartLightbox';
+import { VoiceMicButton } from './VoiceMicButton';
 import { InstrumentPicker } from './InstrumentPicker';
 import { JournalDatePicker, JournalTimeSelect } from './JournalDateTimeFields';
 import {
@@ -357,7 +358,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
   const [commission, setCommission] = useState<string>(String(editTrade?.commission ?? '0.00'));
 
   // Reflection State
-  const [followedPlan, setFollowedPlan] = useState(editTrade?.followedPlan ?? true);
+  const [followedPlan, setFollowedPlan] = useState(editTrade?.followedPlan ?? false);
   const [planName, setPlanName] = useState(editTrade?.planName || '');
   const [confluences, setConfluences] = useState<string[]>(editTrade?.confluences || []);
   const [customConfluence, setCustomConfluence] = useState('');
@@ -1250,21 +1251,21 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
               onValueChange={(val) => setActiveConfluenceTab(val as any)}
               className="w-full"
             >
-              <TabsList size="sm" variant="default" className="w-full overflow-x-auto flex p-1 rounded-xl bg-zinc-100/90 border border-zinc-200/80">
-                <TabsTab value="structure" className="font-sans text-xs font-semibold tracking-normal py-1.5 gap-1.5">
+              <TabsList size="md" className="w-full">
+                <TabsTab value="structure" className="flex-1 font-sans text-xs font-medium gap-1.5">
                   <span>Structure</span>
                   {hasStructure && <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />}
                 </TabsTab>
-                <TabsTab value="orderflow" className="font-sans text-xs font-semibold tracking-normal py-1.5 gap-1.5">
-                  <span>Orderflow & POI</span>
+                <TabsTab value="orderflow" className="flex-1 font-sans text-xs font-medium gap-1.5">
+                  <span>Orderflow &amp; POI</span>
                   {hasOrderflow && <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />}
                 </TabsTab>
-                <TabsTab value="execution" className="font-sans text-xs font-semibold tracking-normal py-1.5 gap-1.5">
+                <TabsTab value="execution" className="flex-1 font-sans text-xs font-medium gap-1.5">
                   <span>Execution</span>
                   {hasExecution && <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />}
                 </TabsTab>
-                <TabsTab value="session" className="font-sans text-xs font-semibold tracking-normal py-1.5 gap-1.5">
-                  <span>Session & Time</span>
+                <TabsTab value="session" className="flex-1 font-sans text-xs font-medium gap-1.5">
+                  <span>Session &amp; Time</span>
                   {hasSession && <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />}
                 </TabsTab>
               </TabsList>
@@ -1331,7 +1332,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
                     addCustomConfluence();
                   }
                 }}
-                sizeVariant="default"
+                size="default"
               />
               <Button type="button" variant="outline" size="sm" onClick={addCustomConfluence} className="h-9 px-4 gap-1.5 font-medium">
                 <Plus className="size-3.5" />
@@ -1353,10 +1354,10 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
             </div>
 
             <Tabs defaultValue="execution-mistakes" className="w-full">
-              <TabsList size="sm" variant="default" className="w-full flex p-1 rounded-xl bg-zinc-100/90 border border-zinc-200/80">
-                <TabsTab value="execution-mistakes" className="font-sans text-xs font-semibold tracking-normal py-1.5">Execution</TabsTab>
-                <TabsTab value="risk-mistakes" className="font-sans text-xs font-semibold tracking-normal py-1.5">Risk & Sizing</TabsTab>
-                <TabsTab value="psychology-mistakes" className="font-sans text-xs font-semibold tracking-normal py-1.5">Psychology</TabsTab>
+              <TabsList size="md" className="w-full">
+                <TabsTab value="execution-mistakes" className="flex-1 font-sans text-xs font-medium">Execution</TabsTab>
+                <TabsTab value="risk-mistakes" className="flex-1 font-sans text-xs font-medium">Risk &amp; Sizing</TabsTab>
+                <TabsTab value="psychology-mistakes" className="flex-1 font-sans text-xs font-medium">Psychology</TabsTab>
               </TabsList>
 
               {(['execution', 'risk', 'psychology'] as const).map((tab) => (
@@ -1421,7 +1422,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
                     addCustomMistake();
                   }
                 }}
-                sizeVariant="default"
+                size="default"
               />
               <Button type="button" variant="outline" size="sm" onClick={addCustomMistake} className="h-9 px-4 gap-1.5 font-medium">
                 <Plus className="size-3.5" />
@@ -1496,7 +1497,14 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
             </Field>
 
             <Field>
-              <FieldLabel>Reflection Notes</FieldLabel>
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel>Reflection Notes</FieldLabel>
+                <VoiceMicButton
+                  onTranscript={(transcript) => {
+                    setNotes((prev) => (prev ? `${prev} ${transcript}` : transcript));
+                  }}
+                />
+              </div>
               <Textarea
                 rows={3}
                 value={notes}

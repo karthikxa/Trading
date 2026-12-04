@@ -69,37 +69,19 @@ export function formatToKolkataTime(timestamp: string | Date | number): { date: 
  * - 7:00 PM – 1:30 AM: New York Session
  */
 export function getIndianTradingSession(timeStr: string): string {
-  if (!timeStr) return 'Asian (Tokyo & Sydney)';
+  if (!timeStr) return 'Asian';
   const parts = timeStr.split(':');
   const h = parseInt(parts[0], 10);
   const m = parseInt(parts[1], 10);
   const totalMins = (isNaN(h) ? 9 : h) * 60 + (isNaN(m) ? 30 : m);
 
-  // 9:15 AM - 12:30 PM: Indian Market + Asian (Tokyo & Sydney)
-  if (totalMins >= 555 && totalMins < 750) {
-    return 'Asian (Tokyo & Sydney)';
+  if (totalMins < 810) {
+    return 'Asian';
   }
-  // 12:30 PM - 1:30 PM: Indian Market + Tokyo Session
-  else if (totalMins >= 750 && totalMins < 810) {
-    return 'Asian (Tokyo Session)';
+  if (totalMins >= 810 && totalMins < 1140) {
+    return 'London';
   }
-  // 1:30 PM - 2:30 PM: Tokyo + London Overlap
-  else if (totalMins >= 810 && totalMins < 870) {
-    return 'Tokyo + London Overlap';
-  }
-  // 2:30 PM - 3:30 PM: Indian Market + London Session
-  else if (totalMins >= 870 && totalMins <= 930) {
-    return 'London Session';
-  }
-  // 7:00 PM - 1:30 AM: New York Session
-  else if (totalMins >= 1140 || totalMins < 90) {
-    return 'New York Session';
-  }
-  // 3:30 PM - 7:00 PM: European / London late session
-  else if (totalMins > 930 && totalMins < 1140) {
-    return 'London Session';
-  }
-  return 'Asian Pre-Market';
+  return 'New York';
 }
 
 /**
@@ -242,11 +224,11 @@ export function matchDhanExecutions(
             pos.totalFees > 0
               ? Number(pos.totalFees.toFixed(2))
               : estimateIndianCharges(
-                  pos.isLong ? avgEntry : avgExit,
-                  pos.isLong ? avgExit : avgEntry,
-                  totalLots,
-                  pos.isIntraday
-                );
+                pos.isLong ? avgEntry : avgExit,
+                pos.isLong ? avgExit : avgEntry,
+                totalLots,
+                pos.isIntraday
+              );
           const netPnl = Number((grossPnl - tradeFees).toFixed(2));
 
           const entryIst = formatToKolkataTime(pos.firstTime || new Date());
@@ -284,8 +266,11 @@ export function matchDhanExecutions(
             swap: 0,
             riskR: existing?.riskR ?? riskR,
             returnR: existing?.returnR ?? returnR,
-            followedPlan: existing?.followedPlan ?? true,
-            planName: existing?.planName === 'DhanHQ Live Trade' ? 'DhanHQ Execution' : (existing?.planName || 'DhanHQ Execution'),
+            followedPlan: existing?.followedPlan ?? false,
+            planName:
+              existing?.planName === 'DhanHQ Live Trade' || existing?.planName === 'DhanHQ Execution'
+                ? ''
+                : existing?.planName || '',
             confluences: existing?.confluences || [],
             mistakes: existing?.mistakes || [],
             notes: existing?.notes && !existing.notes.trim().startsWith('Dhan execution order #') ? existing.notes : '',
@@ -339,8 +324,11 @@ export function matchDhanExecutions(
       swap: 0,
       riskR: existing?.riskR ?? riskR,
       returnR: existing?.returnR ?? null,
-      followedPlan: existing?.followedPlan ?? true,
-      planName: existing?.planName || 'DhanHQ Live Trade',
+      followedPlan: existing?.followedPlan ?? false,
+      planName:
+        existing?.planName === 'DhanHQ Live Trade' || existing?.planName === 'DhanHQ Execution'
+          ? ''
+          : existing?.planName || '',
       confluences: existing?.confluences || [],
       mistakes: existing?.mistakes || [],
       notes: existing?.notes || '',
@@ -420,14 +408,14 @@ function resolveTradeSecurity(trade: JournalTrade): { securityId?: string; excha
         }
       }
     }
-  } catch {}
+  } catch { }
   return {};
 }
 
 /** Capture missing HTF/MTF/LTF charts and upload them as durable journal files. */
 async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<JournalTrade[]> {
   if (typeof window === 'undefined') return trades;
-  const SNAPSHOT_THEME_KEY = 'kortix_chart_snapshot_theme_v2_white';
+  const SNAPSHOT_THEME_KEY = 'kortix_chart_snapshot_theme_v8_hd';
   const needsWhiteRefresh = localStorage.getItem(SNAPSHOT_THEME_KEY) !== '1';
   const candidates = trades
     .filter((trade) => {
@@ -513,7 +501,7 @@ async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<Journal
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trades: candidates, replaceAuto: false }),
-    }).catch(() => {});
+    }).catch(() => { });
   }
   return trades;
 }
@@ -568,8 +556,14 @@ async function syncDhanTradesToJournalRemote(
             riskR: r.risk_r,
             returnR: r.return_r,
             session: r.session || 'Asian (Tokyo & Sydney)',
-            followedPlan: r.followed_plan ?? true,
-            planName: r.plan_name || 'DhanHQ Execution',
+            followedPlan:
+              r.plan_name && r.plan_name !== 'DhanHQ Execution' && r.plan_name !== 'DhanHQ Live Trade'
+                ? (r.followed_plan ?? false)
+                : false,
+            planName:
+              r.plan_name === 'DhanHQ Execution' || r.plan_name === 'DhanHQ Live Trade'
+                ? ''
+                : r.plan_name || '',
             confluences: Array.isArray(r.confluences) ? r.confluences : [],
             mistakes: Array.isArray(r.mistakes) ? r.mistakes : [],
             notes: typeof r.notes === 'string' && !r.notes.trim().startsWith('Dhan execution order #') ? r.notes : '',
@@ -652,8 +646,14 @@ async function syncDhanTradesToJournalRemote(
             riskR: r.risk_r,
             returnR: r.return_r,
             session: r.session || 'Asian (Tokyo & Sydney)',
-            followedPlan: r.followed_plan ?? true,
-            planName: r.plan_name || 'DhanHQ Execution',
+            followedPlan:
+              r.plan_name && r.plan_name !== 'DhanHQ Execution' && r.plan_name !== 'DhanHQ Live Trade'
+                ? (r.followed_plan ?? false)
+                : false,
+            planName:
+              r.plan_name === 'DhanHQ Execution' || r.plan_name === 'DhanHQ Live Trade'
+                ? ''
+                : r.plan_name || '',
             confluences: Array.isArray(r.confluences) ? r.confluences : [],
             mistakes: Array.isArray(r.mistakes) ? r.mistakes : [],
             notes: typeof r.notes === 'string' && !r.notes.trim().startsWith('Dhan execution order #') ? r.notes : '',
@@ -709,7 +709,7 @@ async function syncDhanTradesToJournalRemote(
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ trades: matchedTrades, replaceAuto: true, preserveCharts: true }),
           }).catch((err) => console.warn('Supabase journal async persist error:', err));
-        } catch {}
+        } catch { }
       }
 
       // Background auto-capture of durable 1H (HTF), 15m (MTF), and 1m (LTF)
@@ -738,5 +738,5 @@ export function clearMockTrades(): void {
   try {
     localStorage.removeItem('kortix_trading_journal_trades_v2');
     window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: [] }));
-  } catch {}
+  } catch { }
 }

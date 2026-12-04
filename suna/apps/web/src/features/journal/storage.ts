@@ -203,8 +203,16 @@ function rowToTrade(row: any): JournalTrade {
     returnR: finiteNumberOrNull(row.return_r),
     swap: finiteNumberOr(row.swap, 0),
     commission: finiteNumberOr(row.commission, 0),
-    followedPlan: row.followed_plan !== false,
-    planName: typeof row.plan_name === 'string' ? row.plan_name : '',
+    followedPlan:
+      row.plan_name === 'DhanHQ Execution' || row.plan_name === 'DhanHQ Live Trade'
+        ? false
+        : Boolean(row.followed_plan),
+    planName:
+      typeof row.plan_name === 'string' &&
+      row.plan_name !== 'DhanHQ Execution' &&
+      row.plan_name !== 'DhanHQ Live Trade'
+        ? row.plan_name
+        : '',
     confluences: Array.isArray(row.confluences) ? row.confluences.filter((c: unknown) => typeof c === 'string' && c.trim()) : [],
     tradeManagement: typeof row.trade_management === 'string' ? row.trade_management : '',
     mistakes: Array.isArray(row.mistakes) ? row.mistakes.filter((m: unknown) => typeof m === 'string' && m.trim()) : [],
@@ -255,7 +263,7 @@ function tradeToRow(trade: Partial<JournalTrade>, projectId?: string) {
     return_r: finiteNumberOrNull(trade.returnR),
     swap: finiteNumberOr(trade.swap, 0),
     commission: finiteNumberOr(trade.commission, 0),
-    followed_plan: trade.followedPlan ?? true,
+    followed_plan: trade.followedPlan ?? false,
     plan_name: trade.planName?.trim() || null,
     confluences: trade.confluences || [],
     trade_management: trade.tradeManagement?.trim() || null,
@@ -273,14 +281,27 @@ function tradeToRow(trade: Partial<JournalTrade>, projectId?: string) {
   };
 }
 
-/** Sort newest date first, then newest entry time first */
+function parseTimeToMinutes(timeStr?: string): number {
+  if (!timeStr) return 0;
+  const clean = timeStr.trim().toUpperCase();
+  const m = /^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/.exec(clean);
+  if (!m) return 0;
+  let hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const meridiem = m[3];
+  if (meridiem === 'PM' && hh < 12) hh += 12;
+  if (meridiem === 'AM' && hh === 12) hh = 0;
+  return hh * 60 + mm;
+}
+
+/** Sort oldest date first, then earliest entry time first (ascending) */
 export function sortJournalTrades(trades: JournalTrade[]): JournalTrade[] {
   return [...trades].sort((a, b) => {
-    const dateCmp = (b.entryDate || '').localeCompare(a.entryDate || '');
+    const dateCmp = (a.entryDate || '').localeCompare(b.entryDate || '');
     if (dateCmp !== 0) return dateCmp;
-    const timeCmp = (b.entryTime || '00:00').localeCompare(a.entryTime || '00:00');
-    if (timeCmp !== 0) return timeCmp;
-    return (b.createdAt || '').localeCompare(a.createdAt || '');
+    const timeDiff = parseTimeToMinutes(a.entryTime) - parseTimeToMinutes(b.entryTime);
+    if (timeDiff !== 0) return timeDiff;
+    return (a.createdAt || '').localeCompare(b.createdAt || '');
   });
 }
 

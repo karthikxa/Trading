@@ -27,11 +27,7 @@ export function MonthlySummaryCard({ trades, monthLabel }: MonthlySummaryCardPro
   const bestTrade = totalTrades > 0 ? Math.max(...trades.map((t) => t.pnl)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...trades.map((t) => t.pnl)) : 0;
 
-  // Expectancy R from real return_r (only defined when totalTrades > 0)
-  const avgR =
-    totalTrades > 0
-      ? trades.reduce((acc, t) => acc + (t.returnR ?? 0), 0) / totalTrades
-      : 0;
+  const totalMonthPnl = trades.reduce((acc, t) => acc + (t.pnl || 0), 0);
 
   // Contiguous 5-bucket R-multiple distribution covering all values (-Infinity to +Infinity)
   const buckets = [
@@ -119,11 +115,10 @@ export function MonthlySummaryCard({ trades, monthLabel }: MonthlySummaryCardPro
         <div className="md:col-span-5 flex flex-col justify-start h-auto border-t md:border-t-0 md:border-l border-zinc-100 md:pl-6 pt-4 md:pt-0 pb-1">
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-              <span className="text-zinc-500 font-normal">Expectancy</span>
+              <span className="text-zinc-500 font-normal">Total PnL</span>
               {totalTrades > 0 ? (
-                <span className={`font-sans tabular-nums font-medium ${pnlColorClass(avgR)}`}>
-                  {avgR > 0 ? '+' : ''}
-                  {avgR.toFixed(2)}R
+                <span className={`font-sans tabular-nums font-medium ${pnlColorClass(totalMonthPnl)}`}>
+                  {formatCurrency(totalMonthPnl)}
                 </span>
               ) : (
                 <span className="font-sans tabular-nums font-medium text-zinc-400">—</span>
