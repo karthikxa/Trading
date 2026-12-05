@@ -3,6 +3,20 @@
 import React, { useState } from 'react';
 import { cn } from '@kortix/ui';
 import { Landmark, Cpu, Dna, Gem, Globe, Flame } from 'lucide-react';
+import indianStocksSvg from './indian-stocks-svg.json';
+
+const INDIAN_STOCK_LOGOID_MAP = new Map<string, string>();
+const INDIAN_STOCK_NAME_MAP = new Map<string, string>();
+for (const entry of indianStocksSvg as Array<{ symbol: string; name: string; logoid: string | null }>) {
+  if (entry.symbol && entry.logoid) {
+    INDIAN_STOCK_LOGOID_MAP.set(entry.symbol.toUpperCase(), entry.logoid);
+    if (entry.name) {
+      const cleanName = entry.name.toUpperCase().replace(/\s+LIMITED$|\s+LTD\.?$/i, '').trim();
+      INDIAN_STOCK_NAME_MAP.set(entry.name.toUpperCase(), entry.logoid);
+      if (cleanName) INDIAN_STOCK_NAME_MAP.set(cleanName, entry.logoid);
+    }
+  }
+}
 
 interface StockSymbolIconProps {
   symbol: string;
@@ -225,7 +239,15 @@ export const StockSymbolIcon = React.memo(function StockSymbolIcon({
     ) {
       return 'https://s3-symbol-logo.tradingview.com/vodafone-idea--big.svg';
     }
-    return TRADINGVIEW_KNOWN_LOGOS[cleanSym] || TRADINGVIEW_KNOWN_LOGOS[cleanSym.replace(/\s+/g, '')] || null;
+    const known = TRADINGVIEW_KNOWN_LOGOS[cleanSym] || TRADINGVIEW_KNOWN_LOGOS[cleanSym.replace(/\s+/g, '')];
+    if (known) return known;
+    const cleanNoLtd = cleanSym.replace(/\s+LIMITED$|\s+LTD\.?$/i, '').trim();
+    const indianLogoid =
+      INDIAN_STOCK_LOGOID_MAP.get(cleanSym) ||
+      INDIAN_STOCK_LOGOID_MAP.get(cleanSym.replace(/\s+/g, '')) ||
+      INDIAN_STOCK_NAME_MAP.get(cleanSym) ||
+      INDIAN_STOCK_NAME_MAP.get(cleanNoLtd);
+    return indianLogoid ? `https://s3-symbol-logo.tradingview.com/${indianLogoid}--big.svg` : null;
   }, [logoid, cleanSym]);
 
   const [currentSrc, setCurrentSrc] = useState<string | null>(primaryUrl);

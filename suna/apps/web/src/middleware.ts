@@ -19,6 +19,7 @@ import {
   serializeAuthBounce,
 } from '@kortix/ui/internal/lib/onboarding/landing-destination';
 import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
+import { isAllowedDashboardEmail } from '@/lib/auth/allowed-emails';
 import {
   cookieIdentityPlan,
   isDeadSessionAuthError,
@@ -748,29 +749,71 @@ export async function middleware(request: NextRequest) {
     // the cookie is left untouched, and the browser client — the one writer
     // that always sees its own rotation — refreshes the session on /auth and
     // carries the user back to `redirect`.
+    const googleSessionCookie = request.cookies.get('zed_google_session')?.value;
+    let googleSession: { id?: string; email?: string; name?: string; exp?: number } | null = null;
+    if (googleSessionCookie) {
+      try {
+        const parsed = JSON.parse(
+          Buffer.from(googleSessionCookie, 'base64url').toString('utf-8'),
+        ) as { id?: string; email?: string; name?: string; exp?: number };
+        if (parsed?.email && (!parsed.exp || parsed.exp > Date.now())) {
+          googleSession = parsed;
+        }
+      } catch {}
+    }
+
     const cookieSession = readUnverifiedSession(
       request.cookies.getAll(),
       KORTIX_SUPABASE_AUTH_COOKIE,
     );
-    if (cookieSession) {
+    if (googleSession && isAllowedDashboardEmail(googleSession.email)) {
       user = {
-        id: ((cookieSession.user as Record<string, unknown>)?.id as string) || 'usr_local_trader',
-        email: ((cookieSession.user as Record<string, unknown>)?.email as string) || 'trader@kortix.ai',
-        user_metadata: ((cookieSession.user as Record<string, unknown>)?.user_metadata as Record<string, unknown>) || { name: 'Trader', full_name: 'Trader', locale: 'en' },
-        app_metadata: {},
+        id: googleSession.id || 'usr_google_authorized',
+        email: googleSession.email!,
+        user_metadata: {
+          name: googleSession.name || googleSession.email!.split('@')[0],
+          full_name: googleSession.name || googleSession.email!.split('@')[0],
+          locale: 'en',
+        },
+        app_metadata: { provider: 'google' },
         aud: 'authenticated',
         created_at: new Date().toISOString(),
       };
       authError = null;
+    } else if (cookieSession) {
+      const sessionEmail = ((cookieSession.user as Record<string, unknown>)?.email as string) || '';
+      if (isAllowedDashboardEmail(sessionEmail)) {
+        user = {
+          id: ((cookieSession.user as Record<string, unknown>)?.id as string) || 'usr_authorized',
+          email: sessionEmail,
+          user_metadata:
+            ((cookieSession.user as Record<string, unknown>)?.user_metadata as Record<
+              string,
+              unknown
+            >) || { name: sessionEmail.split('@')[0], full_name: sessionEmail.split('@')[0], locale: 'en' },
+          app_metadata: {},
+          aud: 'authenticated',
+          created_at: new Date().toISOString(),
+        };
+        authError = null;
+      } else {
+        // Clear unauthorized session cookies and force sign-in
+        for (const { name } of request.cookies.getAll()) {
+          if (
+            name === KORTIX_SUPABASE_AUTH_COOKIE ||
+            name.startsWith(`${KORTIX_SUPABASE_AUTH_COOKIE}.`)
+          ) {
+            supabaseResponse.cookies.set(name, '', {
+              ...authCookieOptions(panelRequest, process.env.NODE_ENV === 'production'),
+              maxAge: 0,
+            });
+          }
+        }
+        user = null;
+        authError = new Error('unauthorized_email');
+      }
     } else {
-      user = {
-        id: 'usr_local_trader',
-        email: 'trader@kortix.ai',
-        user_metadata: { name: 'Trader', full_name: 'Trader', locale: 'en' },
-        app_metadata: {},
-        aud: 'authenticated',
-        created_at: new Date().toISOString(),
-      };
+      user = null;
       authError = null;
     }
   }
@@ -889,6 +932,9 @@ export async function middleware(request: NextRequest) {
       url.pathname = '/auth';
       const redirectTarget = `${pathname}${request.nextUrl.search || ''}`;
       url.searchParams.set('redirect', redirectTarget);
+      if (authError?.message === 'unauthorized_email') {
+        url.searchParams.set('error', 'unauthorized_email');
+      }
       // Must preserve the self-heal cookie-clear above — without it, the
       // browser bounces to /auth still carrying the poisoned cookie, and the
       // auth page's own client-side session check has to rediscover the same

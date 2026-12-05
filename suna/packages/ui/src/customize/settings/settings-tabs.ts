@@ -175,6 +175,9 @@ export function parseSettingsTab(raw: string | null | undefined): SettingsTab | 
  * land on the new page instead of opening the overlay.
  */
 export const GRADUATED: Record<string, (projectId: string) => string> = {
+  drive: (p) => `/projects/${p}/drive`,
+  customize: (p) => `/projects/${p}/customize/agents`,
+  apps: (p) => `/projects/${p}/apps`,
   files: (p) => `/projects/${p}/files`,
   changes: (p) => `/projects/${p}/files?panel=proposed-changes`,
   // The overlay section was `agents`; the route segment is `agent`. Both

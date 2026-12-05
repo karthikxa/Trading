@@ -41,6 +41,7 @@ import TvLiveChart from '@/features/markets/TvLiveChart';
 
 import JournalView from '@/features/journal/JournalView';
 import OrdersView from '@/features/trading/OrdersView';
+import NewsView from '@/features/trading/NewsView';
 import PerformanceView from '@/features/performance/PerformanceView';
 import { getLocalTrades } from '@/features/journal/storage';
 import { syncDhanTradesToJournal } from '@/features/journal/dhanSync';
@@ -105,7 +106,7 @@ export default function ProjectIndexPage() {
     return () => window.removeEventListener('edit-agent-drawer-toggle' as any, handleDrawer);
   }, []);
 
-  const [activeView, setActiveView] = useState<'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders' | 'performance'>(
+  const [activeView, setActiveView] = useState<'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders' | 'news' | 'performance'>(
     queryTab === 'overview'
       ? 'overview'
       : queryTab === 'journal'
@@ -114,9 +115,11 @@ export default function ProjectIndexPage() {
           ? 'chart'
           : queryTab === 'orders'
             ? 'orders'
-            : queryTab === 'performance'
-              ? 'performance'
-            : 'chat',
+            : queryTab === 'news'
+              ? 'news'
+              : queryTab === 'performance'
+                ? 'performance'
+                : 'chat',
   );
 
   const [tradingGoal, setTradingGoal] = useState<{ targetAmount: number; targetDate: string }>({
@@ -194,6 +197,8 @@ export default function ProjectIndexPage() {
         setActiveView('journal');
       } else if (tab === 'orders') {
         setActiveView('orders');
+      } else if (tab === 'news') {
+        setActiveView('news');
       } else if (tab === 'performance') {
         setActiveView('performance');
       } else if (tab === 'chart') {
@@ -230,6 +235,8 @@ export default function ProjectIndexPage() {
       setActiveView('journal');
     } else if (queryTab === 'orders') {
       setActiveView('orders');
+    } else if (queryTab === 'news') {
+      setActiveView('news');
     } else if (queryTab === 'performance') {
       setActiveView('performance');
     } else if (queryTab === 'chart') {
@@ -999,6 +1006,15 @@ export default function ProjectIndexPage() {
         {visitedViews.has('orders') && (
           <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'orders' && 'hidden')}>
             <OrdersView projectId={projectId} />
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW: NEWS (ECONOMIC CALENDAR & MARKET RELEASES)                          */}
+        {/* ========================================================================= */}
+        {visitedViews.has('news') && (
+          <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'news' && 'hidden')}>
+            <NewsView projectId={projectId} />
           </div>
         )}
 

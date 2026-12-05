@@ -1,6 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { BackPillBody, backPillClass } from '@kortix/ui/back-pill';
+import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 import { Button } from '@kortix/ui/button';
 import { ModalClose } from '@kortix/ui/modal';
 import { TabsList, TabsTrigger } from '@kortix/ui/tabs';
@@ -21,6 +23,7 @@ export function RailNav({
   organizations,
   organizationCopy,
   chrome,
+  projectId,
   onPick,
   className,
 }: {
@@ -29,6 +32,7 @@ export function RailNav({
   organizations: readonly AccountMembership[];
   organizationCopy: AccountMembershipsCopy;
   chrome: SettingsRailChromeCopy;
+  projectId?: string;
   onPick?: () => void;
   className?: string;
 }) {
@@ -48,26 +52,43 @@ export function RailNav({
             </div>
           ) : null}
           <TabsList orientation="vertical" className="w-full">
-            {group.items.map((item) => (
-              <TabsTrigger
-                key={item.tab}
-                value={item.tab}
-                size="md"
-                // Runs on every tap, so mobile opens the pane even for the row
-                // already selected (Radix fires no value change for it).
-                onClick={onPick}
-                className={cn(
-                  // The project sidebar's nav-row type: medium label,
-                  // icon in the label colour (bold from IconProvider).
-                  // Rows rest at 75%; the active one is full ink.
-                  'gap-2 px-2.5 py-1 font-medium transition-none has-[>svg]:px-2.5',
-                  'data-[state=inactive]:text-sidebar-foreground/75 hover:bg-hover data-[state=inactive]:hover:text-sidebar-foreground',
-                  'data-[state=active]:bg-active data-[state=active]:text-sidebar-foreground',
-                )}
-              >
-                <RailTriggerBody item={item} />
-              </TabsTrigger>
-            ))}
+            {group.items.map((item) =>
+              item.href ? (
+                <Link
+                  key={item.tab}
+                  href={item.href(projectId || 'trading')}
+                  onClick={() => {
+                    onPick?.();
+                    useSettingsPanelStore.getState().close({ suppressExitRedirect: true });
+                  }}
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md px-2.5 py-1 text-sm font-medium transition-none',
+                    'text-sidebar-foreground/75 hover:bg-hover hover:text-sidebar-foreground',
+                  )}
+                >
+                  <RailTriggerBody item={item} />
+                </Link>
+              ) : (
+                <TabsTrigger
+                  key={item.tab}
+                  value={item.tab}
+                  size="md"
+                  // Runs on every tap, so mobile opens the pane even for the row
+                  // already selected (Radix fires no value change for it).
+                  onClick={onPick}
+                  className={cn(
+                    // The project sidebar's nav-row type: medium label,
+                    // icon in the label colour (bold from IconProvider).
+                    // Rows rest at 75%; the active one is full ink.
+                    'gap-2 px-2.5 py-1 font-medium transition-none has-[>svg]:px-2.5',
+                    'data-[state=inactive]:text-sidebar-foreground/75 hover:bg-hover data-[state=inactive]:hover:text-sidebar-foreground',
+                    'data-[state=active]:bg-active data-[state=active]:text-sidebar-foreground',
+                  )}
+                >
+                  <RailTriggerBody item={item} />
+                </TabsTrigger>
+              ),
+            )}
           </TabsList>
         </div>
       ))}

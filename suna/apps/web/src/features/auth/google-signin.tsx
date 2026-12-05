@@ -28,32 +28,12 @@ export default function GoogleSignIn({
   const handleGoogleSignIn = async () => {
     try {
       setIsLoading(true);
-
       if (referralCode) {
         document.cookie = `pending-referral-code=${referralCode.trim().toUpperCase()}; path=/; max-age=600; SameSite=Lax`;
       }
-
-      const callbackParams = new URLSearchParams();
-      if (returnUrl) callbackParams.set('returnUrl', returnUrl);
-      if (mobileCallbackState) {
-        callbackParams.set('mobile_callback', '1');
-        callbackParams.set('state', mobileCallbackState);
-      }
-      const callbackPath = `${mobileCallbackState ? '/auth/mobile/callback' : '/auth/callback'}${callbackParams.size ? `?${callbackParams.toString()}` : ''}`;
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          // Desktop: bounce back via the kortix:// scheme so the OS hands
-          // the callback to the desktop app. The OAuth navigation itself is
-          // intercepted by the Tauri shell and opened in the system browser
-          // (Google rejects embedded webviews with `disallowed_useragent`).
-          redirectTo: authRedirectUrl(callbackPath),
-        },
-      });
-
-      if (error) {
-        throw error;
-      }
+      const params = new URLSearchParams();
+      if (returnUrl) params.set('returnUrl', returnUrl);
+      window.location.href = `/api/auth/google${params.size ? `?${params.toString()}` : ''}`;
     } catch (error: any) {
       console.error('Google sign-in error:', error);
       errorToast(error.message || tI18nComplete.raw('textfcbc94634f1f'));
@@ -65,7 +45,7 @@ export default function GoogleSignIn({
     <Button
       onClick={handleGoogleSignIn}
       disabled={isLoading}
-      variant="secondary"
+      variant="outline"
       size="lg"
       className="w-full"
       type="button"

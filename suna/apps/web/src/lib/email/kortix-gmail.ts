@@ -1,0 +1,229 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface StoredGmailToken {
+  email?: string;
+  access_token?: string;
+  refresh_token?: string;
+  expiry_date?: number;
+}
+
+const TOKEN_FILE = path.join(process.cwd(), '.gmail-token.json');
+
+export function readGmailToken(): StoredGmailToken | null {
+  try {
+    if (process.env.GOOGLE_REFRESH_TOKEN) {
+      return {
+        email: process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com',
+        refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
+      };
+    }
+    if (!fs.existsSync(TOKEN_FILE)) return null;
+    const raw = fs.readFileSync(TOKEN_FILE, 'utf-8');
+    return JSON.parse(raw) as StoredGmailToken;
+  } catch {
+    return null;
+  }
+}
+
+export function saveGmailToken(token: StoredGmailToken): void {
+  try {
+    const existing = readGmailToken() || {};
+    const merged: StoredGmailToken = {
+      ...existing,
+      ...token,
+      refresh_token: token.refresh_token || existing.refresh_token,
+    };
+    fs.writeFileSync(TOKEN_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('Failed to persist Gmail token:', err);
+  }
+}
+
+export async function getValidGmailAccessToken(): Promise<{
+  accessToken: string;
+  fromEmail: string;
+} | null> {
+  const stored = readGmailToken();
+  if (!stored) return null;
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const fromEmail = process.env.GMAIL_FROM_EMAIL || stored.email || 'zedaiofficials@gmail.com';
+
+  if (stored.access_token && (!stored.expiry_date || stored.expiry_date > Date.now() + 60_000)) {
+    return { accessToken: stored.access_token, fromEmail };
+  }
+
+  if (stored.refresh_token && clientId && clientSecret) {
+    const res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: stored.refresh_token,
+        grant_type: 'refresh_token',
+      }),
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as { access_token?: string; expires_in?: number };
+      if (data.access_token) {
+        saveGmailToken({
+          access_token: data.access_token,
+          expiry_date: Date.now() + (data.expires_in || 3600) * 1000,
+        });
+        return { accessToken: data.access_token, fromEmail };
+      }
+    }
+  }
+
+  return stored.access_token ? { accessToken: stored.access_token, fromEmail } : null;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Renders the default Kortix Barebone transactional email shell
+ * matching `suna/apps/api/src/lib/email/template.tsx` & `brand-tokens.generated.ts`.
+ */
+export function renderKortixEmailHtml(params: {
+  title: string;
+  lead: string;
+  rows?: Array<{ label: string; value: string; tone?: 'positive' | 'negative' | 'warning' }>;
+  detail?: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  note?: string;
+}): string {
+  const font =
+    "ui-sans-serif, -apple-system, 'Segoe UI', 'Helvetica Neue', 'Noto Sans', sans-serif";
+  const rowsHtml = params.rows?.length
+    ? `<div style="background:#ffffff;border-radius:8px;padding:16px 20px;margin:0 0 16px;border:1px solid #e2e2e2;">
+        ${params.rows
+          .map((r, i) => {
+            const valColor =
+              r.tone === 'positive'
+                ? '#199338'
+                : r.tone === 'negative'
+                  ? '#f14b4c'
+                  : r.tone === 'warning'
+                    ? '#d18b19'
+                    : '#1f1f1f';
+            const borderTop = i > 0 ? 'border-top:1px solid #e2e2e2;padding-top:10px;margin-top:10px;' : '';
+            return `<div style="display:flex;justify-content:space-between;align-items:center;${borderTop}${font}font-size:14px;line-height:20px;">
+              <span style="color:#666666;">${escapeHtml(r.label)}</span>
+              <span style="color:${valColor};font-weight:600;float:right;">${escapeHtml(r.value)}</span>
+            </div>`;
+          })
+          .join('')}
+      </div>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <title>${escapeHtml(params.title)}</title>
+</head>
+<body style="background-color:#f4f4f4;margin:0;padding:0;font-family:${font};text-align:left;">
+  <div style="margin:32px auto 0;width:100%;max-width:640px;">
+    <div style="background-color:#ffffff;padding:16px 24px;">
+      <div style="padding:8px 0;margin-bottom:16px;">
+        <img src="https://kortix.com/brandkit/Logo/Brandmark/PNG/Brandmark%20Black.png" alt="Kortix" width="20" height="17" style="display:block;" />
+      </div>
+      <div style="background-color:#f4f4f4;border-radius:8px;padding:40px;text-align:left;">
+        <h1 style="margin:0 0 16px;color:#1f1f1f;font-family:${font};font-size:24px;line-height:32px;font-weight:600;letter-spacing:-0.02em;text-align:left;">
+          ${escapeHtml(params.title)}
+        </h1>
+        <p style="font-family:${font};font-size:15px;line-height:24px;font-weight:400;color:#666666;margin:0 0 16px;">
+          ${escapeHtml(params.lead)}
+        </p>
+        ${rowsHtml}
+        ${
+          params.detail
+            ? `<p style="font-family:${font};font-size:14px;line-height:22px;font-weight:400;color:#666666;margin:0 0 20px;">${escapeHtml(params.detail)}</p>`
+            : ''
+        }
+        <div style="margin:24px 0 8px;">
+          <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;background-color:#1f1f1f;color:#ffffff;padding:12px 20px;border-radius:8px;font-family:${font};font-size:15px;line-height:20px;font-weight:500;text-decoration:none;text-align:center;">
+            ${escapeHtml(params.ctaLabel)}
+          </a>
+        </div>
+        ${
+          params.note
+            ? `<p style="font-family:${font};font-size:13px;line-height:20px;font-weight:400;color:#666666;margin:20px 0 0;">${escapeHtml(params.note)}</p>`
+            : ''
+        }
+      </div>
+      <div style="padding:32px 0 16px;text-align:center;">
+        <p style="margin:0;color:#666666;font-family:${font};font-size:12px;line-height:18px;">
+          Zed Trading Desk – Automated Market &amp; News Alerts
+        </p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+export async function sendGmailMessage(params: {
+  to: string;
+  subject: string;
+  html: string;
+}): Promise<{ ok: boolean; id?: string; error?: string; needsAuth?: boolean }> {
+  const auth = await getValidGmailAccessToken();
+  if (!auth) {
+    return {
+      ok: false,
+      needsAuth: true,
+      error:
+        'Gmail OAuth token not connected yet. Sign in with Google on /auth (with Gmail send permission) to issue your OAuth token.',
+    };
+  }
+
+  const rawLines = [
+    `From: Zed Trading Desk <${auth.fromEmail}>`,
+    `To: ${params.to}`,
+    `Subject: =?UTF-8?B?${Buffer.from(params.subject, 'utf-8').toString('base64')}?=`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    params.html,
+  ];
+  const raw = Buffer.from(rawLines.join('\r\n'), 'utf-8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${auth.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ raw }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    return {
+      ok: false,
+      needsAuth: res.status === 401 || res.status === 403,
+      error: `Gmail API error (${res.status}): ${errText}`,
+    };
+  }
+
+  const data = (await res.json()) as { id?: string };
+  return { ok: true, id: data.id };
+}

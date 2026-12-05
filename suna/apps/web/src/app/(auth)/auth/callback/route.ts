@@ -1,4 +1,5 @@
 import { accountHasAppAccess } from '@/lib/auth/account-access';
+import { isAllowedDashboardEmail } from '@/lib/auth/allowed-emails';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
   isInviteReturnUrl,
@@ -79,6 +80,88 @@ export async function GET(request: NextRequest) {
   // real host. See lib/auth/return-url.ts.
   const requestOrigin = request.nextUrl.origin;
   const baseUrl = resolveAuthRedirectBaseUrl(requestOrigin, runtimeEnv.APP_URL);
+  const rawState = searchParams.get('state');
+
+  // Direct Google OAuth2 callback (works even when Supabase Google provider toggle is off)
+  if (code && rawState) {
+    try {
+      const parsedState = JSON.parse(
+        Buffer.from(rawState, 'base64url').toString('utf-8'),
+      ) as { directGoogle?: boolean; returnUrl?: string };
+      if (parsedState?.directGoogle) {
+        const clientId = process.env.GOOGLE_CLIENT_ID;
+        const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+        if (!clientId || !clientSecret) {
+          return NextResponse.redirect(`${baseUrl}/auth?error=missing_google_credentials`);
+        }
+
+        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            code,
+            client_id: clientId,
+            client_secret: clientSecret,
+            redirect_uri: `${baseUrl.replace(/\/+$/, '')}/auth/callback`,
+            grant_type: 'authorization_code',
+          }),
+        });
+
+        if (!tokenRes.ok) {
+          return NextResponse.redirect(`${baseUrl}/auth?error=google_token_exchange_failed`);
+        }
+
+        const tokens = (await tokenRes.json()) as {
+          access_token?: string;
+          refresh_token?: string;
+          expires_in?: number;
+        };
+
+        const userRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tokens.access_token}` },
+        });
+        if (!userRes.ok) {
+          return NextResponse.redirect(`${baseUrl}/auth?error=google_userinfo_failed`);
+        }
+
+        const profile = (await userRes.json()) as {
+          id?: string;
+          email?: string;
+          name?: string;
+          picture?: string;
+        };
+
+        if (!isAllowedDashboardEmail(profile.email)) {
+          return NextResponse.redirect(`${baseUrl}/auth?error=unauthorized_email`);
+        }
+
+        const destination = sanitizeAuthReturnUrl(parsedState.returnUrl || '/projects/trading');
+        const res = NextResponse.redirect(`${baseUrl}${destination}`);
+        const sessionPayload = Buffer.from(
+          JSON.stringify({
+            id: profile.id || profile.email,
+            email: profile.email,
+            name: profile.name || profile.email?.split('@')[0],
+            picture: profile.picture,
+            exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          }),
+          'utf-8',
+        ).toString('base64url');
+
+        res.cookies.set('zed_google_session', sessionPayload, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: 7 * 24 * 60 * 60,
+        });
+
+        return res;
+      }
+    } catch {
+      // Not a directGoogle state; fall through to standard Supabase flow
+    }
+  }
   const error = searchParams.get('error');
   const errorCode = searchParams.get('error_code');
   const errorDescription = searchParams.get('error_description');
@@ -184,6 +267,10 @@ export async function GET(request: NextRequest) {
       let authMethod = 'email';
 
       if (data.user) {
+        if (!isAllowedDashboardEmail(data.user.email)) {
+          await supabase.auth.signOut();
+          return NextResponse.redirect(`${baseUrl}/auth?error=unauthorized_email`);
+        }
         // TODO(sso-identity-mismatch-notice): an IdP can return an already
         // authenticated identity that differs from the email the user typed
         // on /auth (IdP session reuse) — they land signed in as someone else

@@ -412,6 +412,40 @@ function resolveTradeSecurity(trade: JournalTrade): { securityId?: string; excha
   return {};
 }
 
+function safePersistTradesToLocalStorage(trades: JournalTrade[]): void {
+  const key = 'kortix_trading_journal_trades_v2';
+  try {
+    localStorage.setItem(key, JSON.stringify(trades));
+    return;
+  } catch {
+    const compact = trades.map((t) => ({ ...t }));
+    for (let i = compact.length - 1; i >= 0; i--) {
+      const t = compact[i];
+      let stripped = false;
+      if (typeof t.chartHtf === 'string' && t.chartHtf.startsWith('data:')) {
+        t.chartHtf = undefined;
+        stripped = true;
+      }
+      if (typeof t.chartMtf === 'string' && t.chartMtf.startsWith('data:')) {
+        t.chartMtf = undefined;
+        stripped = true;
+      }
+      if (typeof t.chartLtf === 'string' && t.chartLtf.startsWith('data:')) {
+        t.chartLtf = undefined;
+        stripped = true;
+      }
+      if (stripped) {
+        try {
+          localStorage.setItem(key, JSON.stringify(compact));
+          return;
+        } catch {
+          // continue stripping older inline blobs
+        }
+      }
+    }
+  }
+}
+
 /** Capture missing HTF/MTF/LTF charts and upload them as durable journal files. */
 async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<JournalTrade[]> {
   if (typeof window === 'undefined') return trades;
@@ -486,7 +520,7 @@ async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<Journal
       updatedAny = true;
       if (candidates.indexOf(trade) % 5 === 0 || candidates.indexOf(trade) === candidates.length - 1) {
         const snap = [...trades];
-        localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(snap));
+        safePersistTradesToLocalStorage(snap);
         window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: snap }));
       }
     }
@@ -495,7 +529,7 @@ async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<Journal
 
   if (updatedAny) {
     const latest = [...trades];
-    localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(latest));
+    safePersistTradesToLocalStorage(latest);
     window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: latest }));
     await fetch('/api/journal/supabase', {
       method: 'POST',

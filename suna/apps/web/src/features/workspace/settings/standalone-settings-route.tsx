@@ -120,6 +120,7 @@ function StandaloneSettingsBody({ tab }: { tab: SettingsTab }) {
       return;
     }
     if (!wasOpened.current) return;
+    if (useSettingsPanelStore.getState().suppressExitRedirect) return;
     router.replace(resolveSettingsExitPath(readLastProjectId(user?.id)));
   }, [open, router, user?.id]);
 

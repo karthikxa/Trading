@@ -55,6 +55,7 @@ import { TokensTab } from '@kortix/ui/customize/settings/tabs/tokens-tab';
 import type { RailGroup, RailItem } from '@kortix/ui/customize/settings/type';
 import { ChromeConnectionsTab } from '@kortix/ui/customize/settings/tabs/chrome-connections-tab';
 import { useChromeOffered } from '@kortix/ui/internal/chrome/use-chrome-offered';
+import { readLastProjectId } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
 import { useSettingsAccountId } from './use-settings-account-id';
 
 export const ACCOUNT_SCOPED_SETTINGS_TABS: readonly SettingsTab[] = [
@@ -172,15 +173,18 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
   // until launch): the browser list answers 404 elsewhere.
   const chromeOffered = useChromeOffered(open);
   const isTabAllowed = useCallback(
-    (t: SettingsTab) =>
-      isSettingsTabAllowed(t, { hasProject: !!projectId }) && (t !== 'chrome' || chromeOffered),
+    (item: RailItem) =>
+      item.href
+        ? true
+        : isSettingsTabAllowed(item.tab as SettingsTab, { hasProject: !!projectId }) &&
+          (item.tab !== 'chrome' || chromeOffered),
     [projectId, chromeOffered],
   );
 
   const groups = useMemo(() => {
     const allowed: RailGroup[] = [];
     for (const g of railGroups((key) => tSettingsRail(key as never))) {
-      const items = g.items.filter((item) => isTabAllowed(item.tab));
+      const items = g.items.filter((item) => isTabAllowed(item));
       if (items.length > 0) allowed.push({ ...g, items });
     }
     return allowed;
@@ -207,7 +211,7 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
     }),
     [tOrganizations],
   );
-  const tabVisible = allItems.some((item) => isRailItemActive(item, tab));
+  const tabVisible = allItems.some((item) => !item.href && isRailItemActive(item, tab));
 
   useEffect(() => {
     if (open && !tabVisible) {
@@ -215,10 +219,10 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
     }
   }, [open, tabVisible, setTab]);
 
-  const activeAllowed = isTabAllowed(tab);
+  const activeAllowed = isTabAllowed({ tab, label: '' });
   useEffect(() => {
     if (!open || activeAllowed) return;
-    const fallback = allItems[0]?.tab ?? DEFAULT_SETTINGS_TAB;
+    const fallback = (allItems.find((i) => !i.href)?.tab ?? DEFAULT_SETTINGS_TAB) as SettingsTab;
     if (fallback !== tab) setTab(fallback);
   }, [open, activeAllowed, allItems, tab, setTab]);
 
@@ -363,7 +367,16 @@ export function SettingsPanelShell({
   // Mobile only: the list screen, or the pane screen. A caller that opened
   // settings on a named tab lands on that pane.
   const [mobilePane, setMobilePane] = useState(startOnPane);
-  const railProps = { groups, showGroupLabels, organizations, organizationCopy, chrome };
+  const targetProjectId =
+    projectId || (typeof document !== 'undefined' ? readLastProjectId(undefined) : undefined) || 'trading';
+  const railProps = {
+    groups,
+    showGroupLabels,
+    organizations,
+    organizationCopy,
+    chrome,
+    projectId: targetProjectId,
+  };
   const closeButton = (
     <ModalClose asChild>
       <Button
@@ -522,7 +535,8 @@ function SettingsTabPane({
     mcp: () => <McpTab />,
     computer: () => (projectId ? <ComputerTab projectId={projectId} /> : null),
   };
-  const pane = panes[item.tab];
+  if (item.href) return null;
+  const pane = panes[item.tab as SettingsTab];
   if (
     pane &&
     (!['workspace', 'sandbox', 'feature-flags', 'computer'].includes(item.tab) ||

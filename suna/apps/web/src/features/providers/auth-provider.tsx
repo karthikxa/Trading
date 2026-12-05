@@ -164,14 +164,59 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (currentSession?.user?.id) {
           await adoptUser(currentSession.user.id);
           if (!active) return;
+          setSession(currentSession);
+          setUser(currentSession.user);
+          if (currentSession.access_token) {
+            setCachedAuthToken(currentSession.access_token);
+            setBootstrapAuthToken(null);
+          }
+          return;
         }
 
-        setSession(currentSession || MOCK_LOCAL_SESSION);
-        setUser(currentSession?.user ?? MOCK_LOCAL_USER);
-        if (currentSession?.access_token) {
-          setCachedAuthToken(currentSession.access_token);
-          setBootstrapAuthToken(null);
+        // Check direct Google OAuth session cookie (`zed_google_session`)
+        let googleUser: User | null = null;
+        try {
+          const res = await fetch('/api/auth/session', { cache: 'no-store' });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              user?: { id: string; email: string; name?: string; picture?: string } | null;
+            };
+            if (data?.user?.email) {
+              googleUser = {
+                id: data.user.id,
+                email: data.user.email,
+                app_metadata: { provider: 'google' },
+                user_metadata: {
+                  name: data.user.name || data.user.email.split('@')[0],
+                  full_name: data.user.name || data.user.email.split('@')[0],
+                  avatar_url: data.user.picture || undefined,
+                },
+                aud: 'authenticated',
+                created_at: new Date().toISOString(),
+                role: 'authenticated',
+                updated_at: new Date().toISOString(),
+              };
+            }
+          }
+        } catch {}
+
+        if (!active) return;
+        if (googleUser) {
+          await adoptUser(googleUser.id);
+          if (!active) return;
+          setSession({
+            access_token: 'google_session',
+            token_type: 'bearer',
+            expires_in: 604800,
+            refresh_token: '',
+            user: googleUser,
+          });
+          setUser(googleUser);
+          return;
         }
+
+        setSession(MOCK_LOCAL_SESSION);
+        setUser(MOCK_LOCAL_USER);
       } catch (error) {
         if (!active) return;
         setSession(MOCK_LOCAL_SESSION);
@@ -199,8 +244,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (!active) return;
       }
 
-      setSession(newSession);
-      setUser(newSession?.user ?? null);
+      if (newSession) {
+        setSession(newSession);
+        setUser(newSession.user);
+      } else if (event === 'SIGNED_OUT') {
+        setSession(null);
+        setUser(null);
+      }
 
       // Only getInitialSession clears initial loading, after validation and
       // identity cleanup. INITIAL_SESSION can arrive before either finishes.

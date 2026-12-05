@@ -38,6 +38,14 @@ services:
         value: "false"
       - key: NEXT_PUBLIC_DISABLE_LANDING_PAGE
         value: "false"
+      - key: NEXT_PUBLIC_AUTH_PROVIDERS
+        value: "google"
+      - key: GMAIL_FROM_EMAIL
+        value: "zedaiofficials@gmail.com"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       - key: FRONTEND_URL
         value: https://zed-workspace.onrender.com
       - key: NEXT_PUBLIC_APP_URL

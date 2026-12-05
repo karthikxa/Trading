@@ -48,10 +48,8 @@ import {
   TrendUp,
   Notebook,
   Receipt,
+  Newspaper,
   ChatCircleDots,
-  Sliders,
-  HardDrives,
-  AppWindow,
   PlugsConnectedIcon,
 } from '@phosphor-icons/react';
 import { UiLink as Link, useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
@@ -299,6 +297,26 @@ export function ProjectSidebar({
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         asChild
+                        isActive={currentTab === 'performance'}
+                        className="group/menu-button text-sidebar-foreground relative cursor-pointer"
+                      >
+                        <Link
+                          href={`/projects/${projectId}?tab=performance`}
+                          onClick={() => {
+                            if (isPortraitMobileViewport()) setOpenMobile(false);
+                          }}
+                        >
+                          <span className="shrink-0">
+                            <ChartColumnIcon size={16} className="size-4" />
+                          </span>
+                          <span>Performance</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild
                         isActive={currentTab === 'journal'}
                         className="group/menu-button text-sidebar-foreground relative cursor-pointer"
                       >
@@ -339,19 +357,19 @@ export function ProjectSidebar({
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         asChild
-                        isActive={currentTab === 'performance'}
+                        isActive={currentTab === 'news'}
                         className="group/menu-button text-sidebar-foreground relative cursor-pointer"
                       >
                         <Link
-                          href={`/projects/${projectId}?tab=performance`}
+                          href={`/projects/${projectId}?tab=news`}
                           onClick={() => {
                             if (isPortraitMobileViewport()) setOpenMobile(false);
                           }}
                         >
                           <span className="shrink-0">
-                            <ChartColumnIcon size={16} className="size-4" />
+                            <Newspaper className="size-4" />
                           </span>
-                          <span>Performance</span>
+                          <span>News</span>
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -375,67 +393,6 @@ export function ProjectSidebar({
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-
-                    {/* Customize */}
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        className="group/menu-button text-sidebar-foreground relative"
-                      >
-                        <Link
-                          href={`/projects/${projectId}/customize/agents`}
-                          onClick={() => {
-                            if (isPortraitMobileViewport()) setOpenMobile(false);
-                          }}
-                        >
-                          <span className="shrink-0">
-                            <Sliders className="size-4" />
-                          </span>
-                          <span>Customize</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-
-                    {/* Drive */}
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        className="group/menu-button text-sidebar-foreground relative"
-                      >
-                        <Link
-                          href={`/projects/${projectId}/drive`}
-                          onClick={() => {
-                            if (isPortraitMobileViewport()) setOpenMobile(false);
-                          }}
-                        >
-                          <span className="shrink-0">
-                            <HardDrives className="size-4" />
-                          </span>
-                          <span>Drive</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-
-                    {/* Apps */}
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
-                        className="group/menu-button text-sidebar-foreground relative"
-                      >
-                        <Link
-                          href={`/projects/${projectId}/apps`}
-                          onClick={() => {
-                            if (isPortraitMobileViewport()) setOpenMobile(false);
-                            useAppsModalStore.getState().setOpen(true);
-                          }}
-                        >
-                          <span className="shrink-0">
-                            <AppWindow className="size-4" />
-                          </span>
-                          <span>Apps</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
 
                     {/* Channels on: the Company memory, the first row under the new-thread slot. */}
                     {channels ? <ProjectMemoryNavItem projectId={projectId} /> : null}

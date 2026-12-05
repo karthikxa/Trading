@@ -1,15 +1,18 @@
 import {
   type Icon,
+  AppWindowIcon as AppWindow,
   ChatCircleIcon as ChatCircle,
   CoinsIcon as Coins,
   ShippingContainerIcon as Container,
   CreditCardIcon as CreditCard,
   FlaskIcon as Flask,
+  HardDrivesIcon as HardDrives,
   KeyIcon as Key,
   LaptopIcon as Laptop,
   LinkIcon as Link,
   PaletteIcon as Palette,
   ShieldCheckIcon as ShieldCheck,
+  SlidersIcon as Sliders,
   SlidersHorizontalIcon as SlidersHorizontal,
   SquaresFourIcon as SquaresFour,
   UserIcon as User,
@@ -63,6 +66,12 @@ const STATIC_GROUPS: readonly RailGroupDefinition[] = [
         icon: User,
       },
       {
+        tab: 'drive',
+        label: 'Drive',
+        href: (p) => `/projects/${p}/drive`,
+        icon: HardDrives,
+      },
+      {
         tab: 'security',
         label: 'Security',
         description: 'Two-factor authentication and the devices signed in as you.',
@@ -73,6 +82,12 @@ const STATIC_GROUPS: readonly RailGroupDefinition[] = [
         label: 'Appearance',
         description: 'Theme, wallpaper, and how much a conversation shows.',
         icon: Palette,
+      },
+      {
+        tab: 'customize',
+        label: 'Customize',
+        href: (p) => `/projects/${p}/customize/agents`,
+        icon: Sliders,
       },
       {
         tab: 'sessions',
@@ -142,6 +157,12 @@ const STATIC_GROUPS: readonly RailGroupDefinition[] = [
         // two copies must move together.
         description: 'Let Kortix agents work with the files, terminal, and applications on your computer.',
         icon: Laptop,
+      },
+      {
+        tab: 'apps',
+        label: 'Apps',
+        href: (p) => `/projects/${p}/apps`,
+        icon: AppWindow,
       },
     ],
   },
@@ -233,7 +254,7 @@ export function railGroups(...args: [] | [SettingsRailTranslator]): readonly Rai
     label: translate(`groups.${group.messageKey}`),
     items: group.items.map((item) => ({
       ...item,
-      label: translate(`items.${item.tab}.label`),
+      label: item.href ? item.label : translate(`items.${item.tab}.label`),
       description: item.description ? translate(`items.${item.tab}.description`) : undefined,
     })),
   }));

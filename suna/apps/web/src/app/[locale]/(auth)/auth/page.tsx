@@ -329,7 +329,13 @@ function AuthCardForm({
   // Ref, not state: the double-submit guard must hold even for the click that
   // races the re-render (state alone still reads stale `pending`).
   const submitInFlight = useRef(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(callbackError ? tI18nComplete.raw('text301fe0058472') : null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    callbackError === 'unauthorized_email'
+      ? 'Access denied. Only balunithyapriya@gmail.com and sruti9018@gmail.com are permitted.'
+      : callbackError
+        ? tI18nComplete.raw('text301fe0058472')
+        : null,
+  );
   const [code, setCode] = useState('');
   const emailCodeReturnUrl = useRef<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -374,13 +380,13 @@ function AuthCardForm({
   }, []);
 
   const enabledProviders = useMemo(() => {
-    const raw = getEnv().AUTH_PROVIDERS || '';
+    const raw = getEnv().AUTH_PROVIDERS || 'google';
     return raw
       .split(',')
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
   }, []);
-  const googleEnabled = enabledProviders.includes('google');
+  const googleEnabled = enabledProviders.includes('google') || enabledProviders.length === 0;
 
   // Only probe SSO when the Supabase instance actually has SAML enabled. A fresh
   // self-hosted deployment has it off, so probing every work-email Continue would
@@ -1179,22 +1185,11 @@ function AuthCardForm({
   return (
     <>
       <m.div {...rise(0)}>
-        <StepHeader title={t('welcome')} />
+        <StepHeader title="Welcome to Zed Trading Desk" />
       </m.div>
 
       <m.div {...rise(0.06)}>
         {info && <InfoStrip message={info} />}
-
-        {googleEnabled && (
-          <div className="mb-8">
-            <Suspense fallback={null}>
-              <GoogleSignIn
-                returnUrl={returnUrl}
-                mobileCallbackState={mobileCallbackState ?? undefined}
-              />
-            </Suspense>
-          </div>
-        )}
 
         <form onSubmit={handleEntryContinue} className="space-y-5" data-hydrate-guard>
           <Script
@@ -1248,6 +1243,22 @@ function AuthCardForm({
               {pendingAction === 'password' ? t('oneMoment') : t('usePasswordInstead')}
             </button>
           </p>
+        )}
+
+        {googleEnabled && (
+          <div className="mt-6">
+            <div className="mb-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-border" />
+              <span className="text-xs text-muted-foreground">or</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+            <Suspense fallback={null}>
+              <GoogleSignIn
+                returnUrl={returnUrl}
+                mobileCallbackState={mobileCallbackState ?? undefined}
+              />
+            </Suspense>
+          </div>
         )}
 
         {/* Explicit SSO entry — the discoverable counterpart of the silent

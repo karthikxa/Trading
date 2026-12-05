@@ -731,6 +731,19 @@ export default function KortixDhanChart({
     } catch {}
     setAlerts((prev) => [...prev, { id: String(Date.now()), price: num }]);
     setAlertPrice('');
+    const currentClose = displayBar?.close ?? num;
+    fetch('/api/alerts/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'price',
+        to: 'balunithyapriya@gmail.com',
+        symbol,
+        price: currentClose.toFixed(2),
+        targetPrice: num.toFixed(2),
+        condition: num >= currentClose ? 'above' : 'below',
+      }),
+    }).catch(() => {});
   };
 
   const displayBar = hoveredBar || allBars[allBars.length - 1] || null;

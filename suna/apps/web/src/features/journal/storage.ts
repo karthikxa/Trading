@@ -556,7 +556,7 @@ export function saveDayNote(date: string, note: string): void {
 }
 
 async function optimizeLargeChartFile(file: File): Promise<File> {
-  if (file.size <= 8 * 1024 * 1024 || file.type === 'image/svg+xml' || typeof document === 'undefined') {
+  if (file.size <= 120 * 1024 || file.type === 'image/svg+xml' || typeof document === 'undefined') {
     return file;
   }
 
@@ -565,7 +565,7 @@ async function optimizeLargeChartFile(file: File): Promise<File> {
     const img = new Image();
     img.onload = () => {
       try {
-        const MAX_DIM = 3840;
+        const MAX_DIM = 1440;
         let { width, height } = img;
         if (width > MAX_DIM || height > MAX_DIM) {
           const scale = Math.min(MAX_DIM / width, MAX_DIM / height);
@@ -594,7 +594,7 @@ async function optimizeLargeChartFile(file: File): Promise<File> {
             }
           },
           'image/webp',
-          0.95
+          0.82
         );
       } finally {
         URL.revokeObjectURL(objectUrl);

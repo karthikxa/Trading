@@ -773,16 +773,11 @@ export function ProfileTabView({
                   </Link>
                 </Button>
               ) : (
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                    Active Session
-                  </span>
-                  <Button asChild variant="ghost" size="sm" className="h-7 text-xs font-sans cursor-pointer">
-                    <Link href="/auth">
-                      Switch User
-                    </Link>
-                  </Button>
-                </div>
+                <Button asChild variant="outline" size="sm" className="h-7 text-xs font-sans cursor-pointer">
+                  <Link href="/auth">
+                    Switch User
+                  </Link>
+                </Button>
               )}
             </div>
           </SettingsRow>

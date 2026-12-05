@@ -56,11 +56,13 @@ interface SettingsPanelState {
   /** True when the last open named a tab. On mobile the overlay then opens on
    *  that pane instead of the section list. */
   paneRequested: boolean;
+  /** Set when closing as part of an external route navigation so standalone settings doesn't redirect back. */
+  suppressExitRedirect?: boolean;
   /** Open the overlay. Pass a tab to jump straight to it; omit to resume
    *  wherever you left off. */
   openSettings: (tab?: SettingsTab, opts?: SettingsPanelOptions) => void;
   setTab: (tab: SettingsTab) => void;
-  close: () => void;
+  close: (opts?: { suppressExitRedirect?: boolean }) => void;
 }
 
 export const useSettingsPanelStore = create<SettingsPanelState>((set) => ({
@@ -68,13 +70,15 @@ export const useSettingsPanelStore = create<SettingsPanelState>((set) => ({
   tab: DEFAULT_SETTINGS_TAB,
   membersTab: 'people',
   paneRequested: false,
+  suppressExitRedirect: false,
   openSettings: (tab, opts) =>
     set((s) => ({
       open: true,
       tab: tab ?? s.tab,
       membersTab: opts?.membersTab ?? 'people',
       paneRequested: tab !== undefined,
+      suppressExitRedirect: false,
     })),
   setTab: (tab) => set({ tab }),
-  close: () => set({ open: false }),
+  close: (opts) => set({ open: false, suppressExitRedirect: opts?.suppressExitRedirect ?? false }),
 }));

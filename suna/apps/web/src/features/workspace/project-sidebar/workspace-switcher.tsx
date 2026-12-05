@@ -380,12 +380,14 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
               {/* User Authentication & Account Management */}
               <DropdownMenuSeparator />
 
-              <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
-                <Link href="/auth">
-                  <User />
-                  {user?.id === 'usr_local_trader' ? 'Sign In / Register' : 'Switch Account'}
-                </Link>
-              </DropdownMenuItem>
+              {(!user || user.id === 'usr_local_trader') && (
+                <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
+                  <Link href="/auth">
+                    <User />
+                    Sign In / Register
+                  </Link>
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuItem onClick={openLogoutConfirm} size="sm">
                 <LogOut />

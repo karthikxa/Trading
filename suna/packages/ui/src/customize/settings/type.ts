@@ -8,7 +8,7 @@ import type { ComponentType } from 'react';
 import type { SettingsTab } from './settings-tabs';
 
 export interface RailItem {
-  tab: SettingsTab;
+  tab: SettingsTab | 'drive' | 'customize' | 'apps';
   label: string;
   /**
    * One line saying what the tab is for. Rendered as the pane's page heading
@@ -37,6 +37,8 @@ export interface RailItem {
    * `SettingsTabHeader` owns that decision, not the caller.
    */
   docsHref?: string;
+  /** External project route (leaves the settings overlay for a project page). */
+  href?: (projectId: string) => string;
   /** A Phosphor icon, or a brand mark (`Mcp`) that takes the same `className`. */
   icon?: LucideIcon | IconMynauiType | IconType | ComponentType<{ className?: string }>;
 }

@@ -402,11 +402,11 @@ export const TradingCalendar = React.memo(function TradingCalendar({
                     : hasTrades
                       ? isProfitable
                         ? isSelected
-                          ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-400/70 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-400/30 shadow-xs'
-                          : 'bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-50/80 border-emerald-200/70 dark:border-emerald-800/40 text-emerald-950 dark:text-emerald-100 shadow-2xs hover:border-emerald-300'
+                          ? 'bg-emerald-200/75 dark:bg-emerald-950/55 border-emerald-500/80 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-500/35 shadow-xs'
+                          : 'bg-emerald-100/75 dark:bg-emerald-950/35 hover:bg-emerald-100 border-emerald-300/80 dark:border-emerald-700/55 text-emerald-950 dark:text-emerald-100 shadow-2xs hover:border-emerald-400'
                         : isSelected
-                          ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-400/70 text-rose-950 dark:text-rose-100 ring-1 ring-rose-400/30 shadow-xs'
-                          : 'bg-rose-50/50 dark:bg-rose-950/20 hover:bg-rose-50/80 border-rose-200/70 dark:border-rose-800/40 text-rose-950 dark:text-rose-100 shadow-2xs hover:border-rose-300'
+                          ? 'bg-rose-200/75 dark:bg-rose-950/55 border-rose-500/80 text-rose-950 dark:text-rose-100 ring-1 ring-rose-500/35 shadow-xs'
+                          : 'bg-rose-100/75 dark:bg-rose-950/35 hover:bg-rose-100 border-rose-300/80 dark:border-rose-700/55 text-rose-950 dark:text-rose-100 shadow-2xs hover:border-rose-400'
                       : isSelected
                         ? 'bg-muted/50 border-foreground/25 ring-1 ring-foreground/10 shadow-xs'
                         : 'bg-card hover:bg-muted/30 border-border/60 hover:border-border'
