@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
 import { Badge } from '@kortix-components/badge';
+import { Button } from '@kortix-components/button';
 import { Card } from '@kortix-components/card';
 import { ProjectHome, SidebarToggle } from '@kortix/ui/workspace';
 import { useAccountState } from '@kortix/ui/internal/billing/index';
@@ -22,6 +23,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import {
   Pin,
   Bell,
+  ExternalLink,
   Sparkles,
 } from 'lucide-react';
 
@@ -30,6 +32,7 @@ import TradingViewWidget from '@/features/markets/TradingViewWidget';
 import TvSymbolInfo from '@/features/markets/TvSymbolInfo';
 import TvCompanyProfile from '@/features/markets/TvCompanyProfile';
 import TvSeasonalChart from '@/features/markets/TvSeasonalChart';
+import KortixDhanChart from '@/features/markets/KortixDhanChart';
 import TvTickers from '@/features/markets/TvTickers';
 import TvScreener from '@/features/markets/TvScreener';
 import TvEconomicCalendar from '@/features/markets/TvEconomicCalendar';
@@ -1014,10 +1017,8 @@ export default function ProjectIndexPage() {
         {visitedViews.has('chart') && (
           <div className={cn("relative w-full h-full min-h-0 flex-1 flex flex-col overflow-hidden bg-background", activeView !== 'chart' && 'hidden')}>
             <SidebarToggle placement="floating" />
-            <TvLiveChart
-              symbol={searchParams.get('symbol') || selectedWatchlistStock || 'NASDAQ:AAPL'}
-              height="100%"
-              className="w-full h-full flex-1 !rounded-none !border-0"
+            <KortixDhanChart
+              initialSymbol={searchParams.get('symbol') || selectedWatchlistStock || 'RELIANCE'}
               onSymbolChange={(sym) => {
                 setSelectedWatchlistStock(sym);
                 const targetUrl = `${pathname}?tab=chart&symbol=${encodeURIComponent(sym)}`;

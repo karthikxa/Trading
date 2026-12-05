@@ -280,7 +280,7 @@ export function ChartLightbox({ image, onClose, onSaveAnnotated }: ChartLightbox
           {image?.title || 'Chart Editor'}
         </DialogTitle>
 
-        <div className="relative flex-1 bg-muted/15 p-3 sm:p-4 flex items-center justify-center overflow-hidden min-h-[380px]">
+        <div className="relative flex-1 bg-card p-0 flex items-center justify-center overflow-hidden">
           {/* Top-right: Open in New Tab + Download + Close */}
           <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
             <Button
@@ -317,7 +317,7 @@ export function ChartLightbox({ image, onClose, onSaveAnnotated }: ChartLightbox
             <img
               src={image.url}
               alt={image.title}
-              className="block max-w-full max-h-[calc(90vh-32px)] w-auto h-auto rounded-xl border border-border/60 bg-white shadow-sm object-contain select-none"
+              className="block w-full max-h-[90vh] h-auto bg-white object-contain select-none"
             />
           )}
         </div>

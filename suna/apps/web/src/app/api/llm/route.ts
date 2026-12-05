@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
     const remoteUrl = process.env.FLM_REMOTE_BASE_URL
       ? `${process.env.FLM_REMOTE_BASE_URL}/v1/chat/completions`
-      : 'http://localhost:8008/v1/trading/chat';
+      : 'http://127.0.0.1:8008/v1/chat/completions';
 
     const res = await fetch(remoteUrl, {
       method: 'POST',

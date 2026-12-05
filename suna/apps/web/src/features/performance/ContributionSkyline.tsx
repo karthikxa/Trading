@@ -641,7 +641,7 @@ export default function ContributionSkyline({
       gutter = W < 520 ? 0 : labelW;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       const b2 = extent(camera(0), 0, true);
-      H2 = Math.min(148, 20 + 4 + ((b2.maxy - b2.miny) / (b2.maxx - b2.minx)) * (W - gutter - 4));
+      H2 = Math.min(240, 20 + 4 + ((b2.maxy - b2.miny) / (b2.maxx - b2.minx)) * (W - gutter - 4));
       const b3 = extent(camera(1), 1, true);
       const natural = ((b3.maxy - b3.miny) / (b3.maxx - b3.minx)) * (W - 40) + 40;
       H3 = Math.max(Math.min(natural, W * 0.72, 520), Math.min(natural, 220));
@@ -1230,7 +1230,7 @@ export default function ContributionSkyline({
             <div
               ref={stageRef}
               className="relative w-full overflow-hidden rounded-md outline-offset-4"
-              style={{ height: 150 }}
+              style={{ height: 240 }}
             >
               <canvas
                 ref={canvasRef}

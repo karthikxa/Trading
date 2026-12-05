@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
           projectId,
           sessionId,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(30000),
       });
 
       if (chatRes.ok) {
@@ -140,31 +140,55 @@ export async function POST(req: NextRequest) {
       } else {
         upstreamError = `Trading service returned HTTP ${chatRes.status}.`;
       }
-    } else if (remoteUrl) {
-      const remoteRes = await fetch(remoteUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(process.env.FLM_REMOTE_API_KEY ? { Authorization: `Bearer ${process.env.FLM_REMOTE_API_KEY}` } : {}),
+    }
+
+    if (!replyText) {
+      const completionTargets = [
+        'http://127.0.0.1:8008/v1/chat/completions',
+        ...(remoteUrl ? [remoteUrl] : []),
+      ];
+      const reqPayload = {
+        model: body.model === 'zed' || !body.model ? 'auto' : body.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You are ${agentName}, an institutional trading desk bot. Respond concisely, helpfully, and normally to the user. Use the supplied unified trading context as factual reference when relevant. Do not place, modify, or cancel orders without explicit confirmation.${buildTradingContextPrompt(tradingContext)}`,
           },
-          body: JSON.stringify({
-            model: body.model === 'zed' || !body.model ? 'auto' : body.model,
-            messages: [
-              { role: 'system', content: `You are ${agentName}, an institutional trading desk bot. Use the supplied unified trading context as the source of truth. Do not execute trades without explicit confirmation.${buildTradingContextPrompt(tradingContext)}` },
-              ...normalizedHistory,
-              { role: 'user', content: prompt },
-            ],
-            stream: false,
-          }),
-          signal: AbortSignal.timeout(30000),
-        });
-      if (remoteRes.ok) {
-        const data = await remoteRes.json();
-        replyText = data?.choices?.[0]?.message?.content || data?.reply || '';
-        modelName = data?.model || modelName;
-        providerName = data?.provider || providerName;
-      } else {
-        upstreamError = `Render model returned HTTP ${remoteRes.status}.`;
+          ...normalizedHistory,
+          { role: 'user', content: prompt },
+        ],
+        stream: false,
+      };
+
+      for (const targetUrl of completionTargets) {
+        try {
+          const isLocal = targetUrl.includes('127.0.0.1:8008');
+          const remoteRes = await fetch(targetUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(!isLocal && process.env.FLM_REMOTE_API_KEY
+                ? { Authorization: `Bearer ${process.env.FLM_REMOTE_API_KEY}` }
+                : {}),
+            },
+            body: JSON.stringify(reqPayload),
+            signal: AbortSignal.timeout(45000),
+          });
+          if (remoteRes.ok) {
+            const data = await remoteRes.json();
+            const text = data?.choices?.[0]?.message?.content || data?.reply || '';
+            if (text) {
+              replyText = text;
+              modelName = data?.model || modelName;
+              providerName = data?.freellmapi?.provider || data?.provider || (isLocal ? 'FreeLLMAPI (8008)' : providerName);
+              break;
+            }
+          } else {
+            upstreamError = `Model gateway (${targetUrl}) returned HTTP ${remoteRes.status}.`;
+          }
+        } catch (e: any) {
+          upstreamError = e?.message || upstreamError;
+        }
       }
     }
 
