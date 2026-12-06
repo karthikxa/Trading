@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 export interface ZerodhaCalendarEntry {
   id: string;
   dateGroup: string;
+  time: string;
   event: string;
   importance: 'High' | 'Medium' | 'Low';
   coverage: 'india' | 'global';
@@ -44,10 +45,12 @@ function parseZerodhaCalendarHtml(html: string): ZerodhaCalendarEntry[] {
 
     if (!eventMatch) continue;
 
-    // Strip any nested icon/button tags inside event-name
+    // Strip any nested icon/button tags and "Remind me" text inside event-name
     const eventRaw = eventMatch[1].replace(/<[^>]+>/g, ' ');
-    const event = decodeHtml(eventRaw);
+    const event = decodeHtml(eventRaw).replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
     if (!event) continue;
+    const timeMatch = inner.match(/<td\s+class="time"[^>]*>([\s\S]*?)<\/td>/i);
+    const time = decodeHtml(timeMatch?.[1] || '') || 'NA';
 
     const impCode = (impMatch?.[1] || 'm').toLowerCase();
     const importance: 'High' | 'Medium' | 'Low' =
@@ -68,6 +71,7 @@ function parseZerodhaCalendarHtml(html: string): ZerodhaCalendarEntry[] {
     entries.push({
       id: `zc-${idx++}`,
       dateGroup: decodeHtml(dateGroup),
+      time,
       event,
       importance,
       coverage,

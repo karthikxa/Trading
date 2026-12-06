@@ -725,11 +725,31 @@ async function syncDhanTradesToJournalRemote(
     const shouldWrite = combinedTrades.length > 0 || existingCount === 0;
 
     if (typeof window !== 'undefined' && shouldWrite) {
-      localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(combinedTrades));
+      try {
+        localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(combinedTrades));
+      } catch {
+        // QuotaExceededError: strip inline base64 data URLs and retry so sync never crashes
+        try {
+          const compactTrades = combinedTrades.map((t) => {
+            const copy = { ...t } as Record<string, unknown>;
+            for (const key of ['screenshotUrl', 'htfChartUrl', 'mtfChartUrl', 'ltfChartUrl']) {
+              if (typeof copy[key] === 'string' && (copy[key] as string).startsWith('data:')) {
+                delete copy[key];
+              }
+            }
+            return copy;
+          });
+          localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(compactTrades));
+        } catch {
+          // Ignore if storage is still full
+        }
+      }
 
       const avail = Number(fundsRes?.data?.availabelBalance || fundsRes?.data?.sodLimit || 0);
       if (avail > 0) {
-        localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(fundsRes.data));
+        try {
+          localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(fundsRes.data));
+        } catch {}
       }
 
       window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: combinedTrades }));

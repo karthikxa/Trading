@@ -73,10 +73,26 @@ interface SearchModalItem {
 
 export default function SearchCommand({
   onSelectSymbol,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
 }: {
   onSelectSymbol?: (symbol: string) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
+  const setOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const value = typeof next === 'function' ? next(open) : next;
+      if (controlledOnOpenChange) {
+        controlledOnOpenChange(value);
+      } else {
+        setUncontrolledOpen(value);
+      }
+    },
+    [controlledOnOpenChange, open],
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('all');
   const [loading, setLoading] = useState(false);
@@ -87,6 +103,7 @@ export default function SearchCommand({
   const requestIdRef = useRef<number>(0);
 
   useEffect(() => {
+    if (controlledOpen !== undefined) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -100,7 +117,7 @@ export default function SearchCommand({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener(OPEN_SEARCH_EVENT, onOpen);
     };
-  }, []);
+  }, [controlledOpen, setOpen]);
 
   useEffect(() => {
     if (open) {

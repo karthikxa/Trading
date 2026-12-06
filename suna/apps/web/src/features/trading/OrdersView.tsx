@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { cn } from '@kortix/ui';
+import { SidebarToggle } from '@kortix/ui/workspace';
 import {
   Receipt,
   CheckCircle,
@@ -1146,6 +1147,7 @@ export default function OrdersView({ projectId }: OrdersViewProps) {
       {/* 1. Header Section (Cleaned: removed long subtitle, 64 orders badge, Dhan Live Connected, and Sync button) */}
       <div className="flex items-center justify-between pb-2 border-b border-border/40 font-sans">
         <div className="flex items-center gap-1 sm:gap-2.5">
+          <SidebarToggle className="-ml-1 sm:hidden" />
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground font-sans">
             Orders
           </h1>

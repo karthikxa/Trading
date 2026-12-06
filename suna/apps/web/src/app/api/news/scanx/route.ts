@@ -146,13 +146,73 @@ async function fetchCategoryArticles(category: string): Promise<ScanxArticleItem
   return extractArticlesFromNgState(ngState, category);
 }
 
+async function fetchTradingViewSymbolNews(symbolQuery: string): Promise<ScanxArticleItem[]> {
+  const cleanSym = symbolQuery.trim().replace(/^NSE:/i, '').toUpperCase();
+  if (!cleanSym || !/^[A-Z0-9._-]{1,24}$/.test(cleanSym)) return [];
+
+  try {
+    const tvUrl = `https://news-mediator.tradingview.com/news-flow/v2/news?filter=lang%3Aen&filter=symbol%3ANSE%3A${encodeURIComponent(cleanSym)}&client=screener`;
+    const res = await fetch(tvUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Accept: 'application/json',
+        Referer: `https://in.tradingview.com/news-flow/?symbol=NSE:${encodeURIComponent(cleanSym)}&market_country=in`,
+      },
+      next: { revalidate: 120 },
+    });
+    if (!res.ok) return [];
+
+    const data = (await res.json()) as {
+      items?: Array<{
+        id?: string;
+        title?: string;
+        published?: number;
+        storyPath?: string;
+        provider?: { name?: string; id?: string };
+        relatedSymbols?: Array<{ symbol?: string; logoid?: string }>;
+      }>;
+    };
+
+    const items = Array.isArray(data?.items) ? data.items : [];
+    return items.slice(0, 40).map((item, idx) => {
+      const firstRel = item.relatedSymbols?.find((s) => s.symbol?.toUpperCase().includes(cleanSym)) || item.relatedSymbols?.[0];
+      const sym = (firstRel?.symbol || `NSE:${cleanSym}`).replace(/^NSE:/i, '');
+      const publishedIso = item.published
+        ? new Date(item.published * 1000).toISOString()
+        : '';
+      const providerName = item.provider?.name || 'TradingView';
+      const url = item.storyPath
+        ? `https://in.tradingview.com${item.storyPath}`
+        : `https://in.tradingview.com/news-flow/?symbol=NSE:${encodeURIComponent(cleanSym)}&market_country=in`;
+
+      return {
+        id: `tv-${item.id || idx}`,
+        title: String(item.title || '').trim(),
+        summary: String(item.title || '').trim(),
+        pubdate: publishedIso,
+        category: 'TradingView',
+        subcategory: 'news-flow',
+        symbol: sym,
+        companyName: sym,
+        sector: providerName,
+        marketCap: 'NSE',
+        ltp: 0,
+        changePct: 0,
+        url,
+      };
+    }).filter((a) => Boolean(a.title));
+  } catch {
+    return [];
+  }
+}
+
 export async function GET(req: NextRequest) {
   const rawCategory = (req.nextUrl.searchParams.get('category') || 'latest-news').trim();
   const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : 'latest-news';
   const symbolFilter = (req.nextUrl.searchParams.get('symbol') || '').trim().toLowerCase();
 
   try {
-    // When filtering by symbol, aggregate across all major ScanX categories so any matching stock news surfaces
+    // When filtering by symbol, aggregate across all major ScanX categories + TradingView news-flow
     const categoriesToFetch = symbolFilter
       ? [
           'latest-news',
@@ -166,7 +226,10 @@ export async function GET(req: NextRequest) {
         ]
       : [category];
 
-    const batches = await Promise.all(categoriesToFetch.map((cat) => fetchCategoryArticles(cat)));
+    const [batches, tvArticles] = await Promise.all([
+      Promise.all(categoriesToFetch.map((cat) => fetchCategoryArticles(cat))),
+      symbolFilter ? fetchTradingViewSymbolNews(symbolFilter) : Promise.resolve([]),
+    ]);
     const seen = new Set<string>();
     const merged: ScanxArticleItem[] = [];
     for (const list of batches) {
@@ -177,21 +240,38 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const articles = symbolFilter
+    const escapedFilter = symbolFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wordBoundaryRegex = symbolFilter ? new RegExp(`\\b${escapedFilter}\\b`, 'i') : null;
+
+    const scanxFiltered = symbolFilter
       ? merged.filter(
           (a) =>
-            a.symbol.toLowerCase().includes(symbolFilter) ||
-            a.companyName.toLowerCase().includes(symbolFilter) ||
-            a.title.toLowerCase().includes(symbolFilter) ||
-            a.sector.toLowerCase().includes(symbolFilter),
+            a.symbol.toLowerCase() === symbolFilter ||
+            Boolean(wordBoundaryRegex?.test(a.companyName)) ||
+            Boolean(wordBoundaryRegex?.test(a.title)),
         )
       : merged;
 
+    const tvExact = symbolFilter
+      ? tvArticles.filter((tv) => tv.symbol.toLowerCase() === symbolFilter)
+      : tvArticles;
+
+    const titleSeen = new Set<string>(scanxFiltered.map((a) => a.title.toLowerCase()));
+    const combined = [...scanxFiltered];
+    for (const tv of tvExact) {
+      const key = tv.title.toLowerCase();
+      if (titleSeen.has(key)) continue;
+      titleSeen.add(key);
+      combined.push(tv);
+    }
+
     return NextResponse.json({
-      source: `scanx.trade/stock-market-news/${category}`,
+      source: symbolFilter
+        ? `scanx.trade + in.tradingview.com/news-flow/?symbol=NSE:${symbolFilter.toUpperCase()}&market_country=in`
+        : `scanx.trade/stock-market-news/${category}`,
       category,
-      count: articles.length,
-      articles,
+      count: combined.length,
+      articles: combined,
     });
   } catch (err) {
     return NextResponse.json(

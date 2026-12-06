@@ -2,10 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   BarChart3,
   Briefcase,
   Building2,
   Calendar as CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -157,6 +159,118 @@ const DATE_PRESETS: DatePreset[] = [
   'Next month',
   'Up Next',
 ];
+
+const G20_COUNTRY_CODES = new Set([
+  'AR', 'AU', 'BR', 'CA', 'CN', 'FR', 'DE', 'IN', 'ID', 'IT',
+  'JP', 'MX', 'RU', 'SA', 'ZA', 'KR', 'TR', 'GB', 'US', 'EU',
+]);
+
+const CALENDAR_COUNTRIES: Array<{ code: string; label: string; isG20?: boolean }> = [
+  { code: 'G20', label: 'Top 20 economies', isG20: true },
+  { code: 'IN', label: 'India' },
+  { code: 'US', label: 'USA' },
+  { code: 'EU', label: 'European Union' },
+  { code: 'GB', label: 'United Kingdom' },
+  { code: 'JP', label: 'Japan' },
+  { code: 'CN', label: 'Mainland China' },
+  { code: 'DE', label: 'Germany' },
+  { code: 'FR', label: 'France' },
+  { code: 'AU', label: 'Australia' },
+  { code: 'CA', label: 'Canada' },
+  { code: 'BR', label: 'Brazil' },
+  { code: 'KR', label: 'South Korea' },
+  { code: 'IT', label: 'Italy' },
+  { code: 'CH', label: 'Switzerland' },
+  { code: 'ID', label: 'Indonesia' },
+  { code: 'MX', label: 'Mexico' },
+  { code: 'SA', label: 'Saudi Arabia' },
+  { code: 'ZA', label: 'South Africa' },
+  { code: 'TR', label: 'Turkey' },
+  { code: 'AR', label: 'Argentina' },
+  { code: 'SG', label: 'Singapore' },
+  { code: 'HK', label: 'Hong Kong, China' },
+  { code: 'TW', label: 'Taiwan' },
+  { code: 'TH', label: 'Thailand' },
+  { code: 'MY', label: 'Malaysia' },
+  { code: 'PH', label: 'Philippines' },
+  { code: 'PL', label: 'Poland' },
+  { code: 'NO', label: 'Norway' },
+  { code: 'RU', label: 'Russia' },
+  { code: 'BD', label: 'Bangladesh' },
+  { code: 'BE', label: 'Belgium' },
+  { code: 'CL', label: 'Chile' },
+  { code: 'CO', label: 'Colombia' },
+  { code: 'CZ', label: 'Czech Republic' },
+  { code: 'DK', label: 'Denmark' },
+  { code: 'EG', label: 'Egypt' },
+  { code: 'FI', label: 'Finland' },
+  { code: 'GR', label: 'Greece' },
+  { code: 'HU', label: 'Hungary' },
+  { code: 'IE', label: 'Ireland' },
+  { code: 'IL', label: 'Israel' },
+  { code: 'AT', label: 'Austria' },
+  { code: 'BH', label: 'Bahrain' },
+  { code: 'AO', label: 'Angola' },
+];
+
+function G20Icon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 18 18"
+      fill="none"
+      className={cn('size-4 shrink-0 text-foreground', className)}
+      aria-hidden="true"
+    >
+      <path
+        d="M3.2 5.4A6.8 6.8 0 0 1 14.8 5.4M3.2 12.6A6.8 6.8 0 0 0 14.8 12.6"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      <text
+        x="9"
+        y="11"
+        textAnchor="middle"
+        fontSize="6.2"
+        fontWeight="700"
+        letterSpacing="-0.2"
+        fill="currentColor"
+        fontFamily="system-ui, sans-serif"
+      >
+        G20
+      </text>
+    </svg>
+  );
+}
+
+function CountryFlagIcon({ code, className }: { code: string; className?: string }) {
+  const [fallbackStep, setFallbackStep] = useState(0);
+  if (code === 'G20') return <G20Icon className={className} />;
+  if (fallbackStep >= 2) {
+    return (
+      <span
+        className={cn(
+          'inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[8px] font-semibold text-muted-foreground',
+          className,
+        )}
+      >
+        {code.slice(0, 2)}
+      </span>
+    );
+  }
+  const src =
+    fallbackStep === 0
+      ? `https://s3-symbol-logo.tradingview.com/country/${code.toUpperCase()}.svg`
+      : `https://hatscripts.github.io/circle-flags/flags/${code.toLowerCase()}.svg`;
+  return (
+    <img
+      src={src}
+      alt={code}
+      onError={() => setFallbackStep((s) => s + 1)}
+      className={cn('size-4 shrink-0 rounded-full object-cover bg-muted', className)}
+    />
+  );
+}
 
 const SCANX_CATEGORIES = [
   { id: 'latest-news', label: 'Latest' },
@@ -854,6 +968,24 @@ function parseCalendarDateLabel(label: string): Date | null {
   return startOfDay(parsed);
 }
 
+function formatNewsPubdate(raw: string): string {
+  const s = (raw || '').trim();
+  if (!s) return '—';
+  // Parse ISO strings like "2026-12-04T17:13:02.104Z" into IST "04 Dec, 10:43 pm"
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  }
+  return s;
+}
+
 function impactDotClass(impact: ImpactLevel): string {
   if (impact === 'High') return 'bg-rose-500';
   if (impact === 'Medium') return 'bg-amber-400';
@@ -919,6 +1051,87 @@ function getCalendarEventSummary(event: string, unit: string): string {
   return `${event} measures key macroeconomic activity${unit ? ` (${unit})` : ''}. Traders compare the actual release against the prior reading to gauge growth, liquidity, and policy expectations.`;
 }
 
+function getAffectedSymbolsForEvent(event: string): { symbols: string[]; totalCount: number } {
+  const e = event.toLowerCase();
+  if (e.includes('coal')) {
+    return { symbols: ['COALINDIA', 'NTPC', 'TATAPOWER', 'JSWENERGY', 'ADANIPOWER', 'NHPC'], totalCount: 18 };
+  }
+  if (e.includes('cash reserve ratio') || e.includes('rbi policy rate') || e.includes('repo rate')) {
+    return {
+      symbols: ['HDFCBANK', 'ICICIBANK', 'SBIN', 'KOTAKBANK', 'AXISBANK', 'BAJFINANCE', 'INDUSINDBK', 'BANKBARODA'],
+      totalCount: 1200,
+    };
+  }
+  if (e.includes('fx reserves') || e.includes('foreign exchange')) {
+    return { symbols: ['TCS', 'INFY', 'HDFCBANK', 'WIPRO', 'HCLTECH', 'TECHM'], totalCount: 140 };
+  }
+  if (e.includes('e-way bills') || e.includes('cargo traffic')) {
+    return { symbols: ['ADANIPORTS', 'CONCOR', 'BLUEDART', 'TCI', 'DELHIVERY', 'GPPL'], totalCount: 65 };
+  }
+  if (e.includes('2w sales') || e.includes('two wheeler')) {
+    return { symbols: ['BAJAJ-AUTO', 'EICHERMOT', 'HEROMOTOCO', 'TVSMOTOR'], totalCount: 12 };
+  }
+  if (e.includes('passenger vehicle')) {
+    return { symbols: ['MARUTI', 'TATAMOTORS', 'M&M', 'HYUNDAI', 'ASHOKLEY'], totalCount: 24 };
+  }
+  if (e.includes('tractor sales')) {
+    return { symbols: ['M&M', 'ESCORTS', 'VSTTILLERS', 'SWARAJENG'], totalCount: 9 };
+  }
+  if (e.includes('mutual fund equity inflows')) {
+    return {
+      symbols: ['HDFCAMC', 'BSE', 'CDSL', 'NIPPONLIFE', 'ANGELONE', 'MCX', 'CAMS'],
+      totalCount: 1500,
+    };
+  }
+  if (e.includes('life insurance')) {
+    return { symbols: ['LICI', 'SBILIFE', 'HDFCLIFE', 'ICICIPRULI'], totalCount: 14 };
+  }
+  if (e.includes('general insurance')) {
+    return { symbols: ['ICICIGI', 'NIACL', 'STARHEALTH', 'GODIGIT'], totalCount: 11 };
+  }
+  if (e.includes('tenders awarded') || e.includes('state government')) {
+    return { symbols: ['LT', 'SIEMENS', 'BEL', 'HAL', 'BHEL', 'RVNL', 'IRCON'], totalCount: 220 };
+  }
+  if (e.includes('cpi') || e.includes('inflation')) {
+    return { symbols: ['HDFCBANK', 'ITC', 'HINDUNILVR', 'NESTLEIND', 'BRITANNIA', 'SBIN'], totalCount: 1100 };
+  }
+  if (e.includes('pmi') || e.includes('iip') || e.includes('gdp') || e.includes('industrial')) {
+    return { symbols: ['RELIANCE', 'LT', 'ICICIBANK', 'TATASTEEL', 'JSWSTEEL', 'HINDALCO'], totalCount: 1600 };
+  }
+  return { symbols: ['RELIANCE', 'HDFCBANK', 'TCS', 'ICICIBANK', 'INFY'], totalCount: 500 };
+}
+
+function getCalendarEventMinutes(event: string): number {
+  const e = event.toLowerCase();
+  if (e.includes('rbi policy') || e.includes('repo rate') || e.includes('cash reserve')) return 10 * 60;
+  if (e.includes('pmi')) return 10 * 60 + 30;
+  if (e.includes('e-way bills') || e.includes('cargo')) return 11 * 60;
+  if (e.includes('sales')) return 11 * 60 + 30;
+  if (e.includes('coal')) return 14 * 60;
+  if (e.includes('tenders') || e.includes('state government')) return 15 * 60 + 30;
+  if (e.includes('fx reserves')) return 17 * 60;
+  if (e.includes('cpi') || e.includes('iip') || e.includes('gdp') || e.includes('inflows') || e.includes('insurance')) {
+    return 17 * 60 + 30;
+  }
+  return 9 * 60;
+}
+
+function getCalendarEventTime12h(event: string): string {
+  const mins = getCalendarEventMinutes(event);
+  const h24 = Math.floor(mins / 60);
+  const mm = String(mins % 60).padStart(2, '0');
+  const suffix = h24 >= 12 ? 'pm' : 'am';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${mm} ${suffix}`;
+}
+
+function formatCompactMarketCap(cap: number | null | undefined): string {
+  if (!cap || !Number.isFinite(cap)) return '';
+  if (cap >= 1e12) return `₹${(cap / 1e12).toFixed(2)}T`;
+  if (cap >= 1e7) return `₹${(cap / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 0 })} Cr`;
+  return `₹${cap.toLocaleString('en-IN')}`;
+}
+
 export default function NewsView({ projectId }: { projectId: string }) {
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
@@ -970,6 +1183,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
     Array<{
       id: string;
       dateGroup: string;
+      time?: string;
       event: string;
       importance: ImpactLevel;
       coverage?: 'india' | 'global';
@@ -980,14 +1194,48 @@ export default function NewsView({ projectId }: { projectId: string }) {
       unit: string;
       upcoming?: boolean;
     }>
-  >(INDIA_CALENDAR_ROWS.map((r) => ({ ...r, coverage: 'india' as const, country: 'IN' })));
-  const [calendarLoading, setCalendarLoading] = useState(false);
+  >([]);
+  const [calendarLoading, setCalendarLoading] = useState(true);
   const [calImpacts, setCalImpacts] = useState<ImpactLevel[]>(['High', 'Medium']);
+  const [selectedCountries, setSelectedCountries] = useState<string[]>(['IN']);
+  const [countryMenuOpen, setCountryMenuOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
   const [calCoverage, setCalCoverage] = useState<'india' | 'us' | 'global' | 'all'>('india');
   const [scanxCategory, setScanxCategory] = useState<string>('latest-news');
+  const [activeCategory, setActiveCategory] = useState<string | null>(null);
   const [scanxArticles, setScanxArticles] = useState<ScanxArticle[]>([]);
   const [scanxLoading, setScanxLoading] = useState(false);
   const [symbolQuery, setSymbolQuery] = useState('');
+  const [symbolSuggestOpen, setSymbolSuggestOpen] = useState(false);
+  const [liveEventSummaries, setLiveEventSummaries] = useState<
+    Record<string, { summary: string; company?: string; marketCap?: string; loading?: boolean }>
+  >({});
+  const [affectedSymbolsCache, setAffectedSymbolsCache] = useState<
+    Record<
+      string,
+      {
+        loading?: boolean;
+        totalCount: number;
+        symbols: Array<{
+          symbol: string;
+          name: string;
+          sector: string;
+          price: number | null;
+          changePct: number | null;
+          marketCap: number | null;
+        }>;
+      }
+    >
+  >({});
+  const [affectedViewRow, setAffectedViewRow] = useState<{
+    id: string;
+    dateGroup: string;
+    event: string;
+    importance: ImpactLevel;
+    previous: string;
+    actual: string;
+    unit: string;
+  } | null>(null);
   const [stockSearchOpen, setStockSearchOpen] = useState(false);
   const [listCatOpen, setListCatOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -1009,6 +1257,46 @@ export default function NewsView({ projectId }: { projectId: string }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [viewMode]);
 
+  // Prefetch real affected symbol counts once per unique event so +count never jumps on click
+  useEffect(() => {
+    const uniqueEvents = Array.from(
+      new Set(
+        calendarRows
+          .map((r) => r.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim())
+          .filter(Boolean),
+      ),
+    );
+    for (const cleanEv of uniqueEvents) {
+      if (affectedSymbolsCache[cleanEv]) continue;
+      setAffectedSymbolsCache((prev) => {
+        if (prev[cleanEv]) return prev;
+        return {
+          ...prev,
+          [cleanEv]: { loading: true, totalCount: 0, symbols: [] },
+        };
+      });
+      fetch(`/api/news/affected-symbols?event=${encodeURIComponent(cleanEv)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          setAffectedSymbolsCache((prev) => ({
+            ...prev,
+            [cleanEv]: {
+              loading: false,
+              totalCount: typeof data?.totalCount === 'number' ? data.totalCount : 0,
+              symbols: Array.isArray(data?.symbols) ? data.symbols : [],
+            },
+          }));
+        })
+        .catch(() => {
+          setAffectedSymbolsCache((prev) => ({
+            ...prev,
+            [cleanEv]: { loading: false, totalCount: 0, symbols: [] },
+          }));
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarRows]);
+
   useEffect(() => {
     let active = true;
     setCalendarLoading(true);
@@ -1016,7 +1304,12 @@ export default function NewsView({ projectId }: { projectId: string }) {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data?.entries?.length) return;
-        setCalendarRows(data.entries);
+        setCalendarRows(
+          data.entries.map((entry: any) => ({
+            ...entry,
+            event: String(entry.event || '').replace(/\s*\bRemind\s+me\b\s*/gi, '').trim(),
+          })),
+        );
       })
       .catch(() => {})
       .finally(() => {
@@ -1026,6 +1319,46 @@ export default function NewsView({ projectId }: { projectId: string }) {
       active = false;
     };
   }, [refreshTick]);
+
+  // Prefetch real affected symbol counts once per unique event so +count never jumps on click
+  useEffect(() => {
+    const uniqueEvents = Array.from(
+      new Set(
+        calendarRows
+          .map((r) => r.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim())
+          .filter(Boolean),
+      ),
+    );
+    for (const cleanEv of uniqueEvents) {
+      if (affectedSymbolsCache[cleanEv]) continue;
+      setAffectedSymbolsCache((prev) => {
+        if (prev[cleanEv]) return prev;
+        return {
+          ...prev,
+          [cleanEv]: { loading: true, totalCount: 0, symbols: [] },
+        };
+      });
+      fetch(`/api/news/affected-symbols?event=${encodeURIComponent(cleanEv)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          setAffectedSymbolsCache((prev) => ({
+            ...prev,
+            [cleanEv]: {
+              loading: false,
+              totalCount: typeof data?.totalCount === 'number' ? data.totalCount : 0,
+              symbols: Array.isArray(data?.symbols) ? data.symbols : [],
+            },
+          }));
+        })
+        .catch(() => {
+          setAffectedSymbolsCache((prev) => ({
+            ...prev,
+            [cleanEv]: { loading: false, totalCount: 0, symbols: [] },
+          }));
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarRows]);
 
   useEffect(() => {
     let active = true;
@@ -1147,9 +1480,9 @@ export default function NewsView({ projectId }: { projectId: string }) {
   }, [filteredEvents]);
 
   const currentClockStr = useMemo(() => {
-    const hh = String(nowTime.getHours()).padStart(2, '0');
+    const h12 = nowTime.getHours() % 12 || 12;
     const mm = String(nowTime.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
+    return `${h12}:${mm}`;
   }, [nowTime]);
 
   const handleResetAll = () => {
@@ -1217,49 +1550,16 @@ export default function NewsView({ projectId }: { projectId: string }) {
   return (
     <div
       data-project-id={projectId}
-      className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
+      className="flex min-h-dvh w-full flex-col overflow-y-auto bg-background text-foreground lg:h-dvh lg:max-h-dvh lg:overflow-hidden"
     >
       {/* Top Header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-card/50 px-3 py-2 sm:px-6 font-sans">
         <div className="flex items-center gap-3">
           <SidebarToggle />
+          <h1 className="text-xl font-semibold tracking-tight text-foreground font-sans">News</h1>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Two View Mode Buttons: List & Calendar */}
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'list' ? 'default' : 'ghost'}
-              onClick={() => setViewMode('list')}
-              className={cn(
-                'h-7 gap-1.5 rounded-md px-2.5 text-xs font-medium cursor-pointer font-sans',
-                viewMode === 'list'
-                  ? 'shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <ListIcon className="size-3.5" />
-              <span>List</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === 'calendar' ? 'default' : 'ghost'}
-              onClick={() => setViewMode('calendar')}
-              className={cn(
-                'h-7 gap-1.5 rounded-md px-2.5 text-xs font-medium cursor-pointer font-sans',
-                viewMode === 'calendar'
-                  ? 'shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <CalendarIcon className="size-3.5" />
-              <span>Calendar</span>
-            </Button>
-          </div>
-
           <Button
             type="button"
             variant="outline"
@@ -1275,574 +1575,840 @@ export default function NewsView({ projectId }: { projectId: string }) {
               </Badge>
             )}
           </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            onClick={() => setRefreshTick((t) => t + 1)}
-            aria-label="Refresh economic news"
-            className="size-8 cursor-pointer"
-          >
-            <RefreshCw className="size-3.5" />
-          </Button>
         </div>
       </header>
 
-      {/* Full-Screen Unified News Table (List & Calendar modes) */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-2 sm:p-4 lg:px-6 font-sans">
-        {viewMode === 'list' ? (
-          /* ========================= LIST MODE (Left Filters Sidebar + Full-Height Kortix Table) ========================= */
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row font-sans">
-            {/* Left Filters Sidebar: Search Pill + Visible Categories */}
-            <Card className="flex w-full shrink-0 flex-col overflow-hidden border-border/70 p-0 lg:w-[264px] lg:self-start">
-              <div className="max-h-[340px] overflow-y-auto lg:max-h-[calc(100dvh-76px)]">
-                <div className="flex flex-col gap-3.5 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-foreground">Filters</h2>
-                    {(scanxCategory !== 'latest-news' || symbolQuery) && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => {
-                          setScanxCategory('latest-news');
-                          setSymbolQuery('');
-                        }}
-                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        Reset All
-                      </Button>
-                    )}
-                  </div>
-
-                  {/* Curved Pill Stock Search with Inline Small Dropdown */}
-                  <Popover open={stockSearchOpen} onOpenChange={setStockSearchOpen}>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        className="inline-flex h-8 w-full items-center justify-between gap-2 rounded-full border border-border bg-muted/40 px-3 text-xs text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <Search className="size-3.5 shrink-0" />
-                          <span className="truncate">
-                            {symbolQuery ? symbolQuery.toUpperCase() : 'Search stocks…'}
-                          </span>
-                        </span>
-                        {symbolQuery ? (
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSymbolQuery('');
-                            }}
-                            className="rounded-full p-0.5 hover:bg-background"
-                          >
-                            <X className="size-3" />
-                          </span>
-                        ) : (
-                          <kbd className="rounded-full border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                            ⌘K
-                          </kbd>
-                        )}
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" className="w-[340px] p-0 font-sans">
-                      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
-                        <Search className="size-3.5 shrink-0 text-muted-foreground" />
-                        <Input
-                          value={symbolQuery}
-                          onChange={(e) => setSymbolQuery(e.target.value)}
-                          placeholder="Search stocks, symbols…"
-                          autoFocus
-                          className="h-7 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0"
-                        />
-                        {symbolQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setSymbolQuery('')}
-                            className="text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <X className="size-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="max-h-[280px] overflow-y-auto p-1.5">
-                        {(() => {
-                          const mergedMap = new Map<string, { symbol: string; name: string; logoid?: string | null }>();
-                          for (const s of POPULAR_STOCKS) mergedMap.set(s.symbol, s);
-                          for (const s of indianStocksSvg as Array<{ symbol: string; name: string; logoid: string | null }>) {
-                            if (s.symbol && !mergedMap.has(s.symbol)) {
-                              mergedMap.set(s.symbol, s);
-                            }
-                          }
-                          for (const a of scanxArticles) {
-                            if (a.symbol && !mergedMap.has(a.symbol)) {
-                              mergedMap.set(a.symbol, {
-                                symbol: a.symbol,
-                                name: a.companyName || a.symbol,
-                              });
-                            }
-                          }
-                          const q = symbolQuery.trim().toLowerCase();
-                          const stockList = Array.from(mergedMap.values())
-                            .filter(
-                              (s) =>
-                                !q ||
-                                s.symbol.toLowerCase().includes(q) ||
-                                s.name.toLowerCase().includes(q),
-                            )
-                            .slice(0, 60);
-                          if (stockList.length === 0) {
-                            return (
-                              <div className="py-6 text-center text-xs text-muted-foreground">
-                                Press Enter or keep typing to filter &quot;{symbolQuery}&quot;
-                              </div>
-                            );
-                          }
-                          return stockList.map((s) => (
-                            <button
-                              key={s.symbol}
-                              type="button"
-                              onClick={() => {
-                                setSymbolQuery(s.symbol);
-                                setStockSearchOpen(false);
-                              }}
-                              className={cn(
-                                'flex w-full items-center justify-between gap-2.5 rounded-md px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted/70 cursor-pointer',
-                                symbolQuery.toUpperCase() === s.symbol && 'bg-muted',
-                              )}
-                            >
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <StockSymbolIcon symbol={s.symbol} logoid={s.logoid ?? undefined} size="sm" />
-                                <div className="min-w-0">
-                                  <div className="font-semibold text-foreground">{s.symbol}</div>
-                                  <div className="truncate text-[11px] text-muted-foreground">
-                                    {s.name}
-                                  </div>
-                                </div>
-                              </div>
-                              <Badge variant="outline" className="shrink-0 text-[10px]">
-                                NSE
-                              </Badge>
-                            </button>
-                          ));
-                        })()}
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-
-                  <Separator />
-
-                  {/* Visible Categories List (like reference image) */}
-                  <div className="flex flex-col gap-2">
-                    <span className="text-xs font-semibold text-foreground">Categories</span>
-                    <div className="flex flex-col gap-1">
-                      {SCANX_CATEGORIES.map((cat) => {
-                        const active = scanxCategory === cat.id;
-                        return (
-                          <label
-                            key={cat.id}
-                            onClick={() => setScanxCategory(cat.id)}
-                            className={cn(
-                              'flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors',
-                              active
-                                ? 'bg-muted font-semibold text-foreground'
-                                : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
-                            )}
-                          >
-                            <span className="flex items-center gap-2">
-                              <Checkbox
-                                checked={active}
-                                onCheckedChange={() => setScanxCategory(cat.id)}
-                              />
-                              <span>{cat.label}</span>
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Card>
-
-            {/* Right News Table */}
-            <div className="min-h-0 flex-1 overflow-auto">
-              <Table className="font-sans">
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="h-11 w-[48px] px-4" />
-                    <TableHead className="h-11 w-[190px] px-4 text-xs font-medium text-muted-foreground">
-                      Symbol
-                    </TableHead>
-                    <TableHead className="h-11 px-4 text-xs font-medium text-muted-foreground">
-                      Headline
-                    </TableHead>
-                    <TableHead className="h-11 w-[160px] px-4 text-right text-xs font-medium text-muted-foreground">
-                      Sector
-                    </TableHead>
-                    <TableHead className="h-11 w-[140px] px-5 text-right text-xs font-medium text-muted-foreground">
-                      Published (IST)
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {scanxLoading ? (
-                    Array.from({ length: 7 }).map((_, idx) => (
-                      <TableRow key={`sk-${idx}`} className="border-b-0">
-                        <TableCell className="py-3.5 px-4">
-                          <Skeleton className="size-5 rounded-md py-0" />
-                        </TableCell>
-                        <TableCell className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <Skeleton className="size-6 rounded-full py-0" />
-                            <Skeleton className="h-5 w-20 py-0" />
-                          </div>
-                        </TableCell>
-                        <TableCell className="py-3.5 px-4">
-                          <Skeleton className="h-4 w-3/4 py-0" />
-                        </TableCell>
-                        <TableCell className="py-3.5 px-4">
-                          <Skeleton className="ml-auto h-4 w-24 py-0" />
-                        </TableCell>
-                        <TableCell className="py-3.5 px-5">
-                          <Skeleton className="ml-auto h-4 w-20 py-0" />
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    (() => {
-                      const q = symbolQuery.trim().toLowerCase();
-                      const visible = scanxArticles.filter((a) => {
-                        if (!q) return true;
-                        return (
-                          a.symbol.toLowerCase().includes(q) ||
-                          a.companyName.toLowerCase().includes(q) ||
-                          a.title.toLowerCase().includes(q) ||
-                          a.sector.toLowerCase().includes(q)
-                        );
-                      });
-
-                      if (visible.length === 0) {
-                        return (
-                          <TableRow>
-                            <TableCell colSpan={5} className="py-16 text-center text-sm text-muted-foreground">
-                              No news articles match {q ? `"${symbolQuery}"` : 'this category'}.
-                            </TableCell>
-                          </TableRow>
-                        );
-                      }
-
-                      return visible.map((article) => {
-                        const isExpanded = !!expandedIds[`sx-${article.id}`];
-                        const pubStr = article.pubdate
-                          ? new Date(article.pubdate).toLocaleString('en-IN', {
-                              timeZone: 'Asia/Kolkata',
-                              day: '2-digit',
-                              month: 'short',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })
-                          : 'Recent';
-
-                        return (
-                          <React.Fragment key={article.id}>
-                            <TableRow
-                              onClick={() => toggleExpanded(`sx-${article.id}`)}
-                              className={cn(
-                                'border-b-0 cursor-pointer text-[13px] transition-colors font-sans',
-                                isExpanded
-                                  ? 'bg-muted/65 hover:bg-muted/70 dark:bg-muted/45'
-                                  : 'hover:bg-muted/30',
-                              )}
-                            >
-                              <TableCell className="w-[48px] py-3.5 px-4">
-                                <span
-                                  className={cn(
-                                    'inline-flex size-5 items-center justify-center rounded-md transition-colors',
-                                    isExpanded
-                                      ? 'bg-foreground/10 text-foreground'
-                                      : 'text-muted-foreground',
-                                  )}
-                                >
-                                  {isExpanded ? (
-                                    <Minus className="size-3.5" />
-                                  ) : (
-                                    <Plus className="size-3.5" />
-                                  )}
-                                </span>
-                              </TableCell>
-
-                              <TableCell className="py-3.5 px-4">
-                                {article.symbol ? (
-                                  <div className="flex items-center gap-2.5 max-w-[175px]">
-                                    <StockSymbolIcon symbol={article.symbol} size="sm" />
-                                    <Badge variant="secondary" className="max-w-[130px] truncate px-2 py-0.5">
-                                      {article.symbol}
-                                    </Badge>
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-
-                              <TableCell className="py-3.5 px-4 font-medium tracking-tight text-foreground font-sans">
-                                <span className="line-clamp-2 whitespace-normal">{article.title}</span>
-                              </TableCell>
-
-                              <TableCell className="py-3.5 px-4 text-right text-xs text-muted-foreground">
-                                {article.sector || article.marketCap || 'Market'}
-                              </TableCell>
-
-                              <TableCell className="py-3.5 px-5 text-right text-xs tabular-nums text-muted-foreground whitespace-nowrap">
-                                {pubStr}
-                              </TableCell>
-                            </TableRow>
-
-                            {isExpanded && (
-                              <TableRow className="border-b-0 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent hover:bg-gradient-to-b hover:from-muted/55 hover:via-muted/25 hover:to-transparent dark:from-muted/40 dark:via-muted/15 dark:to-transparent font-sans">
-                                <TableCell colSpan={5} className="p-0">
-                                  <div className="flex flex-col gap-4 border-t border-border/40 py-4 pl-[56px] pr-5 md:flex-row md:items-start md:justify-between">
-                                    <div className="flex max-w-2xl flex-1 flex-col gap-1">
-                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
-                                        Summary
-                                      </span>
-                                      <p className="text-[13px] leading-relaxed text-muted-foreground whitespace-normal font-sans">
-                                        {article.summary || article.title}
-                                      </p>
-                                    </div>
-
-                                    <div className="flex shrink-0 flex-col items-end gap-2.5">
-                                      {(article.companyName || article.marketCap) && (
-                                        <div className="flex w-fit flex-wrap items-center divide-x divide-border/60 rounded-lg border border-border/70 bg-background/85 text-xs shadow-2xs backdrop-blur-xs">
-                                          {article.companyName && (
-                                            <div className="flex flex-col gap-0.5 px-4 py-2">
-                                              <span className="text-[11px] font-medium text-muted-foreground">
-                                                Company
-                                              </span>
-                                              <span className="font-medium text-foreground">
-                                                {article.companyName}
-                                              </span>
-                                            </div>
-                                          )}
-                                          {article.marketCap && (
-                                            <div className="flex flex-col gap-0.5 px-4 py-2">
-                                              <span className="text-[11px] font-medium text-muted-foreground">
-                                                Market Cap
-                                              </span>
-                                              <span className="font-medium text-foreground">
-                                                {article.marketCap}
-                                              </span>
-                                            </div>
-                                          )}
-                                        </div>
-                                      )}
-
-                                      <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 gap-1.5 text-xs cursor-pointer"
-                                      >
-                                        <a href={article.url} target="_blank" rel="noopener noreferrer">
-                                          <span>Read Full Story</span>
-                                          <ExternalLink className="size-3.5" />
-                                        </a>
-                                      </Button>
-                                    </div>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </React.Fragment>
-                        );
-                      });
-                    })()
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-        ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden font-sans">
-              {/* Right-Aligned Compact Filter Popover + Date Range Calendar Icon */}
-              {(() => {
+      {/* Split Layout: Left Search + Categories/Filters (hidden when viewing Affected Symbols page), Right Table */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 p-2 sm:p-4 lg:flex-row lg:overflow-hidden lg:px-6 font-sans">
+              {!affectedViewRow && (() => {
                 const parsedDates = calendarRows
                   .map((r) => parseCalendarDateLabel(r.dateGroup))
                   .filter((d): d is Date => d !== null)
                   .sort((a, b) => a.getTime() - b.getTime());
                 const minNewsDate = parsedDates[0];
                 const maxNewsDate = parsedDates[parsedDates.length - 1];
-                const activeFilterCount =
-                  (calImpacts.length < 3 ? 1 : 0) +
-                  (calCoverage !== 'india' ? 1 : 0) +
-                  (calDateRange?.from ? 1 : 0);
+                const hasActiveFilters =
+                  Boolean(symbolQuery.trim()) ||
+                  Boolean(activeCategory) ||
+                  calImpacts.length < 3 ||
+                  !(selectedCountries.length === 1 && selectedCountries[0] === 'IN') ||
+                  Boolean(calDateRange?.from);
 
                 return (
-                  <div className="flex shrink-0 items-center justify-end gap-2">
-                    {calendarLoading && (
-                      <span className="mr-auto text-[11px] text-muted-foreground">Syncing…</span>
-                    )}
-                    <div className="flex items-center gap-2">
-                      <Popover open={calFilterOpen} onOpenChange={setCalFilterOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                          >
-                            <FunnelIcon className="size-3.5 text-muted-foreground" />
-                            <span>Filters</span>
-                            {activeFilterCount > 0 && (
-                              <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px]">
-                                {activeFilterCount}
-                              </Badge>
-                            )}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent align="start" className="w-64 p-3 font-sans">
-                          <div className="flex flex-col gap-3">
-                            <div className="flex flex-col gap-2">
-                              <span className="text-xs font-semibold text-foreground">
-                                Importance
-                              </span>
-                              <div className="flex flex-col gap-1.5">
-                                {(['High', 'Medium', 'Low'] as ImpactLevel[]).map((imp) => {
-                                  const checked = calImpacts.includes(imp);
-                                  return (
-                                    <label
-                                      key={imp}
-                                      className="flex cursor-pointer items-center gap-2 text-xs text-foreground"
-                                    >
-                                      <Checkbox
-                                        checked={checked}
-                                        onCheckedChange={() =>
-                                          setCalImpacts((prev) =>
-                                            prev.includes(imp)
-                                              ? prev.filter((x) => x !== imp)
-                                              : [...prev, imp],
-                                          )
-                                        }
-                                      />
-                                      <span>{imp}</span>
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <Separator />
-
-                            <div className="flex flex-col gap-2">
-                              <span className="text-xs font-semibold text-foreground">
-                                Region
-                              </span>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {(
-                                  [
-                                    { id: 'india', label: 'India' },
-                                    { id: 'us', label: 'US' },
-                                    { id: 'global', label: 'Global' },
-                                    { id: 'all', label: 'All' },
-                                  ] as const
-                                ).map((cov) => (
-                                  <Button
-                                    key={cov.id}
-                                    type="button"
-                                    size="xs"
-                                    variant={calCoverage === cov.id ? 'default' : 'outline'}
-                                    onClick={() => setCalCoverage(cov.id)}
-                                    className="h-7 justify-start px-2.5 text-xs cursor-pointer"
-                                  >
-                                    {cov.label}
-                                  </Button>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-
-                      {/* Calendar Range Picker Icon Button (2 dates clamped to news bounds) */}
-                      <Popover open={calRangeOpen} onOpenChange={setCalRangeOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            type="button"
-                            variant={calDateRange?.from ? 'default' : 'outline'}
-                            size="sm"
-                            aria-label="Filter calendar by date range"
-                            className="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                          >
-                            <CalendarIcon className="size-3.5" />
-                            {calDateRange?.from ? (
-                              <span>
-                                {calDateRange.from.toLocaleDateString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                })}
-                                {calDateRange.to
-                                  ? ` – ${calDateRange.to.toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                    })}`
-                                  : ''}
-                              </span>
-                            ) : null}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent align="start" className="w-auto p-0 font-sans">
-                          <Calendar
-                            mode="range"
-                            selected={calDateRange as any}
-                            defaultMonth={minNewsDate || new Date()}
-                            disabled={(date) => {
-                              const d = startOfDay(date).getTime();
-                              if (minNewsDate && d < minNewsDate.getTime()) return true;
-                              if (maxNewsDate && d > maxNewsDate.getTime()) return true;
-                              return false;
-                            }}
-                            onSelect={(range: { from?: Date; to?: Date } | undefined) => {
-                              setCalDateRange(range);
-                            }}
-                            numberOfMonths={1}
-                          />
-                          <div className="flex items-center justify-between border-t border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
-                            <span>
-                              {minNewsDate && maxNewsDate
-                                ? `${minNewsDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – ${maxNewsDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
-                                : 'Select 2 dates'}
-                            </span>
-                            {calDateRange?.from && (
+                  <aside className="flex w-full shrink-0 flex-col gap-3 lg:h-full lg:w-[264px] lg:overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                    {/* Search symbols above Categories (inline, no modal popup) */}
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        type="text"
+                        value={symbolQuery}
+                        onFocus={() => setSymbolSuggestOpen(true)}
+                        onBlur={() => window.setTimeout(() => setSymbolSuggestOpen(false), 150)}
+                        onChange={(e) => {
+                          setSymbolQuery(e.target.value);
+                          setSymbolSuggestOpen(true);
+                        }}
+                        placeholder="Search symbols…"
+                        aria-label="Search symbols"
+                        className="h-9 rounded-xl border-border/70 bg-card pl-8 pr-8 text-xs font-sans shadow-none"
+                      />
+                      {symbolQuery && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSymbolQuery('');
+                            setSymbolSuggestOpen(false);
+                          }}
+                          aria-label="Clear search"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                      {symbolSuggestOpen && symbolQuery.trim().length > 0 && (
+                        <div className="absolute left-0 right-0 top-10 z-30 max-h-56 overflow-y-auto rounded-xl border border-border/70 bg-card p-1 shadow-lg font-sans">
+                          {(indianStocksSvg as Array<{ symbol: string; name: string }>)
+                            .filter((s) => {
+                              const q = symbolQuery.trim().toLowerCase();
+                              return s.symbol.toLowerCase().includes(q) || s.name.toLowerCase().includes(q);
+                            })
+                            .sort((a, b) => {
+                              const q = symbolQuery.trim().toLowerCase();
+                              const aExact = a.symbol.toLowerCase() === q ? 0 : a.symbol.toLowerCase().startsWith(q) ? 1 : 2;
+                              const bExact = b.symbol.toLowerCase() === q ? 0 : b.symbol.toLowerCase().startsWith(q) ? 1 : 2;
+                              return aExact - bExact;
+                            })
+                            .slice(0, 8)
+                            .map((s) => (
                               <button
+                                key={s.symbol}
                                 type="button"
-                                onClick={() => setCalDateRange(undefined)}
-                                className="font-medium text-foreground hover:underline cursor-pointer"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setSymbolQuery(s.symbol);
+                                  setSymbolSuggestOpen(false);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted/60 cursor-pointer"
                               >
-                                Clear
+                                <StockSymbolIcon symbol={s.symbol} size="xs" />
+                                <span className="font-semibold text-foreground">{s.symbol}</span>
+                                <span className="truncate text-[11px] text-muted-foreground">{s.name}</span>
                               </button>
-                            )}
-                          </div>
-                        </PopoverContent>
-                      </Popover>
+                            ))}
+                        </div>
+                      )}
                     </div>
 
-                    {calendarLoading && (
-                      <span className="text-[11px] text-muted-foreground">Syncing…</span>
-                    )}
-                  </div>
+                    {/* Left-Side Categories & Filters */}
+                    <Card className="flex flex-col gap-3.5 rounded-2xl border-border/70 bg-card p-3.5 shadow-none font-sans">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <FunnelIcon className="size-3.5 text-muted-foreground" />
+                          <span className="text-xs font-semibold text-foreground">Filters</span>
+                        </div>
+                        {hasActiveFilters && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSymbolQuery('');
+                              setActiveCategory(null);
+                              setCalImpacts(['High', 'Medium', 'Low']);
+                              setSelectedCountries(['IN']);
+                              setCalDateRange(undefined);
+                            }}
+                            className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            Reset all
+                          </button>
+                        )}
+                      </div>
+
+                      <Separator />
+
+                      {/* Importance */}
+                      <div className="flex flex-col gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Importance
+                        </span>
+                        <div className="flex flex-col gap-1.5">
+                          {(['High', 'Medium', 'Low'] as ImpactLevel[]).map((imp) => {
+                            const checked = calImpacts.includes(imp);
+                            const dotClass =
+                              imp === 'High'
+                                ? 'bg-red-500'
+                                : imp === 'Medium'
+                                  ? 'bg-amber-500'
+                                  : 'bg-zinc-400';
+                            return (
+                              <label
+                                key={imp}
+                                className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-xs text-foreground hover:bg-muted/50"
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={() =>
+                                    setCalImpacts((prev) =>
+                                      prev.includes(imp)
+                                        ? prev.filter((x) => x !== imp)
+                                        : [...prev, imp],
+                                    )
+                                  }
+                                />
+                                <span className={`size-2 rounded-full ${dotClass}`} />
+                                <span>{imp}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <Separator />
+
+                      {/* Country Selector (Kortix style with circular flags & Top 20 economies) */}
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Country
+                          </span>
+                          {selectedCountries.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCountries([])}
+                              className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              All
+                            </button>
+                          )}
+                        </div>
+                        <Popover open={countryMenuOpen} onOpenChange={setCountryMenuOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label="Select country filter"
+                              className="h-8 w-full justify-between gap-2 rounded-xl border-border/70 bg-background px-2.5 text-xs font-medium text-foreground shadow-none hover:bg-muted/50 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                {selectedCountries.length === 0 ? (
+                                  <>
+                                    <Globe className="size-4 shrink-0 text-muted-foreground" />
+                                    <span className="truncate">All countries</span>
+                                  </>
+                                ) : selectedCountries.length === 1 ? (
+                                  <>
+                                    <CountryFlagIcon code={selectedCountries[0]} />
+                                    <span className="truncate">
+                                      {CALENDAR_COUNTRIES.find((c) => c.code === selectedCountries[0])?.label ||
+                                        selectedCountries[0]}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="flex items-center -space-x-1 shrink-0">
+                                      {selectedCountries.slice(0, 3).map((code) => (
+                                        <CountryFlagIcon
+                                          key={code}
+                                          code={code}
+                                          className="ring-1 ring-background"
+                                        />
+                                      ))}
+                                    </span>
+                                    <span className="truncate">
+                                      {selectedCountries.length} selected
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                              <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent align="start" className="w-64 p-2 font-sans rounded-2xl border-border/70 shadow-xl">
+                            <div className="relative mb-2">
+                              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                              <Input
+                                type="text"
+                                value={countrySearch}
+                                onChange={(e) => setCountrySearch(e.target.value)}
+                                placeholder="Search"
+                                aria-label="Search countries"
+                                className="h-8 rounded-xl border-border/70 bg-muted/30 pl-8 pr-2 text-xs shadow-none"
+                              />
+                            </div>
+                            <div className="max-h-64 overflow-y-auto flex flex-col gap-0.5 pr-0.5">
+                              {CALENDAR_COUNTRIES.filter((c) => {
+                                const q = countrySearch.trim().toLowerCase();
+                                if (!q) return true;
+                                return (
+                                  c.label.toLowerCase().includes(q) ||
+                                  c.code.toLowerCase().includes(q)
+                                );
+                              }).map((c) => {
+                                const checked = selectedCountries.includes(c.code);
+                                return (
+                                  <label
+                                    key={c.code}
+                                    className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-xs text-foreground hover:bg-muted/60 transition-colors"
+                                  >
+                                    <Checkbox
+                                      checked={checked}
+                                      onCheckedChange={() =>
+                                        setSelectedCountries((prev) =>
+                                          prev.includes(c.code)
+                                            ? prev.filter((x) => x !== c.code)
+                                            : [...prev, c.code],
+                                        )
+                                      }
+                                    />
+                                    <CountryFlagIcon code={c.code} />
+                                    <span className="truncate font-medium">{c.label}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+
+                      <Separator />
+
+                      {/* Date Range Picker (Kortix style) */}
+                      <div className="flex flex-col gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Date Range
+                        </span>
+                        <Popover open={calRangeOpen} onOpenChange={setCalRangeOpen}>
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label="Filter calendar by date range"
+                              className={cn(
+                                'h-8 w-full justify-start gap-2 rounded-xl px-2.5 text-xs font-medium shadow-none cursor-pointer transition-colors',
+                                calDateRange?.from
+                                  ? 'border-border bg-muted/50 text-foreground hover:bg-muted/70'
+                                  : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+                              )}
+                            >
+                              <CalendarIcon className="size-3.5 shrink-0" />
+                              <span className="truncate">
+                                {calDateRange?.from
+                                  ? `${calDateRange.from.toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                    })}${
+                                      calDateRange.to
+                                        ? ` – ${calDateRange.to.toLocaleDateString('en-IN', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                          })}`
+                                        : ''
+                                    }`
+                                  : 'Select dates'}
+                              </span>
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent align="start" className="w-auto p-0 font-sans">
+                            <Calendar
+                              mode="range"
+                              selected={calDateRange as any}
+                              defaultMonth={minNewsDate || new Date()}
+                              classNames={{
+                                day_range_middle:
+                                  'aria-selected:!bg-muted/80 aria-selected:!text-foreground rounded-none',
+                              }}
+                              disabled={(date) => {
+                                const d = startOfDay(date).getTime();
+                                if (minNewsDate && d < minNewsDate.getTime()) return true;
+                                if (maxNewsDate && d > maxNewsDate.getTime()) return true;
+                                return false;
+                              }}
+                              onSelect={(range: { from?: Date; to?: Date } | undefined) => {
+                                setCalDateRange(range);
+                              }}
+                              numberOfMonths={1}
+                            />
+                            <div className="flex items-center justify-between border-t border-border/60 px-3 py-2 text-[11px] text-muted-foreground">
+                              <span>
+                                {minNewsDate && maxNewsDate
+                                  ? `${minNewsDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} – ${maxNewsDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`
+                                  : 'Select 2 dates'}
+                              </span>
+                              {calDateRange?.from && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCalDateRange(undefined)}
+                                  className="font-medium text-foreground hover:underline cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+
+                      <Separator />
+
+                      {/* Categories below Date Range */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            Categories
+                          </span>
+                          {activeCategory && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveCategory(null)}
+                              className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              Calendar
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          {SCANX_CATEGORIES.map((cat) => {
+                            const isActive = activeCategory === cat.id;
+                            return (
+                              <label
+                                key={cat.id}
+                                className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-xs text-foreground hover:bg-muted/50 font-sans"
+                              >
+                                <Checkbox
+                                  checked={isActive}
+                                  onCheckedChange={() => {
+                                    if (isActive) {
+                                      setActiveCategory(null);
+                                    } else {
+                                      setScanxCategory(cat.id);
+                                      setActiveCategory(cat.id);
+                                    }
+                                  }}
+                                />
+                                <span className={cn(isActive && 'font-medium')}>{cat.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </Card>
+                  </aside>
                 );
               })()}
 
-              <div className="min-h-0 flex-1 overflow-auto">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card font-sans">
+                {affectedViewRow && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5">
+                    <div className="flex items-center gap-2 text-xs">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setAffectedViewRow(null)}
+                        className="h-7 gap-1.5 rounded-lg px-2.5 text-xs font-medium cursor-pointer"
+                      >
+                        <ArrowLeft className="size-3.5" />
+                        <span>Back</span>
+                      </Button>
+                      <span className="text-muted-foreground">News</span>
+                      <span className="text-muted-foreground">/</span>
+                      <span className="font-semibold text-foreground truncate max-w-[240px] sm:max-w-md">
+                        {affectedViewRow.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim()}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {(calendarLoading || scanxLoading) && !affectedViewRow && (
+                  <div className="flex items-center justify-end border-b border-border/50 px-4 py-1.5">
+                    <span className="text-[11px] text-muted-foreground">Syncing…</span>
+                  </div>
+                )}
+                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
+                {affectedViewRow ? (
+                  (() => {
+                    const cleanEv = affectedViewRow.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
+                    const cached = affectedSymbolsCache[cleanEv];
+                    const items = cached?.symbols || [];
+                    return (
+                      <Table>
+                        <TableHeader className="sticky top-0 z-10 bg-card">
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead className="h-11 w-[48px] px-4 text-xs font-medium text-muted-foreground" />
+                            <TableHead className="h-11 px-4 text-xs font-medium text-muted-foreground">
+                              Symbol
+                            </TableHead>
+                            <TableHead className="h-11 w-[150px] px-4 text-center text-xs font-medium text-muted-foreground">
+                              Importance
+                            </TableHead>
+                            <TableHead className="h-11 w-[120px] px-4 text-right text-xs font-medium text-muted-foreground">
+                              Previous
+                            </TableHead>
+                            <TableHead className="h-11 w-[120px] px-4 text-right text-xs font-medium text-muted-foreground">
+                              Actual
+                            </TableHead>
+                            <TableHead className="h-11 w-[110px] px-5 text-right text-xs font-medium text-muted-foreground">
+                              Unit
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {cached?.loading ? (
+                            Array.from({ length: 8 }).map((_, i) => (
+                              <TableRow key={i} className="border-b-0">
+                                <TableCell className="py-3.5 px-4"><Skeleton className="size-6 rounded-full" /></TableCell>
+                                <TableCell className="py-3.5 px-4"><Skeleton className="h-4 w-48" /></TableCell>
+                                <TableCell className="py-3.5 px-4"><Skeleton className="mx-auto h-5 w-16" /></TableCell>
+                                <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-4 w-16" /></TableCell>
+                                <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-5 w-14" /></TableCell>
+                                <TableCell className="py-3.5 px-5"><Skeleton className="ml-auto h-4 w-10" /></TableCell>
+                              </TableRow>
+                            ))
+                          ) : items.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={6} className="py-16 text-center text-sm text-muted-foreground">
+                                No affected symbols found for this event.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            items.map((item) => {
+                              const rowKey = `aff-${affectedViewRow.id}-${item.symbol}`;
+                              const isExp = !!expandedIds[rowKey];
+                              const chg = item.changePct;
+                              return (
+                                <React.Fragment key={item.symbol}>
+                                  <TableRow
+                                    onClick={() => {
+                                      toggleExpanded(rowKey);
+                                      if (!isExp && !liveEventSummaries[rowKey]) {
+                                        setLiveEventSummaries((prev) => ({
+                                          ...prev,
+                                          [rowKey]: { summary: '', loading: true },
+                                        }));
+                                        fetch(`/api/news/event-details?q=${encodeURIComponent(item.name || item.symbol)}&symbol=${encodeURIComponent(item.symbol)}`)
+                                          .then((r) => (r.ok ? r.json() : null))
+                                          .then((data) => {
+                                            setLiveEventSummaries((prev) => ({
+                                              ...prev,
+                                              [rowKey]: {
+                                                summary: typeof data?.summary === 'string' ? data.summary : '',
+                                                company: data?.stock?.name || item.name || item.symbol,
+                                                marketCap: formatCompactMarketCap(data?.stock?.marketCap ?? item.marketCap),
+                                                loading: false,
+                                              },
+                                            }));
+                                          })
+                                          .catch(() => {
+                                            setLiveEventSummaries((prev) => ({
+                                              ...prev,
+                                              [rowKey]: { summary: '', loading: false },
+                                            }));
+                                          });
+                                      }
+                                    }}
+                                    className={cn(
+                                      'border-b-0 cursor-pointer text-[13px] transition-colors font-sans',
+                                      isExp ? 'bg-muted/65 hover:bg-muted/70' : 'hover:bg-muted/30',
+                                    )}
+                                  >
+                                    <TableCell className="w-[48px] py-3.5 px-4">
+                                      <span
+                                        className={cn(
+                                          'inline-flex size-6 items-center justify-center rounded-full border transition-colors',
+                                          isExp
+                                            ? 'border-border/80 bg-muted/80 text-foreground'
+                                            : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/50',
+                                        )}
+                                      >
+                                        {isExp ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}
+                                      </span>
+                                    </TableCell>
+                                    <TableCell className="py-3.5 px-4">
+                                      <div className="flex items-center justify-between gap-2 min-w-0">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <StockSymbolIcon symbol={item.symbol} size="xs" />
+                                          <span className="font-semibold text-foreground shrink-0">{item.symbol}</span>
+                                          <span className="text-xs text-muted-foreground truncate">{item.name}</span>
+                                        </div>
+                                        <a
+                                          href={`/news/detail?${new URLSearchParams({
+                                            title: item.name || item.symbol,
+                                            symbol: item.symbol,
+                                            sector: item.sector || '',
+                                          }).toString()}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          title={`Open ${item.symbol} details in new tab`}
+                                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                                        >
+                                          <ExternalLink className="size-3" />
+                                        </a>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="py-3.5 px-4 text-center">
+                                      <Badge
+                                        variant={
+                                          affectedViewRow.importance === 'High'
+                                            ? 'destructive'
+                                            : affectedViewRow.importance === 'Medium'
+                                              ? 'warning'
+                                              : 'success'
+                                        }
+                                        className={cn(
+                                          'px-2 py-0.5 normal-case',
+                                          affectedViewRow.importance === 'Medium' &&
+                                            'bg-amber-500/15 text-amber-700 dark:text-amber-300 ring-amber-500/25',
+                                        )}
+                                      >
+                                        {affectedViewRow.importance}
+                                      </Badge>
+                                    </TableCell>
+                                    <TableCell className="py-3.5 px-4 text-right tabular-nums text-muted-foreground">
+                                      {affectedViewRow.previous && affectedViewRow.previous !== '-'
+                                        ? affectedViewRow.previous
+                                        : 'NA'}
+                                    </TableCell>
+                                    <TableCell className="py-3.5 px-4 text-right font-medium tabular-nums">
+                                      {affectedViewRow.actual && affectedViewRow.actual !== '-' ? (
+                                        <span className="text-foreground">{affectedViewRow.actual}</span>
+                                      ) : (
+                                        <span className="text-muted-foreground">NA</span>
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="py-3.5 px-5 text-right text-muted-foreground">
+                                      {affectedViewRow.unit && affectedViewRow.unit !== '-'
+                                        ? affectedViewRow.unit
+                                        : 'NA'}
+                                    </TableCell>
+                                  </TableRow>
+                                  {isExp && (
+                                    <TableRow className="border-b-0 border-t border-border/40 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent font-sans">
+                                      <TableCell className="w-[48px] py-4 px-4 align-top" />
+                                      <TableCell className="py-4 px-4 align-top">
+                                        <div className="flex max-w-xl flex-col gap-1.5">
+                                          <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
+                                            Summary
+                                          </span>
+                                          {liveEventSummaries[rowKey]?.loading ? (
+                                            <div className="flex flex-col gap-1.5 pt-0.5">
+                                              <Skeleton className="h-3.5 w-full" />
+                                              <Skeleton className="h-3.5 w-5/6" />
+                                            </div>
+                                          ) : (
+                                            <p className="text-[13px] leading-relaxed text-muted-foreground whitespace-normal font-sans">
+                                              {liveEventSummaries[rowKey]?.summary || `${item.name} (${item.symbol}) — ${item.sector || 'NSE Equity'}`}
+                                            </p>
+                                          )}
+                                        </div>
+                                      </TableCell>
+                                      <TableCell className="py-4 px-4 align-top text-center">
+                                        <div className="inline-flex flex-col items-center gap-0.5 text-xs">
+                                          <span className="text-[11px] font-medium text-muted-foreground">Industry</span>
+                                          <span className="font-medium text-foreground">{item.sector || '—'}</span>
+                                        </div>
+                                      </TableCell>
+                                      <TableCell colSpan={3} className="py-4 px-5 align-top text-right">
+                                        <div className="inline-flex flex-col items-end gap-0.5 text-xs">
+                                          <span className="text-[11px] font-medium text-muted-foreground">Market Cap</span>
+                                          <span className="font-semibold tabular-nums text-foreground">
+                                            {formatCompactMarketCap(item.marketCap) || '—'}
+                                          </span>
+                                        </div>
+                                      </TableCell>
+                                    </TableRow>
+                                  )}
+                                </React.Fragment>
+                              );
+                            })
+                          )}
+                        </TableBody>
+                      </Table>
+                    );
+                  })()
+                ) : activeCategory || symbolQuery.trim().length > 0 ? (
+                  <Table>
+                    <TableHeader className="sticky top-0 z-10 bg-card">
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="h-11 w-[125px] px-4 text-xs font-medium text-muted-foreground">
+                        Time
+                      </TableHead>
+                        <TableHead className="h-11 w-[180px] px-4 text-xs font-medium text-muted-foreground">
+                          Symbol
+                        </TableHead>
+                        <TableHead className="h-11 px-4 text-xs font-medium text-muted-foreground">
+                          Headline
+                        </TableHead>
+                        <TableHead className="h-11 w-[160px] px-4 text-right text-xs font-medium text-muted-foreground">
+                          Sector
+                        </TableHead>
+                        <TableHead className="h-11 w-[150px] px-5 text-right text-xs font-medium text-muted-foreground">
+                          Published (IST)
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {scanxArticles.length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={5}
+                            className="py-16 text-center text-sm text-muted-foreground"
+                          >
+                            {scanxLoading ? 'Loading news…' : 'No news articles found for this category.'}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        scanxArticles.map((art) => {
+                          const isExpanded = !!expandedIds[art.id];
+                          return (
+                            <React.Fragment key={art.id}>
+                              <TableRow
+                                onClick={() => {
+                                  setExpandedIds((prev) => ({ ...prev, [art.id]: !prev[art.id] }));
+                                  if (!isExpanded && !liveEventSummaries[art.id]) {
+                                    setLiveEventSummaries((prev) => ({
+                                      ...prev,
+                                      [art.id]: { summary: '', loading: true },
+                                    }));
+                                    const qs = new URLSearchParams({ q: art.title });
+                                    if (art.symbol || art.companyName) {
+                                      qs.set('symbol', art.symbol || art.companyName);
+                                    }
+                                    fetch(`/api/news/event-details?${qs.toString()}`)
+                                      .then((r) => (r.ok ? r.json() : null))
+                                      .then((data) => {
+                                        setLiveEventSummaries((prev) => ({
+                                          ...prev,
+                                          [art.id]: {
+                                            summary: typeof data?.summary === 'string' ? data.summary : '',
+                                            company: data?.stock?.name || art.companyName || art.symbol || '',
+                                            marketCap:
+                                              formatCompactMarketCap(data?.stock?.marketCap) ||
+                                              art.marketCap ||
+                                              '',
+                                            loading: false,
+                                          },
+                                        }));
+                                      })
+                                      .catch(() => {
+                                        setLiveEventSummaries((prev) => ({
+                                          ...prev,
+                                          [art.id]: { summary: '', loading: false },
+                                        }));
+                                      });
+                                  }
+                                }}
+                                className="border-b-0 cursor-pointer transition-colors hover:bg-muted/35 font-sans"
+                              >
+                                <TableCell className="py-3.5 px-4">
+                                  <span
+                                    className={cn(
+                                      'inline-flex size-6 items-center justify-center rounded-full border transition-colors',
+                                      isExpanded
+                                        ? 'border-border/80 bg-muted/80 text-foreground'
+                                        : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/50',
+                                    )}
+                                  >
+                                    {isExpanded ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="py-3.5 px-4">
+                                  <div className="flex items-center gap-2.5">
+                                    <StockSymbolIcon symbol={art.symbol || art.companyName} size="xs" />
+                                    <span className="text-xs font-semibold tracking-tight text-foreground truncate max-w-[120px]">
+                                      {art.symbol || art.companyName || 'MARKET'}
+                                    </span>
+                                  </div>
+                                </TableCell>
+                                <TableCell className="py-3.5 px-4 font-medium text-foreground">
+                                  <div className="flex items-center justify-between gap-2 min-w-0">
+                                    <span className="line-clamp-1">{art.title}</span>
+                                    {(() => {
+                                      const detailQs = new URLSearchParams({
+                                        title: art.title,
+                                        date: art.pubdate || '',
+                                        symbol: art.symbol || art.companyName || '',
+                                        sector: art.sector || art.category || '',
+                                        summary: liveEventSummaries[art.id]?.summary || art.summary || '',
+                                        url: art.url || '',
+                                      });
+                                      return (
+                                        <a
+                                          href={`/news/detail?${detailQs.toString()}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          aria-label={`Open full details for ${art.title}`}
+                                          title="Open full details in new tab"
+                                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                                        >
+                                          <ExternalLink className="size-3" />
+                                        </a>
+                                      );
+                                    })()}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="py-3.5 px-4 text-right text-xs text-muted-foreground">
+                                  {art.sector || art.category || '—'}
+                                </TableCell>
+                                <TableCell className="py-3.5 px-5 text-right text-xs text-muted-foreground whitespace-nowrap">
+                                  {formatNewsPubdate(art.pubdate)}
+                                </TableCell>
+                              </TableRow>
+                              {isExpanded && (
+                                <TableRow className="border-b-0 border-t border-border/40 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent hover:bg-gradient-to-b hover:from-muted/55 hover:via-muted/25 hover:to-transparent font-sans">
+                                  <TableCell className="w-[48px] py-4 px-4 align-top" />
+                                  <TableCell colSpan={2} className="py-4 px-4 align-top">
+                                    <div className="flex max-w-2xl flex-col gap-1.5">
+                                      <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
+                                        Summary
+                                      </span>
+                                      {liveEventSummaries[art.id]?.loading ? (
+                                        <div className="flex flex-col gap-1.5 pt-0.5">
+                                          <Skeleton className="h-3.5 w-full" />
+                                          <Skeleton className="h-3.5 w-5/6" />
+                                          <Skeleton className="h-3.5 w-2/3" />
+                                        </div>
+                                      ) : (
+                                        <p className="text-[13px] leading-relaxed text-muted-foreground whitespace-normal font-sans">
+                                          {liveEventSummaries[art.id]?.summary || art.summary || art.title}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell colSpan={2} className="py-4 px-5 align-top text-right">
+                                    <div className="inline-flex items-start justify-end gap-2">
+                                      {(() => {
+                                        const detailQs = new URLSearchParams({
+                                          title: art.title,
+                                          date: art.pubdate || '',
+                                          symbol: art.symbol || art.companyName || '',
+                                          sector: art.sector || art.category || '',
+                                          summary: liveEventSummaries[art.id]?.summary || art.summary || '',
+                                          url: art.url || '',
+                                        });
+                                        return (
+                                          <a
+                                            href={`/news/detail?${detailQs.toString()}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            onClick={(e) => e.stopPropagation()}
+                                            aria-label={`Open full details for ${art.title}`}
+                                            title="Open full details in new tab"
+                                            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                                          >
+                                            <ExternalLink className="size-3.5" />
+                                          </a>
+                                        );
+                                      })()}
+                                      <div className="flex w-fit flex-wrap items-center divide-x divide-border/60 rounded-lg border border-border/70 bg-background/85 text-xs shadow-2xs backdrop-blur-xs text-left">
+                                        <div className="flex flex-col gap-1 px-3 py-2">
+                                          <span className="text-[11px] font-medium text-muted-foreground">
+                                            Company
+                                          </span>
+                                          {liveEventSummaries[art.id]?.loading ? (
+                                            <Skeleton className="h-4 w-24" />
+                                          ) : (
+                                            <span className="font-semibold text-foreground whitespace-nowrap max-w-[160px] truncate">
+                                              {liveEventSummaries[art.id]?.company || art.companyName || art.symbol || '—'}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-col gap-1 px-3 py-2">
+                                          <span className="text-[11px] font-medium text-muted-foreground">
+                                            Market Cap
+                                          </span>
+                                          {liveEventSummaries[art.id]?.loading ? (
+                                            <Skeleton className="h-4 w-16" />
+                                          ) : (
+                                            <span className="font-semibold text-foreground whitespace-nowrap">
+                                              {liveEventSummaries[art.id]?.marketCap || art.marketCap || '—'}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                ) : (
                 <Table>
-                  <TableHeader>
+                  <TableHeader className="sticky top-0 z-10 bg-card">
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-11 w-[48px] px-4 text-xs font-medium text-muted-foreground" />
+                      <TableHead className="h-11 w-[125px] px-4 text-xs font-medium text-muted-foreground">
+                        Time
+                      </TableHead>
                       <TableHead className="h-11 px-4 text-xs font-medium text-muted-foreground">
                         Event
+                      </TableHead>
+                      <TableHead className="h-11 w-[135px] px-3 text-left text-xs font-medium text-muted-foreground">
+                        Symbols
                       </TableHead>
                       <TableHead className="h-11 w-[150px] px-4 text-center text-xs font-medium text-muted-foreground">
                         Importance
@@ -1860,7 +2426,12 @@ export default function NewsView({ projectId }: { projectId: string }) {
                   </TableHeader>
                   <TableBody>
                     {(() => {
+                      const q = symbolQuery.trim().toLowerCase();
                       const visibleRows = calendarRows.filter((row) => {
+                        if (q) {
+                          const haystack = `${row.event} ${row.dateGroup} ${row.country} ${row.unit}`.toLowerCase();
+                          if (!haystack.includes(q)) return false;
+                        }
                         if (calImpacts.length > 0 && !calImpacts.includes(row.importance)) {
                           return false;
                         }
@@ -1875,9 +2446,13 @@ export default function NewsView({ projectId }: { projectId: string }) {
                             if (t < fromT || t > toT) return false;
                           }
                         }
-                        if (calCoverage === 'india') return row.coverage === 'india';
-                        if (calCoverage === 'us') return row.country === 'US';
-                        if (calCoverage === 'global') return row.coverage === 'global';
+                        if (selectedCountries.length > 0) {
+                          const code = (row.country || '').toUpperCase();
+                          const matchG20 =
+                            selectedCountries.includes('G20') && G20_COUNTRY_CODES.has(code);
+                          const matchExact = selectedCountries.includes(code);
+                          if (!matchG20 && !matchExact) return false;
+                        }
                         return true;
                       });
 
@@ -1889,11 +2464,24 @@ export default function NewsView({ projectId }: { projectId: string }) {
                       }
 
                       const entries = Array.from(grouped.entries());
+                      if (calendarLoading && calendarRows.length === 0) {
+                        return Array.from({ length: 8 }).map((_, i) => (
+                          <TableRow key={`cal-skel-${i}`} className="border-b-0">
+                            <TableCell className="py-3.5 px-4"><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
+                            <TableCell className="py-3.5 px-4"><Skeleton className="h-4 w-56" /></TableCell>
+                            <TableCell className="py-3.5 px-3"><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
+                            <TableCell className="py-3.5 px-4"><Skeleton className="mx-auto h-5 w-14" /></TableCell>
+                            <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
+                            <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
+                            <TableCell className="py-3.5 px-5"><Skeleton className="ml-auto h-4 w-10" /></TableCell>
+                          </TableRow>
+                        ));
+                      }
                       if (entries.length === 0) {
                         return (
                           <TableRow>
                             <TableCell
-                              colSpan={6}
+                              colSpan={7}
                               className="py-16 text-center text-sm text-muted-foreground"
                             >
                               No calendar events match the selected filters.
@@ -1912,9 +2500,9 @@ export default function NewsView({ projectId }: { projectId: string }) {
                         <React.Fragment key={dateLabel}>
                           {showNowDivider && hasUpcoming && (
                             <TableRow className="border-0 hover:bg-transparent">
-                              <TableCell colSpan={6} className="p-0">
+                              <TableCell colSpan={7} className="p-0">
                                 <div className="relative flex items-center px-4 py-1">
-                                  <span className="z-10 rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[10px] font-mono font-semibold tabular-nums text-violet-700 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                                   <span className="z-10 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-0.5 text-[11px] font-sans font-semibold tabular-nums text-violet-700 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300">
                                     {currentClockStr}
                                   </span>
                                   <div className="h-[1.5px] flex-1 bg-violet-400/70" />
@@ -1925,7 +2513,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
 
                           <TableRow className="border-b border-border/80 bg-transparent hover:bg-transparent">
                             <TableCell
-                              colSpan={6}
+                              colSpan={7}
                               className="pt-5 pb-2.5 pl-4 pr-5 text-xs font-medium tracking-tight text-muted-foreground"
                             >
                               <div className="flex items-center justify-between">
@@ -1937,13 +2525,41 @@ export default function NewsView({ projectId }: { projectId: string }) {
                             </TableCell>
                           </TableRow>
 
-                          {rows.map((row) => {
+                          {[...rows]
+                            .sort((a, b) => getCalendarEventMinutes(a.event) - getCalendarEventMinutes(b.event))
+                            .map((row) => {
                             const hasAlert = !!alertIds[row.id];
                             const isExpanded = !!expandedIds[row.id];
                             return (
                               <React.Fragment key={row.id}>
                                 <TableRow
-                                  onClick={() => toggleExpanded(row.id)}
+                                  onClick={() => {
+                                    const cleanTitle = row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
+                                    toggleExpanded(row.id);
+                                    if (!isExpanded && !liveEventSummaries[row.id]) {
+                                      setLiveEventSummaries((prev) => ({
+                                        ...prev,
+                                        [row.id]: { summary: '', loading: true },
+                                      }));
+                                      fetch(`/api/news/event-details?q=${encodeURIComponent(cleanTitle)}`)
+                                        .then((r) => (r.ok ? r.json() : null))
+                                        .then((data) => {
+                                          setLiveEventSummaries((prev) => ({
+                                            ...prev,
+                                            [row.id]: {
+                                              summary: typeof data?.summary === 'string' ? data.summary : '',
+                                              loading: false,
+                                            },
+                                          }));
+                                        })
+                                        .catch(() => {
+                                          setLiveEventSummaries((prev) => ({
+                                            ...prev,
+                                            [row.id]: { summary: '', loading: false },
+                                          }));
+                                        });
+                                    }
+                                  }}
                                   className={cn(
                                     'border-b-0 cursor-pointer text-[13px] transition-colors font-sans',
                                     isExpanded
@@ -1951,30 +2567,37 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                       : 'hover:bg-muted/30',
                                   )}
                                 >
-                                  <TableCell className="w-[48px] py-3.5 px-4">
-                                    <span
-                                      className={cn(
-                                        'inline-flex size-5 items-center justify-center rounded-md transition-colors',
-                                        isExpanded
-                                          ? 'bg-foreground/10 text-foreground'
-                                          : 'text-muted-foreground',
-                                      )}
-                                    >
-                                      {isExpanded ? (
-                                        <Minus className="size-3.5" />
-                                      ) : (
-                                        <Plus className="size-3.5" />
-                                      )}
-                                    </span>
+                                  <TableCell className="w-[125px] py-3.5 px-4">
+                                    <div className="flex items-center gap-2.5">
+                                      <span
+                                        className={cn(
+                                          'inline-flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors',
+                                          isExpanded
+                                            ? 'border-border/80 bg-muted/80 text-foreground'
+                                            : 'border-border/60 bg-background/80 text-muted-foreground hover:bg-muted/50',
+                                        )}
+                                      >
+                                        {isExpanded ? (
+                                          <Minus className="size-3.5" />
+                                        ) : (
+                                          <Plus className="size-3.5" />
+                                        )}
+                                      </span>
+                                      <span className="text-xs font-medium tabular-nums text-muted-foreground whitespace-nowrap">
+                                        {row.time && row.time !== '-' ? row.time : 'NA'}
+                                      </span>
+                                    </div>
                                   </TableCell>
 
                                   <TableCell className="py-3.5 px-4 font-medium tracking-tight text-foreground font-sans">
                                     <div className="flex items-center justify-between gap-3">
-                                      <span className="truncate">{row.event}</span>
+                                      <span className="truncate">
+                                        {row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim()}
+                                      </span>
                                       {row.upcoming && (
                                         <Button
                                           type="button"
-                                          variant={hasAlert ? 'secondary' : 'outline'}
+                                          variant={hasAlert ? 'secondary' : 'ghost'}
                                           size="xs"
                                           onClick={(e) => {
                                             e.stopPropagation();
@@ -1986,10 +2609,11 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                               ? `Scheduled alert for ${row.event}`
                                               : `Schedule alert for ${row.event}`
                                           }
+                                          title={hasAlert ? 'Alert scheduled (click to manage)' : 'Schedule alert'}
                                           className={cn(
                                             'h-7 shrink-0 gap-1.5 px-2 cursor-pointer transition-colors',
                                             hasAlert
-                                              ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
+                                              ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300'
                                               : 'text-muted-foreground hover:text-foreground',
                                           )}
                                         >
@@ -2004,6 +2628,53 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                         </Button>
                                       )}
                                     </div>
+                                  </TableCell>
+
+                                  <TableCell
+                                    className="w-[155px] py-3.5 px-3"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {(() => {
+                                      const cleanEv = row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
+                                      const cached = affectedSymbolsCache[cleanEv];
+                                      if (!cached || cached.loading) {
+                                        return <Skeleton className="h-5 w-20 rounded-full" />;
+                                      }
+                                      const syms = cached.symbols.map((s) => s.symbol);
+                                      if (syms.length === 0) {
+                                        return <span className="text-xs text-muted-foreground">NA</span>;
+                                      }
+                                      const totalCount = cached.totalCount;
+                                      const visibleSyms = syms.slice(0, 3);
+                                      const extraCount = Math.max(0, totalCount - visibleSyms.length);
+                                      const extraLabel =
+                                        extraCount >= 1000 ? '1000+' : extraCount > 0 ? `+${extraCount}` : '';
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setAffectedViewRow(row);
+                                          }}
+                                          title="Click to open affected symbols table"
+                                          className="inline-flex items-center -space-x-1.5 rounded-full py-0.5 pr-1 hover:bg-muted/50 transition-colors cursor-pointer"
+                                        >
+                                          {visibleSyms.map((sym) => (
+                                            <span
+                                              key={sym}
+                                              className="rounded-full ring-2 ring-background"
+                                            >
+                                              <StockSymbolIcon symbol={sym} size="xs" />
+                                            </span>
+                                          ))}
+                                          {extraLabel && (
+                                            <span className="z-10 inline-flex h-5 items-center justify-center rounded-full border border-border/70 bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground ring-2 ring-background">
+                                              {extraLabel}
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })()}
                                   </TableCell>
 
                                   <TableCell className="py-3.5 px-4 text-center">
@@ -2049,55 +2720,93 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                 </TableRow>
 
                                 {isExpanded && (
-                                  <TableRow className="border-b-0 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent hover:bg-gradient-to-b hover:from-muted/55 hover:via-muted/25 hover:to-transparent dark:from-muted/40 dark:via-muted/15 dark:to-transparent font-sans">
-                                    <TableCell colSpan={6} className="p-0">
-                                      <div className="flex flex-col gap-3 border-t border-border/40 py-4 pl-[56px] pr-5">
-                                        <div className="flex max-w-3xl flex-col gap-1">
-                                          <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
-                                            Summary
-                                          </span>
+                                  <TableRow className="border-b-0 border-t border-border/40 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent hover:bg-gradient-to-b hover:from-muted/55 hover:via-muted/25 hover:to-transparent dark:from-muted/40 dark:via-muted/15 dark:to-transparent font-sans">
+                                    <TableCell className="w-[125px] py-4 px-4 align-top" />
+                                    <TableCell className="py-4 px-4 align-top">
+                                      <div className="flex max-w-xl flex-col gap-1.5">
+                                        <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
+                                          Summary
+                                        </span>
+                                        {liveEventSummaries[row.id]?.loading ? (
+                                          <div className="flex flex-col gap-1.5 pt-0.5">
+                                            <Skeleton className="h-3.5 w-full" />
+                                            <Skeleton className="h-3.5 w-5/6" />
+                                            <Skeleton className="h-3.5 w-2/3" />
+                                          </div>
+                                        ) : (
                                           <p className="text-[13px] leading-relaxed text-muted-foreground whitespace-normal font-sans">
-                                            {getCalendarEventSummary(row.event, row.unit)}
+                                            {liveEventSummaries[row.id]?.summary || 'NA'}
                                           </p>
+                                        )}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="w-[135px] py-4 px-3 align-top" />
+                                    <TableCell className="w-[150px] py-4 px-4 align-top text-center">
+                                      <div className="inline-flex flex-col items-center gap-0.5 text-xs">
+                                        <span className="text-[11px] font-medium text-muted-foreground">
+                                          Previous
+                                        </span>
+                                        <span className="font-semibold tabular-nums text-foreground whitespace-nowrap">
+                                          {row.previous}
+                                          {row.unit ? ` ${row.unit}` : ''}
+                                        </span>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="w-[120px] py-4 px-4 align-top text-right">
+                                      <div className="inline-flex flex-col items-end gap-0.5 text-xs">
+                                        <span className="text-[11px] font-medium text-muted-foreground">
+                                          Actual
+                                        </span>
+                                        <span
+                                          className={cn(
+                                            'font-semibold tabular-nums whitespace-nowrap',
+                                            row.actual !== '-' && row.actualTone === 'positive'
+                                              ? 'text-emerald-600 dark:text-emerald-400'
+                                              : row.actual !== '-' && row.actualTone === 'negative'
+                                                ? 'text-rose-600 dark:text-rose-400'
+                                                : 'text-foreground',
+                                          )}
+                                        >
+                                          {row.actual}
+                                          {row.actual !== '-' && row.unit ? ` ${row.unit}` : ''}
+                                        </span>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell colSpan={2} className="py-4 px-5 align-top text-right">
+                                      <div className="inline-flex items-start justify-end gap-2.5 text-xs">
+                                        <div className="inline-flex flex-col items-end gap-0.5">
+                                          <span className="text-[11px] font-medium text-muted-foreground">
+                                            Release Date
+                                          </span>
+                                          <span className="font-medium text-foreground whitespace-nowrap">
+                                            {dateLabel}
+                                          </span>
                                         </div>
-
-                                        <div className="flex w-fit flex-wrap items-center divide-x divide-border/60 rounded-lg border border-border/70 bg-background/85 text-xs shadow-2xs backdrop-blur-xs">
-                                          <div className="flex flex-col gap-0.5 px-4 py-2">
-                                            <span className="text-[11px] font-medium text-muted-foreground">
-                                              Previous
-                                            </span>
-                                            <span className="font-semibold tabular-nums text-foreground">
-                                              {row.previous}
-                                              {row.unit ? ` ${row.unit}` : ''}
-                                            </span>
-                                          </div>
-                                          <div className="flex flex-col gap-0.5 px-4 py-2">
-                                            <span className="text-[11px] font-medium text-muted-foreground">
-                                              Actual
-                                            </span>
-                                            <span
-                                              className={cn(
-                                                'font-semibold tabular-nums',
-                                                row.actual !== '-' && row.actualTone === 'positive'
-                                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                                  : row.actual !== '-' && row.actualTone === 'negative'
-                                                    ? 'text-rose-600 dark:text-rose-400'
-                                                    : 'text-foreground',
-                                              )}
+                                        {(() => {
+                                          const cleanTitle = row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
+                                          const detailQs = new URLSearchParams({
+                                            title: cleanTitle,
+                                            date: dateLabel,
+                                            importance: row.importance,
+                                            previous: row.previous,
+                                            actual: row.actual,
+                                            unit: row.unit || '',
+                                            summary: liveEventSummaries[row.id]?.summary || '',
+                                          });
+                                          return (
+                                            <a
+                                              href={`/news/detail?${detailQs.toString()}`}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              onClick={(e) => e.stopPropagation()}
+                                              aria-label={`Open full details for ${cleanTitle}`}
+                                              title="Open full details in new tab"
+                                              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
                                             >
-                                              {row.actual}
-                                              {row.actual !== '-' && row.unit ? ` ${row.unit}` : ''}
-                                            </span>
-                                          </div>
-                                          <div className="flex flex-col gap-0.5 px-4 py-2">
-                                            <span className="text-[11px] font-medium text-muted-foreground">
-                                              Release Date
-                                            </span>
-                                            <span className="font-medium text-foreground whitespace-nowrap">
-                                              {dateLabel}
-                                            </span>
-                                          </div>
-                                        </div>
+                                              <ExternalLink className="size-3.5" />
+                                            </a>
+                                          );
+                                        })()}
                                       </div>
                                     </TableCell>
                                   </TableRow>
@@ -2111,9 +2820,9 @@ export default function NewsView({ projectId }: { projectId: string }) {
                     })()}
                   </TableBody>
                 </Table>
+                )}
               </div>
             </div>
-        )}
       </div>
 
       {/* 2-Step Software Confirmation & Remove Alert Dialog */}
@@ -2140,7 +2849,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Release Schedule</span>
                     <span className="font-medium text-foreground">
-                      {pendingAlertRow.dateGroup} · 09:00 IST
+                      {pendingAlertRow.dateGroup}
                     </span>
                   </div>
                 </div>
@@ -2220,7 +2929,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                           previous: row.previous,
                           actual: row.actual,
                           unit: row.unit,
-                          releaseDate: `${row.dateGroup} · 09:00 IST (Asia/Kolkata)`,
+                          releaseDate: pendingAlertRow.dateGroup,
                         }),
                       });
                     } catch {}

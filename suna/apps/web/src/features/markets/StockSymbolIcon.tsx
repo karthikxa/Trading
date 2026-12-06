@@ -4,9 +4,13 @@ import React, { useState } from 'react';
 import { cn } from '@kortix/ui';
 import { Landmark, Cpu, Dna, Gem, Globe, Flame } from 'lucide-react';
 import indianStocksSvg from './indian-stocks-svg.json';
+import worldStocksSvg from './world-stocks-svg.json';
 
 const INDIAN_STOCK_LOGOID_MAP = new Map<string, string>();
 const INDIAN_STOCK_NAME_MAP = new Map<string, string>();
+const WORLD_STOCK_SYMBOLS = (worldStocksSvg as { symbols: Record<string, string>; names: Record<string, string> }).symbols || {};
+const WORLD_STOCK_NAMES = (worldStocksSvg as { symbols: Record<string, string>; names: Record<string, string> }).names || {};
+const REMOTE_LOGOID_CACHE = new Map<string, string | null>();
 for (const entry of indianStocksSvg as Array<{ symbol: string; name: string; logoid: string | null }>) {
   if (entry.symbol && entry.logoid) {
     INDIAN_STOCK_LOGOID_MAP.set(entry.symbol.toUpperCase(), entry.logoid);
@@ -241,13 +245,22 @@ export const StockSymbolIcon = React.memo(function StockSymbolIcon({
     }
     const known = TRADINGVIEW_KNOWN_LOGOS[cleanSym] || TRADINGVIEW_KNOWN_LOGOS[cleanSym.replace(/\s+/g, '')];
     if (known) return known;
-    const cleanNoLtd = cleanSym.replace(/\s+LIMITED$|\s+LTD\.?$/i, '').trim();
+    const cleanNoLtd = cleanSym.replace(/\s+LIMITED$|\s+LTD\.?$|\s+INC\.?$|\s+CORP\.?$/i, '').trim();
     const indianLogoid =
       INDIAN_STOCK_LOGOID_MAP.get(cleanSym) ||
       INDIAN_STOCK_LOGOID_MAP.get(cleanSym.replace(/\s+/g, '')) ||
       INDIAN_STOCK_NAME_MAP.get(cleanSym) ||
       INDIAN_STOCK_NAME_MAP.get(cleanNoLtd);
-    return indianLogoid ? `https://s3-symbol-logo.tradingview.com/${indianLogoid}--big.svg` : null;
+    if (indianLogoid) return `https://s3-symbol-logo.tradingview.com/${indianLogoid}--big.svg`;
+
+    const worldLogoid =
+      WORLD_STOCK_SYMBOLS[cleanSym] ||
+      WORLD_STOCK_SYMBOLS[cleanSym.replace(/\s+/g, '')] ||
+      WORLD_STOCK_NAMES[cleanSym] ||
+      WORLD_STOCK_NAMES[cleanNoLtd] ||
+      REMOTE_LOGOID_CACHE.get(cleanSym) ||
+      null;
+    return worldLogoid ? `https://s3-symbol-logo.tradingview.com/${worldLogoid}--big.svg` : null;
   }, [logoid, cleanSym]);
 
   const [currentSrc, setCurrentSrc] = useState<string | null>(primaryUrl);
@@ -256,7 +269,25 @@ export const StockSymbolIcon = React.memo(function StockSymbolIcon({
   React.useEffect(() => {
     setCurrentSrc(primaryUrl);
     setHasError(false);
-  }, [primaryUrl]);
+    if (primaryUrl || !cleanSym || cleanSym.length < 2) return;
+    if (REMOTE_LOGOID_CACHE.has(cleanSym)) return;
+
+    let active = true;
+    fetch(`/api/markets/symbol-logo?symbol=${encodeURIComponent(cleanSym)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const lid = typeof data?.logoid === 'string' && data.logoid ? data.logoid : null;
+        REMOTE_LOGOID_CACHE.set(cleanSym, lid);
+        if (active && lid) {
+          setCurrentSrc(`https://s3-symbol-logo.tradingview.com/${lid}--big.svg`);
+          setHasError(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [primaryUrl, cleanSym]);
 
   const handleImageError = () => {
     if (currentSrc && currentSrc.includes('--big.svg')) {
