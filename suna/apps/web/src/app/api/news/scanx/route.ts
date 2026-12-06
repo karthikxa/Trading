@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAggregatedProviderArticles } from '@/lib/news/providers';
 
 export interface ScanxArticleItem {
   id: string;
@@ -226,9 +227,14 @@ export async function GET(req: NextRequest) {
         ]
       : [category];
 
-    const [batches, tvArticles] = await Promise.all([
+    const [batches, tvArticles, providerArticles] = await Promise.all([
       Promise.all(categoriesToFetch.map((cat) => fetchCategoryArticles(cat))),
       symbolFilter ? fetchTradingViewSymbolNews(symbolFilter) : Promise.resolve([]),
+      fetchAggregatedProviderArticles(
+        symbolFilter
+          ? ['reuters', 'marketwatch', 'dow-jones', 'sharecast', 'dpa-afx', 'businesswire', 'moneycontrol', 'cnbc-tv18', 'tradingview', 'seeking-alpha']
+          : [category],
+      ),
     ]);
     const seen = new Set<string>();
     const merged: ScanxArticleItem[] = [];
@@ -256,14 +262,29 @@ export async function GET(req: NextRequest) {
       ? tvArticles.filter((tv) => tv.symbol.toLowerCase() === symbolFilter)
       : tvArticles;
 
+    const providerFiltered = symbolFilter
+      ? providerArticles.filter(
+          (p) =>
+            p.symbol.toLowerCase() === symbolFilter ||
+            Boolean(wordBoundaryRegex?.test(p.title)) ||
+            Boolean(wordBoundaryRegex?.test(p.summary)),
+        )
+      : providerArticles;
+
     const titleSeen = new Set<string>(scanxFiltered.map((a) => a.title.toLowerCase()));
     const combined = [...scanxFiltered];
-    for (const tv of tvExact) {
-      const key = tv.title.toLowerCase();
+    for (const item of [...tvExact, ...providerFiltered]) {
+      const key = item.title.toLowerCase();
       if (titleSeen.has(key)) continue;
       titleSeen.add(key);
-      combined.push(tv);
+      combined.push(item);
     }
+
+    combined.sort((a, b) => {
+      const ta = Date.parse(a.pubdate || '') || 0;
+      const tb = Date.parse(b.pubdate || '') || 0;
+      return tb - ta;
+    });
 
     return NextResponse.json({
       source: symbolFilter

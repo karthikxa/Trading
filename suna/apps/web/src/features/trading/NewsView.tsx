@@ -272,6 +272,26 @@ function CountryFlagIcon({ code, className }: { code: string; className?: string
   );
 }
 
+const PROVIDER_ITEMS = [
+  { id: 'reuters', label: 'Reuters' },
+  { id: 'marketwatch', label: 'MarketWatch' },
+  { id: 'dow-jones', label: 'Dow Jones Newswires' },
+  { id: 'sharecast', label: 'ShareCast' },
+  { id: 'dpa-afx', label: 'dpa-AFX' },
+  { id: 'businesswire', label: 'BusinessWire' },
+  { id: 'moneycontrol', label: 'Moneycontrol' },
+  { id: 'cnbc-tv18', label: 'CNBC TV18' },
+  { id: 'tradingview', label: 'TradingView' },
+  { id: 'seeking-alpha', label: 'Seeking Alpha' },
+] as const;
+
+const TOP_SECTION_CATEGORIES = [
+  { id: 'overview', label: 'Overview', isProviderFeed: true },
+  { id: 'corporate-activity', label: 'Corporate activity', isProviderFeed: true },
+  { id: 'crypto', label: 'Crypto', isProviderFeed: true },
+  { id: 'economics', label: 'Economics', isProviderFeed: true },
+] as const;
+
 const SCANX_CATEGORIES = [
   { id: 'latest-news', label: 'Latest' },
   { id: 'stocks', label: 'Stocks' },
@@ -968,6 +988,14 @@ function parseCalendarDateLabel(label: string): Date | null {
   return startOfDay(parsed);
 }
 
+function cleanEventName(raw: string): string {
+  return String(raw || '')
+    .replace(/\s*\bRemind\s+me\b\s*/gi, '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function formatNewsPubdate(raw: string): string {
   const s = (raw || '').trim();
   if (!s) return '—';
@@ -1184,15 +1212,21 @@ export default function NewsView({ projectId }: { projectId: string }) {
       id: string;
       dateGroup: string;
       time?: string;
+      timestampMs?: number;
       event: string;
       importance: ImpactLevel;
       coverage?: 'india' | 'global';
       country?: string;
       previous: string;
       actual: string;
+      forecast?: string;
       actualTone?: 'positive' | 'negative' | 'neutral';
       unit: string;
       upcoming?: boolean;
+      relatedSymbols?: string[];
+      comment?: string;
+      source?: string;
+      sourceUrl?: string;
     }>
   >([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
@@ -1203,6 +1237,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
   const [calCoverage, setCalCoverage] = useState<'india' | 'us' | 'global' | 'all'>('india');
   const [scanxCategory, setScanxCategory] = useState<string>('latest-news');
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [activeProvider, setActiveProvider] = useState<string | null>(null);
   const [scanxArticles, setScanxArticles] = useState<ScanxArticle[]>([]);
   const [scanxLoading, setScanxLoading] = useState(false);
   const [symbolQuery, setSymbolQuery] = useState('');
@@ -1257,45 +1292,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [viewMode]);
 
-  // Prefetch real affected symbol counts once per unique event so +count never jumps on click
-  useEffect(() => {
-    const uniqueEvents = Array.from(
-      new Set(
-        calendarRows
-          .map((r) => r.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim())
-          .filter(Boolean),
-      ),
-    );
-    for (const cleanEv of uniqueEvents) {
-      if (affectedSymbolsCache[cleanEv]) continue;
-      setAffectedSymbolsCache((prev) => {
-        if (prev[cleanEv]) return prev;
-        return {
-          ...prev,
-          [cleanEv]: { loading: true, totalCount: 0, symbols: [] },
-        };
-      });
-      fetch(`/api/news/affected-symbols?event=${encodeURIComponent(cleanEv)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          setAffectedSymbolsCache((prev) => ({
-            ...prev,
-            [cleanEv]: {
-              loading: false,
-              totalCount: typeof data?.totalCount === 'number' ? data.totalCount : 0,
-              symbols: Array.isArray(data?.symbols) ? data.symbols : [],
-            },
-          }));
-        })
-        .catch(() => {
-          setAffectedSymbolsCache((prev) => ({
-            ...prev,
-            [cleanEv]: { loading: false, totalCount: 0, symbols: [] },
-          }));
-        });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarRows]);
+  // Only use explicit relatedSymbols from the upstream feed; never guess or cap at 25
 
   useEffect(() => {
     let active = true;
@@ -1320,52 +1317,20 @@ export default function NewsView({ projectId }: { projectId: string }) {
     };
   }, [refreshTick]);
 
-  // Prefetch real affected symbol counts once per unique event so +count never jumps on click
-  useEffect(() => {
-    const uniqueEvents = Array.from(
-      new Set(
-        calendarRows
-          .map((r) => r.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim())
-          .filter(Boolean),
-      ),
-    );
-    for (const cleanEv of uniqueEvents) {
-      if (affectedSymbolsCache[cleanEv]) continue;
-      setAffectedSymbolsCache((prev) => {
-        if (prev[cleanEv]) return prev;
-        return {
-          ...prev,
-          [cleanEv]: { loading: true, totalCount: 0, symbols: [] },
-        };
-      });
-      fetch(`/api/news/affected-symbols?event=${encodeURIComponent(cleanEv)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          setAffectedSymbolsCache((prev) => ({
-            ...prev,
-            [cleanEv]: {
-              loading: false,
-              totalCount: typeof data?.totalCount === 'number' ? data.totalCount : 0,
-              symbols: Array.isArray(data?.symbols) ? data.symbols : [],
-            },
-          }));
-        })
-        .catch(() => {
-          setAffectedSymbolsCache((prev) => ({
-            ...prev,
-            [cleanEv]: { loading: false, totalCount: 0, symbols: [] },
-          }));
-        });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarRows]);
+  // Only use explicit relatedSymbols from the upstream feed; never guess or cap at 25
 
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
       setScanxLoading(true);
       const q = symbolQuery.trim();
-      const url = `/api/news/scanx?category=${encodeURIComponent(scanxCategory)}${q ? `&symbol=${encodeURIComponent(q)}` : ''}`;
+      const isTopFeed = TOP_SECTION_CATEGORIES.some((c) => c.id === activeCategory);
+      const url = activeProvider
+        ? `/api/news/providers?provider=${encodeURIComponent(activeProvider)}`
+        : isTopFeed && activeCategory
+          ? `/api/news/providers?provider=${encodeURIComponent(activeCategory)}`
+          : `/api/news/scanx?category=${encodeURIComponent(scanxCategory)}${q ? `&symbol=${encodeURIComponent(q)}` : ''}`;
+      fetch(url)
       fetch(url)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -1382,7 +1347,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [scanxCategory, symbolQuery, refreshTick]);
+  }, [scanxCategory, activeCategory, activeProvider, symbolQuery, refreshTick]);
 
   const today = useMemo(() => startOfDay(nowTime), [nowTime]);
 
@@ -1590,6 +1555,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                 const hasActiveFilters =
                   Boolean(symbolQuery.trim()) ||
                   Boolean(activeCategory) ||
+                  Boolean(activeProvider) ||
                   calImpacts.length < 3 ||
                   !(selectedCountries.length === 1 && selectedCountries[0] === 'IN') ||
                   Boolean(calDateRange?.from);
@@ -1672,6 +1638,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                             onClick={() => {
                               setSymbolQuery('');
                               setActiveCategory(null);
+                              setActiveProvider(null);
                               setCalImpacts(['High', 'Medium', 'Low']);
                               setSelectedCountries(['IN']);
                               setCalDateRange(undefined);
@@ -1928,7 +1895,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                           )}
                         </div>
                         <div className="flex flex-col gap-1">
-                          {SCANX_CATEGORIES.map((cat) => {
+                          {[...TOP_SECTION_CATEGORIES, ...SCANX_CATEGORIES].map((cat) => {
                             const isActive = activeCategory === cat.id;
                             return (
                               <label
@@ -1938,6 +1905,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                 <Checkbox
                                   checked={isActive}
                                   onCheckedChange={() => {
+                                    setActiveProvider(null);
                                     if (isActive) {
                                       setActiveCategory(null);
                                     } else {
@@ -1977,11 +1945,6 @@ export default function NewsView({ projectId }: { projectId: string }) {
                         {affectedViewRow.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim()}
                       </span>
                     </div>
-                  </div>
-                )}
-                {(calendarLoading || scanxLoading) && !affectedViewRow && (
-                  <div className="flex items-center justify-end border-b border-border/50 px-4 py-1.5">
-                    <span className="text-[11px] text-muted-foreground">Syncing…</span>
                   </div>
                 )}
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
@@ -2186,7 +2149,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                       </Table>
                     );
                   })()
-                ) : activeCategory || symbolQuery.trim().length > 0 ? (
+                ) : activeCategory || activeProvider || symbolQuery.trim().length > 0 ? (
                   <Table>
                     <TableHeader className="sticky top-0 z-10 bg-card">
                       <TableRow className="hover:bg-transparent">
@@ -2401,25 +2364,25 @@ export default function NewsView({ projectId }: { projectId: string }) {
                 <Table>
                   <TableHeader className="sticky top-0 z-10 bg-card">
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="h-11 w-[125px] px-4 text-xs font-medium text-muted-foreground">
+                      <TableHead className="h-11 w-[72px] sm:w-[125px] px-2 sm:px-4 text-xs font-medium text-muted-foreground">
                         Time
                       </TableHead>
-                      <TableHead className="h-11 px-4 text-xs font-medium text-muted-foreground">
+                      <TableHead className="h-11 px-2 sm:px-4 text-xs font-medium text-muted-foreground">
                         Event
                       </TableHead>
-                      <TableHead className="h-11 w-[135px] px-3 text-left text-xs font-medium text-muted-foreground">
-                        Symbols
-                      </TableHead>
-                      <TableHead className="h-11 w-[150px] px-4 text-center text-xs font-medium text-muted-foreground">
+                      <TableHead className="h-11 w-[78px] sm:w-[120px] px-2 sm:px-4 text-center text-xs font-medium text-muted-foreground">
                         Importance
                       </TableHead>
-                      <TableHead className="h-11 w-[120px] px-4 text-right text-xs font-medium text-muted-foreground">
+                      <TableHead className="hidden sm:table-cell h-11 w-[95px] px-3 text-right text-xs font-medium text-muted-foreground">
                         Previous
                       </TableHead>
-                      <TableHead className="h-11 w-[120px] px-4 text-right text-xs font-medium text-muted-foreground">
+                      <TableHead className="hidden lg:table-cell h-11 w-[95px] px-3 text-right text-xs font-medium text-muted-foreground">
+                        Forecast
+                      </TableHead>
+                      <TableHead className="h-11 w-[68px] sm:w-[95px] px-2 sm:px-3 text-right text-xs font-medium text-muted-foreground">
                         Actual
                       </TableHead>
-                      <TableHead className="h-11 w-[110px] px-5 text-right text-xs font-medium text-muted-foreground">
+                      <TableHead className="hidden md:table-cell h-11 w-[80px] px-3 text-right text-xs font-medium text-muted-foreground">
                         Unit
                       </TableHead>
                     </TableRow>
@@ -2465,15 +2428,15 @@ export default function NewsView({ projectId }: { projectId: string }) {
 
                       const entries = Array.from(grouped.entries());
                       if (calendarLoading && calendarRows.length === 0) {
-                        return Array.from({ length: 8 }).map((_, i) => (
+                        return Array.from({ length: 16 }).map((_, i) => (
                           <TableRow key={`cal-skel-${i}`} className="border-b-0">
                             <TableCell className="py-3.5 px-4"><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
                             <TableCell className="py-3.5 px-4"><Skeleton className="h-4 w-56" /></TableCell>
-                            <TableCell className="py-3.5 px-3"><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
                             <TableCell className="py-3.5 px-4"><Skeleton className="mx-auto h-5 w-14" /></TableCell>
-                            <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
-                            <TableCell className="py-3.5 px-4"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
-                            <TableCell className="py-3.5 px-5"><Skeleton className="ml-auto h-4 w-10" /></TableCell>
+                            <TableCell className="hidden sm:table-cell py-3.5 px-3"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
+                            <TableCell className="hidden lg:table-cell py-3.5 px-3"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
+                            <TableCell className="py-3.5 px-3"><Skeleton className="ml-auto h-4 w-12" /></TableCell>
+                            <TableCell className="hidden md:table-cell py-3.5 px-3"><Skeleton className="ml-auto h-4 w-10" /></TableCell>
                           </TableRow>
                         ));
                       }
@@ -2526,7 +2489,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                           </TableRow>
 
                           {[...rows]
-                            .sort((a, b) => getCalendarEventMinutes(a.event) - getCalendarEventMinutes(b.event))
+                            .sort((a, b) => (a.timestampMs ?? 0) - (b.timestampMs ?? 0))
                             .map((row) => {
                             const hasAlert = !!alertIds[row.id];
                             const isExpanded = !!expandedIds[row.id];
@@ -2567,8 +2530,8 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                       : 'hover:bg-muted/30',
                                   )}
                                 >
-                                  <TableCell className="w-[125px] py-3.5 px-4">
-                                    <div className="flex items-center gap-2.5">
+                                  <TableCell className="w-[72px] sm:w-[125px] py-3.5 px-2 sm:px-4">
+                                    <div className="flex items-center gap-1.5 sm:gap-2.5">
                                       <span
                                         className={cn(
                                           'inline-flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors',
@@ -2583,16 +2546,16 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                           <Plus className="size-3.5" />
                                         )}
                                       </span>
-                                      <span className="text-xs font-medium tabular-nums text-muted-foreground whitespace-nowrap">
+                                      <span className="text-[11px] sm:text-xs font-medium tabular-nums text-muted-foreground whitespace-nowrap">
                                         {row.time && row.time !== '-' ? row.time : 'NA'}
                                       </span>
                                     </div>
                                   </TableCell>
 
-                                  <TableCell className="py-3.5 px-4 font-medium tracking-tight text-foreground font-sans">
-                                    <div className="flex items-center justify-between gap-3">
+                                  <TableCell className="py-3.5 px-2 sm:px-4 font-medium tracking-tight text-foreground font-sans">
+                                    <div className="flex items-center justify-between gap-2 sm:gap-3">
                                       <span className="truncate">
-                                        {row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim()}
+                                        {cleanEventName(row.event)}
                                       </span>
                                       {row.upcoming && (
                                         <Button
@@ -2630,54 +2593,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                     </div>
                                   </TableCell>
 
-                                  <TableCell
-                                    className="w-[155px] py-3.5 px-3"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    {(() => {
-                                      const cleanEv = row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
-                                      const cached = affectedSymbolsCache[cleanEv];
-                                      if (!cached || cached.loading) {
-                                        return <Skeleton className="h-5 w-20 rounded-full" />;
-                                      }
-                                      const syms = cached.symbols.map((s) => s.symbol);
-                                      if (syms.length === 0) {
-                                        return <span className="text-xs text-muted-foreground">NA</span>;
-                                      }
-                                      const totalCount = cached.totalCount;
-                                      const visibleSyms = syms.slice(0, 3);
-                                      const extraCount = Math.max(0, totalCount - visibleSyms.length);
-                                      const extraLabel =
-                                        extraCount >= 1000 ? '1000+' : extraCount > 0 ? `+${extraCount}` : '';
-                                      return (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setAffectedViewRow(row);
-                                          }}
-                                          title="Click to open affected symbols table"
-                                          className="inline-flex items-center -space-x-1.5 rounded-full py-0.5 pr-1 hover:bg-muted/50 transition-colors cursor-pointer"
-                                        >
-                                          {visibleSyms.map((sym) => (
-                                            <span
-                                              key={sym}
-                                              className="rounded-full ring-2 ring-background"
-                                            >
-                                              <StockSymbolIcon symbol={sym} size="xs" />
-                                            </span>
-                                          ))}
-                                          {extraLabel && (
-                                            <span className="z-10 inline-flex h-5 items-center justify-center rounded-full border border-border/70 bg-muted px-1.5 text-[10px] font-semibold text-muted-foreground ring-2 ring-background">
-                                              {extraLabel}
-                                            </span>
-                                          )}
-                                        </button>
-                                      );
-                                    })()}
-                                  </TableCell>
-
-                                  <TableCell className="py-3.5 px-4 text-center">
+                                  <TableCell className="py-3.5 px-2 sm:px-4 text-center">
                                     <Badge
                                       variant={
                                         row.importance === 'High'
@@ -2696,11 +2612,15 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                     </Badge>
                                   </TableCell>
 
-                                  <TableCell className="py-3.5 px-4 text-right tabular-nums text-foreground">
+                                  <TableCell className="hidden sm:table-cell py-3.5 px-3 text-right tabular-nums text-foreground">
                                     {row.previous}
                                   </TableCell>
 
-                                  <TableCell className="py-3.5 px-4 text-right tabular-nums font-medium">
+                                  <TableCell className="hidden lg:table-cell py-3.5 px-3 text-right tabular-nums text-muted-foreground">
+                                    {row.forecast || '-'}
+                                  </TableCell>
+
+                                  <TableCell className="py-3.5 px-2 sm:px-3 text-right tabular-nums font-medium">
                                     {row.actual !== '-' && row.actualTone === 'positive' ? (
                                       <Badge variant="success" className="px-2 py-0.5 normal-case">
                                         {row.actual}
@@ -2714,20 +2634,20 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                     )}
                                   </TableCell>
 
-                                  <TableCell className="py-3.5 px-5 text-right text-muted-foreground">
-                                    {row.unit}
+                                  <TableCell className="hidden md:table-cell py-3.5 px-3 text-right text-muted-foreground">
+                                    {row.unit || '-'}
                                   </TableCell>
                                 </TableRow>
 
                                 {isExpanded && (
                                   <TableRow className="border-b-0 border-t border-border/40 bg-gradient-to-b from-muted/55 via-muted/25 to-transparent hover:bg-gradient-to-b hover:from-muted/55 hover:via-muted/25 hover:to-transparent dark:from-muted/40 dark:via-muted/15 dark:to-transparent font-sans">
-                                    <TableCell className="w-[125px] py-4 px-4 align-top" />
-                                    <TableCell className="py-4 px-4 align-top">
+                                    <TableCell className="hidden sm:table-cell w-[125px] py-4 px-4 align-top" />
+                                    <TableCell className="py-4 px-2 sm:px-4 align-top">
                                       <div className="flex max-w-xl flex-col gap-1.5">
                                         <span className="text-[11px] font-semibold uppercase tracking-wider text-foreground/75">
-                                          Summary
+                                          Comment / Summary
                                         </span>
-                                        {liveEventSummaries[row.id]?.loading ? (
+                                        {liveEventSummaries[row.id]?.loading && !row.comment ? (
                                           <div className="flex flex-col gap-1.5 pt-0.5">
                                             <Skeleton className="h-3.5 w-full" />
                                             <Skeleton className="h-3.5 w-5/6" />
@@ -2735,13 +2655,12 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                           </div>
                                         ) : (
                                           <p className="text-[13px] leading-relaxed text-muted-foreground whitespace-normal font-sans">
-                                            {liveEventSummaries[row.id]?.summary || 'NA'}
+                                            {row.comment || liveEventSummaries[row.id]?.summary || 'NA'}
                                           </p>
                                         )}
                                       </div>
                                     </TableCell>
-                                    <TableCell className="w-[135px] py-4 px-3 align-top" />
-                                    <TableCell className="w-[150px] py-4 px-4 align-top text-center">
+                                    <TableCell className="py-4 px-2 sm:px-4 align-top text-center">
                                       <div className="inline-flex flex-col items-center gap-0.5 text-xs">
                                         <span className="text-[11px] font-medium text-muted-foreground">
                                           Previous
@@ -2752,7 +2671,18 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                         </span>
                                       </div>
                                     </TableCell>
-                                    <TableCell className="w-[120px] py-4 px-4 align-top text-right">
+                                    <TableCell className="hidden sm:table-cell py-4 px-3 align-top text-right">
+                                      <div className="inline-flex flex-col items-end gap-0.5 text-xs">
+                                        <span className="text-[11px] font-medium text-muted-foreground">
+                                          Forecast
+                                        </span>
+                                        <span className="font-semibold tabular-nums text-foreground whitespace-nowrap">
+                                          {row.forecast || '-'}
+                                          {row.forecast && row.forecast !== '-' && row.unit ? ` ${row.unit}` : ''}
+                                        </span>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="py-4 px-2 sm:px-3 align-top text-right">
                                       <div className="inline-flex flex-col items-end gap-0.5 text-xs">
                                         <span className="text-[11px] font-medium text-muted-foreground">
                                           Actual
@@ -2772,7 +2702,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                         </span>
                                       </div>
                                     </TableCell>
-                                    <TableCell colSpan={2} className="py-4 px-5 align-top text-right">
+                                    <TableCell colSpan={2} className="py-4 px-4 align-top text-right">
                                       <div className="inline-flex items-start justify-end gap-2.5 text-xs">
                                         <div className="inline-flex flex-col items-end gap-0.5">
                                           <span className="text-[11px] font-medium text-muted-foreground">
@@ -2791,7 +2721,8 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                             previous: row.previous,
                                             actual: row.actual,
                                             unit: row.unit || '',
-                                            summary: liveEventSummaries[row.id]?.summary || '',
+                                            summary: row.comment || liveEventSummaries[row.id]?.summary || '',
+                                            url: row.sourceUrl || '',
                                           });
                                           return (
                                             <a

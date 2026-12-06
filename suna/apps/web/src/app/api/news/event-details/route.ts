@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAggregatedProviderArticles } from '@/lib/news/providers';
 
 export interface EventDetailArticle {
   title: string;
@@ -109,8 +110,10 @@ async function fetchDuckDuckGoSummary(query: string): Promise<{ summary: string;
 
 async function fetchGoogleNewsRss(query: string): Promise<EventDetailArticle[]> {
   try {
+    const providerSites =
+      '(site:reuters.com OR site:marketwatch.com OR site:moneycontrol.com OR site:cnbctv18.com OR site:tradingview.com OR site:seekingalpha.com OR site:businesswire.com OR site:sharecast.com)';
     const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
-      `${query} India market OR economy`,
+      `${query} ${providerSites}`,
     )}&hl=en-IN&gl=IN&ceid=IN:en`;
     const res = await fetch(rssUrl, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -203,16 +206,55 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ summary: '', sourceUrl: '', stock: null, articles: [] });
   }
 
-  const [wiki, ddg, news, stock] = await Promise.all([
+  const [wiki, ddg, news, stock, providerBatch] = await Promise.all([
     symbol ? fetchWikipediaSummary(`${symbol} bank OR company`) : Promise.resolve(null),
     symbol ? fetchDuckDuckGoSummary(`${symbol} stock`) : Promise.resolve(null),
-    fetchGoogleNewsRss(symbol ? `${symbol} ${q !== symbol ? q : 'stock news'}` : query),
+    fetchGoogleNewsRss(symbol ? `${symbol} ${q !== symbol ? q : 'stock'}` : query),
     symbol ? fetchStockSnapshot(symbol) : Promise.resolve(null),
+    fetchAggregatedProviderArticles([
+      'reuters',
+      'marketwatch',
+      'dow-jones',
+      'sharecast',
+      'dpa-afx',
+      'businesswire',
+      'moneycontrol',
+      'cnbc-tv18',
+      'tradingview',
+      'seeking-alpha',
+    ]),
   ]);
 
+  const queryWords = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2);
+  const matchingProviderArticles: EventDetailArticle[] = providerBatch
+    .filter((p) => {
+      const hay = `${p.title} ${p.summary}`.toLowerCase();
+      return symbol
+        ? hay.includes(symbol.toLowerCase()) || p.symbol.toLowerCase() === symbol.toLowerCase()
+        : queryWords.some((w) => hay.includes(w));
+    })
+    .slice(0, 6)
+    .map((p) => ({
+      title: p.title,
+      source: p.sector || p.category,
+      pubdate: p.pubdate,
+      url: p.url,
+    }));
+
+  const seenUrls = new Set<string>();
+  const combinedArticles: EventDetailArticle[] = [];
+  for (const a of [...matchingProviderArticles, ...news]) {
+    if (!a.title || seenUrls.has(a.title.toLowerCase())) continue;
+    seenUrls.add(a.title.toLowerCase());
+    combinedArticles.push(a);
+  }
+
   const rawNewsSummary =
-    news.length > 0
-      ? news
+    combinedArticles.length > 0
+      ? combinedArticles
           .slice(0, 3)
           .map((n) => n.title.replace(/\s*-\s*[^-]+$/, '').trim())
           .join('. ') + '.'
@@ -221,13 +263,16 @@ export async function GET(req: NextRequest) {
   const summary =
     (symbol ? ddg?.summary || wiki?.summary || rawNewsSummary : rawNewsSummary || ddg?.summary || wiki?.summary) || '';
 
-  const sourceUrl = (symbol ? ddg?.url || wiki?.url || news[0]?.url : news[0]?.url || ddg?.url || wiki?.url) || '';
+  const sourceUrl =
+    (symbol
+      ? ddg?.url || wiki?.url || combinedArticles[0]?.url
+      : combinedArticles[0]?.url || ddg?.url || wiki?.url) || '';
 
   return NextResponse.json({
     query,
     summary,
     sourceUrl,
     stock,
-    articles: news,
+    articles: combinedArticles.slice(0, 10),
   });
 }

@@ -297,7 +297,7 @@ function AuthCardForm({
   mobileSsoEmail,
   callbackError,
 }: {
-  callbackError: boolean;
+  callbackError: string | null;
   returnUrl: string;
   mobileCallbackState: string | null;
   /** Address the mobile app sent with `sso=1`: SSO starts for it on mount. */
@@ -331,7 +331,7 @@ function AuthCardForm({
   const submitInFlight = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(
     callbackError === 'unauthorized_email'
-      ? 'Access denied. Only balunithyapriya@gmail.com and sruti9018@gmail.com are permitted.'
+      ? 'Access restricted. Your account does not have permission to access this company workspace. Please sign in with an authorized account or contact your administrator.'
       : callbackError
         ? tI18nComplete.raw('text301fe0058472')
         : null,
@@ -1484,7 +1484,12 @@ function AuthContent() {
   return (
     <AuthFrame footerVariant="continue">
       <AuthCardForm
-        callbackError={searchParams.get('expired') === 'true' || searchParams.has('error') || searchParams.has('error_code')}
+        callbackError={
+          searchParams.get('error') ||
+          (searchParams.get('expired') === 'true' || searchParams.has('error_code')
+            ? 'expired'
+            : null)
+        }
         returnUrl={returnUrl}
         mobileCallbackState={mobileCallbackState}
         // Wait for the session check: an existing session goes to the app
