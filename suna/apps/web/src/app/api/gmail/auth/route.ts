@@ -7,8 +7,9 @@ export async function GET(req: NextRequest) {
   }
 
   const origin = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
-  const redirectUri = `${origin.replace(/\/+$/, '')}/api/gmail/callback`;
+  const redirectUri = `${origin.replace(/\/+$/, '')}/auth/callback`;
   const loginHint = process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com';
+  const state = Buffer.from(JSON.stringify({ gmailConnect: true }), 'utf-8').toString('base64url');
 
   const params = new URLSearchParams({
     client_id: clientId,
@@ -16,8 +17,9 @@ export async function GET(req: NextRequest) {
     response_type: 'code',
     scope: 'https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email',
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: 'select_account consent',
     login_hint: loginHint,
+    state,
   });
 
   return NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);

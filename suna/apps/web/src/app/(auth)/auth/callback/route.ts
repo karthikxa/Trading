@@ -1,5 +1,6 @@
 import { accountHasAppAccess } from '@/lib/auth/account-access';
 import { isAllowedDashboardEmail } from '@/lib/auth/allowed-emails';
+import { saveGmailToken } from '@/lib/email/kortix-gmail';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
   isInviteReturnUrl,
@@ -87,8 +88,8 @@ export async function GET(request: NextRequest) {
     try {
       const parsedState = JSON.parse(
         Buffer.from(rawState, 'base64url').toString('utf-8'),
-      ) as { directGoogle?: boolean; returnUrl?: string };
-      if (parsedState?.directGoogle) {
+      ) as { directGoogle?: boolean; gmailConnect?: boolean; returnUrl?: string };
+      if (parsedState?.directGoogle || parsedState?.gmailConnect) {
         const clientId = process.env.GOOGLE_CLIENT_ID;
         const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
         if (!clientId || !clientSecret) {
@@ -130,6 +131,24 @@ export async function GET(request: NextRequest) {
           name?: string;
           picture?: string;
         };
+
+        if (parsedState?.gmailConnect) {
+          const requiredSender = (process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com')
+            .trim()
+            .toLowerCase();
+          if ((profile.email || '').trim().toLowerCase() !== requiredSender) {
+            return NextResponse.redirect(
+              `${baseUrl}/projects/trading?tab=news&gmail=wrong_account&expected=${encodeURIComponent(requiredSender)}`,
+            );
+          }
+          saveGmailToken({
+            email: profile.email || requiredSender,
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
+            expiry_date: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : undefined,
+          });
+          return NextResponse.redirect(`${baseUrl}/projects/trading?tab=news&gmail=connected`);
+        }
 
         if (!isAllowedDashboardEmail(profile.email)) {
           return NextResponse.redirect(`${baseUrl}/auth?error=unauthorized_email`);

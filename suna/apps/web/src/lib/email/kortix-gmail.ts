@@ -49,6 +49,10 @@ export async function getValidGmailAccessToken(): Promise<{
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const requiredFrom = (process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com').trim().toLowerCase();
+  if (stored.email && stored.email.trim().toLowerCase() !== requiredFrom) {
+    return null;
+  }
   const fromEmail = process.env.GMAIL_FROM_EMAIL || stored.email || 'zedaiofficials@gmail.com';
 
   if (stored.access_token && (!stored.expiry_date || stored.expiry_date > Date.now() + 60_000)) {
@@ -107,25 +111,26 @@ export function renderKortixEmailHtml(params: {
   const font =
     "ui-sans-serif, -apple-system, 'Segoe UI', 'Helvetica Neue', 'Noto Sans', sans-serif";
   const rowsHtml = params.rows?.length
-    ? `<div style="background:#ffffff;border-radius:8px;padding:16px 20px;margin:0 0 16px;border:1px solid #e2e2e2;">
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:8px;padding:16px 20px;margin:0 0 16px;border:1px solid #e2e2e2;border-collapse:separate;">
         ${params.rows
-          .map((r, i) => {
-            const valColor =
-              r.tone === 'positive'
-                ? '#199338'
-                : r.tone === 'negative'
-                  ? '#f14b4c'
-                  : r.tone === 'warning'
-                    ? '#d18b19'
-                    : '#1f1f1f';
-            const borderTop = i > 0 ? 'border-top:1px solid #e2e2e2;padding-top:10px;margin-top:10px;' : '';
-            return `<div style="display:flex;justify-content:space-between;align-items:center;${borderTop}${font}font-size:14px;line-height:20px;">
-              <span style="color:#666666;">${escapeHtml(r.label)}</span>
-              <span style="color:${valColor};font-weight:600;float:right;">${escapeHtml(r.value)}</span>
-            </div>`;
-          })
-          .join('')}
-      </div>`
+      .map((r, i) => {
+        const valColor =
+          r.tone === 'positive'
+            ? '#199338'
+            : r.tone === 'negative'
+              ? '#f14b4c'
+              : r.tone === 'warning'
+                ? '#d18b19'
+                : '#1f1f1f';
+        const borderTop = i > 0 ? 'border-top:1px solid #e2e2e2;padding-top:10px;' : '';
+        const padBottom = i < (params.rows?.length || 0) - 1 ? 'padding-bottom:10px;' : '';
+        return `<tr>
+              <td style="${borderTop}${padBottom}${font}font-size:14px;line-height:20px;color:#666666;text-align:left;">${escapeHtml(r.label)}</td>
+              <td style="${borderTop}${padBottom}${font}font-size:14px;line-height:20px;color:${valColor};font-weight:600;text-align:right;">${escapeHtml(r.value)}</td>
+            </tr>`;
+      })
+      .join('')}
+      </table>`
     : '';
 
   return `<!DOCTYPE html>
@@ -149,25 +154,23 @@ export function renderKortixEmailHtml(params: {
           ${escapeHtml(params.lead)}
         </p>
         ${rowsHtml}
-        ${
-          params.detail
-            ? `<p style="font-family:${font};font-size:14px;line-height:22px;font-weight:400;color:#666666;margin:0 0 20px;">${escapeHtml(params.detail)}</p>`
-            : ''
-        }
+        ${params.detail
+      ? `<p style="font-family:${font};font-size:14px;line-height:22px;font-weight:400;color:#666666;margin:0 0 20px;">${escapeHtml(params.detail)}</p>`
+      : ''
+    }
         <div style="margin:24px 0 8px;">
           <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;background-color:#1f1f1f;color:#ffffff;padding:12px 20px;border-radius:8px;font-family:${font};font-size:15px;line-height:20px;font-weight:500;text-decoration:none;text-align:center;">
             ${escapeHtml(params.ctaLabel)}
           </a>
         </div>
-        ${
-          params.note
-            ? `<p style="font-family:${font};font-size:13px;line-height:20px;font-weight:400;color:#666666;margin:20px 0 0;">${escapeHtml(params.note)}</p>`
-            : ''
-        }
+        ${params.note
+      ? `<p style="font-family:${font};font-size:13px;line-height:20px;font-weight:400;color:#666666;margin:20px 0 0;">${escapeHtml(params.note)}</p>`
+      : ''
+    }
       </div>
       <div style="padding:32px 0 16px;text-align:center;">
         <p style="margin:0;color:#666666;font-family:${font};font-size:12px;line-height:18px;">
-          Zed Trading Desk – Automated Market &amp; News Alerts
+          Kortix CompanyOS – the open-source operating system for your company
         </p>
       </div>
     </div>
@@ -192,7 +195,7 @@ export async function sendGmailMessage(params: {
   }
 
   const rawLines = [
-    `From: Zed Trading Desk <${auth.fromEmail}>`,
+    `From: Kortix <${auth.fromEmail}>`,
     `To: ${params.to}`,
     `Subject: =?UTF-8?B?${Buffer.from(params.subject, 'utf-8').toString('base64')}?=`,
     'MIME-Version: 1.0',

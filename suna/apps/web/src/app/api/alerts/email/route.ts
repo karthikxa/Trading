@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ALLOWED_DASHBOARD_EMAILS } from '@/lib/auth/allowed-emails';
 import {
   readGmailToken,
   renderKortixEmailHtml,
@@ -16,8 +17,9 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json().catch(() => ({}))) as {
-      type?: 'test' | 'news' | 'price';
+      type?: 'test' | 'news' | 'price' | 'invite';
       to?: string;
+      broadcast?: boolean;
       event?: string;
       importance?: string;
       previous?: string;
@@ -41,7 +43,12 @@ export async function POST(req: NextRequest) {
       } catch {}
     }
 
-    const to = (body.to || recipientFromCookie || 'balunithyapriya@gmail.com').trim();
+    const recipients = body.to
+      ? [body.to.trim()]
+      : body.broadcast || !recipientFromCookie
+        ? [...ALLOWED_DASHBOARD_EMAILS]
+        : [recipientFromCookie.trim()];
+    const to = recipients[0];
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
       req.nextUrl.origin ||
@@ -92,6 +99,20 @@ export async function POST(req: NextRequest) {
         ctaUrl: `${baseUrl}/projects/trading?tab=chart&symbol=${encodeURIComponent(symbol)}`,
         note: 'Automated stock price alert from your Kortix Trading Desk.',
       });
+    } else if (body.type === 'invite') {
+      subject = 'You are invited to Kortix Trading Desk';
+      html = renderKortixEmailHtml({
+        title: 'Workspace Invitation',
+        lead: 'You have been invited to access the Kortix Trading Desk workspace.',
+        rows: [
+          { label: 'Account', value: to },
+          { label: 'Sender', value: 'zedaiofficials@gmail.com' },
+          { label: 'Access', value: 'Authorized', tone: 'positive' },
+        ],
+        ctaLabel: 'Sign In to Workspace',
+        ctaUrl: `${baseUrl}/auth`,
+        note: 'Sent from your company service mailbox (zedaiofficials@gmail.com).',
+      });
     } else {
       subject = 'Kortix Trading Desk — Gmail Alert Test';
       html = renderKortixEmailHtml({
@@ -110,11 +131,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const result = await sendGmailMessage({ to, subject, html });
-    if (!result.ok) {
-      return NextResponse.json(result, { status: result.needsAuth ? 401 : 500 });
+    const results = await Promise.all(
+      recipients.map((recipient) => sendGmailMessage({ to: recipient, subject, html })),
+    );
+    const failed = results.find((r) => !r.ok);
+    if (failed) {
+      return NextResponse.json(failed, { status: failed.needsAuth ? 401 : 500 });
     }
-    return NextResponse.json({ ok: true, id: result.id, to, subject });
+    return NextResponse.json({
+      ok: true,
+      id: results[0]?.id,
+      from: 'zedaiofficials@gmail.com',
+      to: recipients,
+      subject,
+    });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : 'Failed to send email' },
