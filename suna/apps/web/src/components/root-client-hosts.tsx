@@ -10,12 +10,14 @@
  * not split these: every client reference still shipped in the layout entry.
  */
 
-// Not dynamic itself: one store subscription that loads the heavy dialog body
-// on the first open. A deep import, so the root chunk does not pull the files barrel.
-import { FilePreviewHost } from '@kortix/ui/files';
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import dynamic from 'next/dynamic';
 import { useSyncExternalStore } from 'react';
+
+const FilePreviewHost = dynamic(
+  () => import('@kortix/ui/files').then((mod) => mod.FilePreviewHost),
+  { ssr: false },
+);
 
 const Analytics = dynamic(() => import('@vercel/analytics/react').then((mod) => mod.Analytics), {
   ssr: false,

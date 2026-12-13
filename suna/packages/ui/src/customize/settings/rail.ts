@@ -286,7 +286,7 @@ export function railGroups(...args: [] | [SettingsRailTranslator]): readonly Rai
  * `capabilities/project-settings/project-settings-sections.ts` instead.
  */
 export function railItemForTab(
-  tab: SettingsTab,
+  tab: RailItem['tab'],
   ...args: [] | [SettingsRailTranslator]
 ): RailItem | undefined {
   for (const group of railGroups(...args)) {

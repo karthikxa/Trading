@@ -1,11 +1,21 @@
 import nextCoreWebVitals from 'eslint-config-next/core-web-vitals';
 import nextTypescript from 'eslint-config-next/typescript';
 import navContract from './no-router-push-for-static-href.mjs';
+
+const nextReactHooksPlugin = nextCoreWebVitals.find((cfg) => cfg?.plugins?.['react-hooks'])?.plugins?.[
+  'react-hooks'
+];
+const JS_TS_FILES = ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'];
+
 export const sharedConfig = [
   ...nextCoreWebVitals,
   ...nextTypescript,
   {
-    plugins: { 'nav-contract': navContract },
+    files: JS_TS_FILES,
+    plugins: {
+      'nav-contract': navContract,
+      ...(nextReactHooksPlugin ? { 'react-hooks': nextReactHooksPlugin } : {}),
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
@@ -65,6 +75,8 @@ export const sharedConfig = [
        react-hooks/preserve-manual-memoization (21), react-hooks/purity (16),
        react-hooks/static-components (11), react-hooks/immutability (10),
        react-hooks/set-state-in-render (10), react-hooks/use-memo (2). */
+    files: JS_TS_FILES,
+    ...(nextReactHooksPlugin ? { plugins: { 'react-hooks': nextReactHooksPlugin } } : {}),
     rules: {
       'react-hooks/set-state-in-effect': 'warn',
       'react-hooks/refs': 'warn',

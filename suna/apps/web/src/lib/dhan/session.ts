@@ -1,5 +1,12 @@
 import { cookies } from 'next/headers';
 import crypto from 'node:crypto';
+import type { NextRequest } from 'next/server';
+import {
+  DHAN_CONN_ID_COOKIE,
+  resolveDhanCallerScope,
+  type DhanCallerScope,
+} from '@/lib/auth/caller';
+import { getSessionSecret } from '@/lib/auth/session-signing';
 import {
   getDhanConnectionRecord,
   markDhanDisconnected,
@@ -20,23 +27,14 @@ export interface DhanSession {
   name?: string;
   authMethod?: DhanAuthMethod;
   connectedAt?: string;
-}
-
-const RUNTIME_FALLBACK_SEED =
-  process.env.SESSION_SECRET ||
-  process.env.API_KEY_SECRET ||
-  process.env.DHAN_APP_SECRET ||
-  process.env.DHAN_TOTP_SECRET ||
-  'eb34eed3:592b81bb-0819-4982-be86-ac7b5983bdfe';
-
-const g = globalThis as unknown as { __dhanSessionFallbackSeed?: string };
-if (!g.__dhanSessionFallbackSeed) {
-  g.__dhanSessionFallbackSeed = RUNTIME_FALLBACK_SEED;
+  userId?: string;
+  scopeKey?: string;
+  connectionId?: string;
+  projectId?: string;
 }
 
 function getKey(): Buffer {
-  const secret = process.env.SESSION_SECRET || g.__dhanSessionFallbackSeed!;
-  return crypto.createHash('sha256').update(secret).digest();
+  return crypto.createHash('sha256').update(getSessionSecret()).digest();
 }
 
 function seal(obj: unknown): string {
@@ -56,6 +54,31 @@ function unseal<T>(token: string): T | null {
     return JSON.parse(dec) as T;
   } catch {
     return null;
+  }
+}
+
+function isDhanCallerScope(value: unknown): value is DhanCallerScope {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'scopeKey' in value &&
+      'connectionId' in value &&
+      'projectId' in value,
+  );
+}
+
+async function readCookieValue(
+  name: string,
+  req?: NextRequest | Request,
+): Promise<string | undefined> {
+  if (req && 'cookies' in req && typeof req.cookies?.get === 'function') {
+    return req.cookies.get(name)?.value;
+  }
+  try {
+    const store = await cookies();
+    return store.get(name)?.value;
+  } catch {
+    return undefined;
   }
 }
 
@@ -81,8 +104,17 @@ export function parseExpiryMs(expiryTime?: string): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-export async function saveSession(session: DhanSession): Promise<void> {
-  const cookieStore = await cookies();
+export async function saveSession(
+  session: DhanSession,
+  scopeOrReq?: DhanCallerScope | NextRequest | Request,
+): Promise<DhanSession> {
+  const scope = isDhanCallerScope(scopeOrReq)
+    ? scopeOrReq
+    : await resolveDhanCallerScope(scopeOrReq, {
+        projectId: session.projectId || 'trading',
+        mintIfMissing: true,
+      });
+
   const connectedAt = session.connectedAt || new Date().toISOString();
   const connectedMs = new Date(connectedAt).getTime();
   const exact24hIso = new Date((Number.isNaN(connectedMs) ? Date.now() : connectedMs) + TWENTY_FOUR_HOURS_MS).toISOString();
@@ -97,21 +129,42 @@ export async function saveSession(session: DhanSession): Promise<void> {
     ...session,
     connectedAt,
     expiryTime: new Date(effectiveExpMs).toISOString(),
+    projectId: scope.projectId,
+    userId: scope.userId,
+    scopeKey: scope.scopeKey,
+    connectionId: scope.connectionId,
   };
 
-  cookieStore.set(SESSION_COOKIE, seal(payload), {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 60 * 60 * 24,
-  });
+  try {
+    const cookieStore = await cookies();
+    cookieStore.set(SESSION_COOKIE, seal(payload), {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 60 * 60 * 24,
+    });
 
-  // Explicit login clears any previous disconnect marker
-  cookieStore.delete({ name: DISCONNECTED_COOKIE, path: '/' });
+    if (scope.mintConnId) {
+      cookieStore.set(DHAN_CONN_ID_COOKIE, scope.mintConnId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+
+    // Explicit login clears any previous disconnect marker
+    cookieStore.delete({ name: DISCONNECTED_COOKIE, path: '/' });
+  } catch {
+    // Non-cookie request context (e.g. background task)
+  }
 
   await upsertDhanConnection({
-    projectId: 'trading',
+    projectId: scope.projectId,
+    userId: scope.userId,
+    connectionId: scope.connectionId,
     clientId: payload.clientId,
     name: payload.name,
     authMethod: payload.authMethod || 'totp',
@@ -119,22 +172,35 @@ export async function saveSession(session: DhanSession): Promise<void> {
     expiresAt: payload.expiryTime,
   });
 
-  // Start unattended historical journal backfill as soon as the connector is
-  // connected. It continues independently of the Journal page being open.
-  void import('./journal-backfill').then(({ startDhanJournalBackfill }) => startDhanJournalBackfill()).catch(() => {});
+  // Start unattended historical journal backfill as soon as the connector is connected.
+  void import('./journal-backfill').then(({ startDhanJournalBackfill }) => startDhanJournalBackfill(payload)).catch(() => {});
+
+  return payload;
 }
 
-export async function getSession(): Promise<DhanSession | null> {
-  const cookieStore = await cookies();
-  if (cookieStore.get(DISCONNECTED_COOKIE)?.value === '1') {
+export async function getSession(
+  scopeOrReq?: DhanCallerScope | NextRequest | Request,
+): Promise<DhanSession | null> {
+  const req = isDhanCallerScope(scopeOrReq) ? undefined : scopeOrReq;
+  const scope = isDhanCallerScope(scopeOrReq)
+    ? scopeOrReq
+    : await resolveDhanCallerScope(req);
+
+  const disconnectedFlag = await readCookieValue(DISCONNECTED_COOKIE, req);
+  if (disconnectedFlag === '1') {
     return null;
   }
 
-  const raw = cookieStore.get(SESSION_COOKIE)?.value;
+  const raw = await readCookieValue(SESSION_COOKIE, req);
   if (!raw) return null;
 
   const session = unseal<DhanSession>(raw);
   if (!session || !session.accessToken || !session.clientId) return null;
+
+  // Enforce strict per-caller isolation: never accept another user's cookie
+  if (scope.userId && session.userId && session.userId !== scope.userId) {
+    return null;
+  }
 
   const now = Date.now();
 
@@ -142,19 +208,19 @@ export async function getSession(): Promise<DhanSession | null> {
   if (session.connectedAt) {
     const connMs = new Date(session.connectedAt).getTime();
     if (!Number.isNaN(connMs) && now >= connMs + TWENTY_FOUR_HOURS_MS) {
-      await markDhanDisconnected('trading', 'expired');
+      await markDhanDisconnected(scope, 'expired');
       return null;
     }
   }
 
   const expMs = parseExpiryMs(session.expiryTime);
   if (expMs !== null && now >= expMs) {
-    await markDhanDisconnected('trading', 'expired');
+    await markDhanDisconnected(scope, 'expired');
     return null;
   }
 
   // Verify against Supabase DB state (handles remote disconnect / 24h expiry)
-  const dbRecord = await getDhanConnectionRecord('trading');
+  const dbRecord = await getDhanConnectionRecord(scope);
   if (dbRecord && dbRecord.status !== 'active') {
     return null;
   }
@@ -162,34 +228,48 @@ export async function getSession(): Promise<DhanSession | null> {
   return session;
 }
 
-export async function clearSession(markDisconnected = false): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.delete({ name: SESSION_COOKIE, path: '/' });
-  if (markDisconnected) {
-    cookieStore.set(DISCONNECTED_COOKIE, '1', {
-      httpOnly: true,
-      sameSite: 'lax',
-      path: '/',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 60 * 60 * 24 * 30,
-    });
+export async function clearSession(
+  markDisconnected = false,
+  scopeOrReq?: DhanCallerScope | NextRequest | Request,
+): Promise<void> {
+  const req = isDhanCallerScope(scopeOrReq) ? undefined : scopeOrReq;
+  const scope = isDhanCallerScope(scopeOrReq)
+    ? scopeOrReq
+    : await resolveDhanCallerScope(req);
+
+  try {
+    const cookieStore = await cookies();
+    cookieStore.delete({ name: SESSION_COOKIE, path: '/' });
+    if (markDisconnected) {
+      cookieStore.set(DISCONNECTED_COOKIE, '1', {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+  } catch {
+    // Non-cookie request context
   }
-  await markDhanDisconnected('trading', markDisconnected ? 'disconnected' : 'expired');
+
+  await markDhanDisconnected(scope, markDisconnected ? 'disconnected' : 'expired');
 }
 
-export async function isExplicitlyDisconnected(): Promise<boolean> {
-  const cookieStore = await cookies();
-  return cookieStore.get(DISCONNECTED_COOKIE)?.value === '1';
+export async function isExplicitlyDisconnected(
+  req?: NextRequest | Request,
+): Promise<boolean> {
+  return (await readCookieValue(DISCONNECTED_COOKIE, req)) === '1';
 }
 
 export function getDhanEnvCapabilities() {
   const hasAutoAuthEnv = Boolean(
     process.env.DHAN_CLIENT_ID?.trim() &&
       process.env.DHAN_PIN?.trim() &&
-      process.env.DHAN_TOTP_SECRET?.trim()
+      process.env.DHAN_TOTP_SECRET?.trim(),
   );
   const hasConsentEnv = Boolean(
-    process.env.DHAN_APP_ID?.trim() && process.env.DHAN_APP_SECRET?.trim()
+    process.env.DHAN_APP_ID?.trim() && process.env.DHAN_APP_SECRET?.trim(),
   );
   return {
     hasAutoAuthEnv,

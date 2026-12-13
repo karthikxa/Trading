@@ -23,8 +23,13 @@ import { Button } from '@kortix-components/button';
 import { Card } from '@kortix-components/card';
 import { Badge } from '@kortix-components/badge';
 import { formatSimpleTime } from '@/features/trading/dhanOrdersSync';
-import { saveJournalTrade } from './storage';
-import { setManualChartCaptureLock } from './chartSnapshot';
+import { saveJournalTrade, uploadChartImage } from './storage';
+import {
+  captureTradeTimeframeSnapshots,
+  isManualChartCaptureLocked,
+  setManualChartCaptureLock,
+} from './chartSnapshot';
+import { resolveTradeSecurity } from './dhanSync';
 
 function AlertCircleFilled({ className = 'size-3.5' }: { className?: string }) {
   return (
@@ -52,6 +57,7 @@ interface TradeDetailViewProps {
   onDelete: (id: string) => Promise<void>;
   onEdit: (trade: JournalTrade) => void;
   onNavigateTrade: (nextTrade: JournalTrade) => void;
+  onTradeUpdated?: (trade: JournalTrade) => void;
 }
 
 export function TradeDetailView({
@@ -61,6 +67,7 @@ export function TradeDetailView({
   onDelete,
   onEdit,
   onNavigateTrade,
+  onTradeUpdated,
 }: TradeDetailViewProps) {
   const [currentTrade, setCurrentTrade] = useState<JournalTrade>(trade);
   const [lightboxImage, setLightboxImage] = useState<{
@@ -75,6 +82,7 @@ export function TradeDetailView({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
   const [isFocusMode, setIsFocusMode] = useState(false);
+  const [autoCapturingCharts, setAutoCapturingCharts] = useState(false);
 
   // Keep synced with incoming trade prop when navigating Previous / Next or after Edit
   useEffect(() => {
@@ -82,6 +90,78 @@ export function TradeDetailView({
     setConfirmDelete(false);
     setDeleteError(null);
   }, [trade]);
+
+  // Auto-capture missing HTF / MTF / LTF chart snapshots when opening a trade without charts
+  useEffect(() => {
+    const needHtf = !trade.chartHtf && !isManualChartCaptureLocked(trade.id, 'htf');
+    const needMtf = !trade.chartMtf && !isManualChartCaptureLocked(trade.id, 'mtf');
+    const needLtf = !trade.chartLtf && !isManualChartCaptureLocked(trade.id, 'ltf');
+    if (!needHtf && !needMtf && !needLtf) return;
+
+    const resolved = resolveTradeSecurity(trade);
+    const securityId = resolved.securityId || trade.instrument;
+    if (!securityId) return;
+
+    let cancelled = false;
+    setAutoCapturingCharts(true);
+
+    void (async () => {
+      try {
+        const snapshots = await captureTradeTimeframeSnapshots({
+          symbol: trade.instrument,
+          securityId,
+          exchangeSegment: resolved.exchangeSegment || trade.exchangeSegment || 'NSE_EQ',
+          direction: trade.direction,
+          entryPrice: trade.entryPrice,
+          exitPrice: trade.exitPrice,
+          stopLoss: trade.stopLoss,
+          takeProfit: trade.takeProfit,
+          entryDate: trade.entryDate,
+          entryTime: trade.entryTime,
+          exitDate: trade.exitDate,
+          isOpen: trade.isOpen,
+        });
+        if (cancelled) return;
+
+        const tryUpload = async (dataUrl: string | undefined, tf: 'htf' | 'mtf' | 'ltf') => {
+          if (!dataUrl) return undefined;
+          try {
+            const res = await fetch(dataUrl);
+            const blob = await res.blob();
+            const file = new File([blob], `${trade.id}-${tf}.webp`, { type: blob.type || 'image/webp' });
+            return (await uploadChartImage(file, tf)) || dataUrl;
+          } catch {
+            return dataUrl;
+          }
+        };
+
+        const [htf, mtf, ltf] = await Promise.all([
+          needHtf ? tryUpload(snapshots.chartHtf, 'htf') : Promise.resolve(undefined),
+          needMtf ? tryUpload(snapshots.chartMtf, 'mtf') : Promise.resolve(undefined),
+          needLtf ? tryUpload(snapshots.chartLtf, 'ltf') : Promise.resolve(undefined),
+        ]);
+        if (cancelled || (!htf && !mtf && !ltf)) return;
+
+        const updated: JournalTrade = {
+          ...trade,
+          securityId: trade.securityId || resolved.securityId,
+          exchangeSegment: trade.exchangeSegment || resolved.exchangeSegment,
+          chartHtf: trade.chartHtf || htf,
+          chartMtf: trade.chartMtf || mtf,
+          chartLtf: trade.chartLtf || ltf,
+        };
+        setCurrentTrade(updated);
+        onTradeUpdated?.(updated);
+        void saveJournalTrade(updated, updated.projectId);
+      } finally {
+        if (!cancelled) setAutoCapturingCharts(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [trade.id]);
 
   // Pagination
   const currentIndex = allTrades.findIndex((t) => t.id === currentTrade.id);
@@ -197,7 +277,9 @@ export function TradeDetailView({
       ) : (
         <div className="border border-dashed border-zinc-200 bg-zinc-50/50 rounded-xl flex flex-col items-center justify-center text-center aspect-[4/3] select-none">
           <ImageOff className="size-4.5 text-zinc-300 mb-1.5" />
-          <span className="text-[11px] text-zinc-400 font-medium">No {label} chart</span>
+          <span className="text-[11px] text-zinc-400 font-medium">
+            {autoCapturingCharts ? `Generating ${label} chart…` : `No ${label} chart`}
+          </span>
         </div>
       )}
     </div>

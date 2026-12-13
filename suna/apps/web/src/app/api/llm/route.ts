@@ -1,64 +1,83 @@
 import { NextResponse } from 'next/server';
+import {
+  DEFAULT_RENDER_LLM_BASE_URL,
+  invokeRenderChatCompletion,
+  isZedModelAlias,
+  resolveUpstreamModel,
+  type ChatCompletionMessage,
+} from '@/lib/llm/render-llm';
 
 export const dynamic = 'force-dynamic';
 
+// Canonical Render LLM upstream: https://server-llm-1.onrender.com (model: zed -> auto)
+const RENDER_LLM_ORIGIN = DEFAULT_RENDER_LLM_BASE_URL || 'https://server-llm-1.onrender.com';
+
+function normalizeMessages(body: Record<string, unknown>): ChatCompletionMessage[] {
+  if (Array.isArray(body.messages) && body.messages.length > 0) {
+    return body.messages
+      .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+      .map((m): ChatCompletionMessage => ({
+        role:
+          m.role === 'system' || m.role === 'assistant'
+            ? m.role
+            : 'user',
+        content: typeof m.content === 'string' ? m.content : String(m.content ?? ''),
+      }))
+      .filter((m) => m.content.trim().length > 0);
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  return prompt ? [{ role: 'user', content: prompt }] : [];
+}
+
 export async function POST(req: Request) {
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
-    const messages = body.messages || [
-      { role: 'user', content: body.prompt || 'Hello' }
-    ];
-    // Map model zed to auto
-    const upstreamModel = (body.model === 'zed' || !body.model) ? 'auto' : body.model;
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Invalid JSON request body' }, { status: 400 });
+  }
 
-    const payload = {
-      model: upstreamModel,
-      messages: messages,
-      stream: false
-    };
+  const messages = normalizeMessages(body);
+  if (messages.length === 0) {
+    return NextResponse.json({ ok: false, error: 'At least one message or prompt is required' }, { status: 400 });
+  }
 
-    console.log('[API /api/llm] Forwarding request to Render FreeLLMAPI:', {
-      model: upstreamModel,
-      messageCount: messages.length,
-      lastUserMessage: messages[messages.length - 1]?.content?.slice(0, 80)
+  const requestedModel = body.model;
+  const upstreamModel = resolveUpstreamModel(requestedModel);
+  const clientModel = isZedModelAlias(requestedModel) ? 'zed' : String(requestedModel).trim();
+
+  const result = await invokeRenderChatCompletion({
+    messages,
+    requestedModel: upstreamModel === 'auto' ? 'zed' : requestedModel,
+    temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
+    max_tokens: typeof body.max_tokens === 'number' ? body.max_tokens : undefined,
+  });
+
+  if (!result.ok) {
+    console.error('[API /api/llm] Upstream completion failed:', {
+      renderOrigin: RENDER_LLM_ORIGIN,
+      status: result.status,
+      code: result.code,
+      error: result.error,
     });
-
-    const remoteUrl = process.env.FLM_REMOTE_BASE_URL
-      ? `${process.env.FLM_REMOTE_BASE_URL}/v1/chat/completions`
-      : 'http://127.0.0.1:8008/v1/chat/completions';
-
-    const res = await fetch(remoteUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(45000)
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      console.error('[API /api/llm] Render responded with error:', res.status, errText);
-      return NextResponse.json(
-        { error: errText, status: res.status },
-        { status: res.status }
-      );
-    }
-
-    const data = await res.json();
-    console.log('[API /api/llm] Render responded 200 OK with model:', data?.model);
-    const replyText = data?.choices?.[0]?.message?.content || data?.reply || '';
-    return NextResponse.json({
-      ...data,
-      model: 'auto',
-      choices: [{ message: { role: 'assistant', content: replyText } }],
-      reply: replyText,
-    });
-  } catch (err: any) {
-    console.error('[API /api/llm] Request failed:', err?.message || String(err));
     return NextResponse.json(
-      { error: err?.message || String(err) },
-      { status: 500 }
+      {
+        ok: false,
+        code: result.code,
+        error: result.error,
+      },
+      { status: result.status },
     );
   }
+
+  return NextResponse.json({
+    ok: true,
+    id: result.id,
+    model: clientModel,
+    resolved_model: result.resolved_model || (upstreamModel === 'auto' ? 'auto' : upstreamModel),
+    provider: result.provider,
+    choices: result.choices,
+    reply: result.reply,
+    ...(result.usage ? { usage: result.usage } : {}),
+  });
 }

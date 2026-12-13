@@ -30,8 +30,16 @@ services:
         value: "1"
       - key: BACKEND_URL
         value: http://127.0.0.1:8008/v1
+      - key: INTERNAL_API_URL
+        value: http://127.0.0.1:8008
       - key: KORTIX_API_PROXY_TARGET
         value: http://127.0.0.1:8008
+      - key: FLM_REMOTE_BASE_URL
+        value: https://server-llm-1.onrender.com
+      - key: NEXT_PUBLIC_RENDER_LLM_URL
+        value: https://server-llm-1.onrender.com/v1/chat/completions
+      - key: NEXT_PUBLIC_DEFAULT_MODEL
+        value: zed
       - key: NEXT_PUBLIC_BACKEND_URL
         value: /v1
       - key: NEXT_PUBLIC_BILLING_ENABLED
@@ -56,6 +64,11 @@ services:
         value: https://zed-workspace.onrender.com
       - key: API_KEY_SECRET
         generateValue: true
+      # Comma-separated operator emails. They get trading-workspace admin
+      # (settings, members, connector writes). Unset = authenticated members
+      # are read-only outside their own sessions.
+      - key: KORTIX_PLATFORM_ADMIN_EMAILS
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL

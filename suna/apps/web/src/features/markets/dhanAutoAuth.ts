@@ -67,7 +67,6 @@ export async function refreshDhanAccessToken(params?: {
 
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.accessToken) {
-      process.env.DHAN_ACCESS_TOKEN = data.accessToken;
       return {
         ok: true,
         accessToken: data.accessToken,

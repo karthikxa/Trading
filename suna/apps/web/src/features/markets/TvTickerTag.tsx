@@ -8,14 +8,6 @@ interface TvTickerTagProps {
   className?: string;
 }
 
-declare global {
-  namespace JSX {
-    interface IntrinsicElements {
-      'tv-ticker-tag': React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement> & { symbol?: string }, HTMLElement>;
-    }
-  }
-}
-
 export default function TvTickerTag({ symbol, className }: TvTickerTagProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const lastMountedSymbolRef = useRef<string>('');

@@ -105,6 +105,7 @@ export function ConnectorPage({
       ],
       iconUrl: `https://logos.composio.dev/api/${cleanSlug}`,
       authSecret: null,
+      secretSet: false,
     };
   }, [connector, connectorSlug, appSegment]);
 

@@ -11,7 +11,18 @@ export interface BackendTradingAgent {
   expression: string;
   description: string;
   is_admin: boolean;
+  is_pinned?: boolean;
+  is_archived?: boolean;
+  pending_approvals_count?: number;
+  model?: string | null;
+  directives?: string | null;
   system_prompt?: string | null;
+  lead_agent_id?: string | null;
+  can_delegate?: boolean;
+  can_receive_tasks?: boolean;
+  allow_sideways?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface TradingAgentsResponse {

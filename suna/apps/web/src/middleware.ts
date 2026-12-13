@@ -20,6 +20,11 @@ import {
 } from '@kortix/ui/internal/lib/onboarding/landing-destination';
 import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
 import { isAllowedDashboardEmail } from '@/lib/auth/allowed-emails';
+import { GOOGLE_SESSION_COOKIE, verifyGoogleSession } from '@/lib/auth/session-signing';
+import {
+  enforcedContentSecurityPolicy,
+  reportOnlyContentSecurityPolicy,
+} from '@/lib/security/content-security-policy';
 import {
   cookieIdentityPlan,
   isDeadSessionAuthError,
@@ -357,7 +362,11 @@ export async function middleware(request: NextRequest) {
   // Renewing whenever the request is authorized makes it a sliding session. The
   // gate is unchanged: the value is still SHA-256 of the CURRENT password, so a
   // rotation still invalidates every outstanding cookie.
+  const cspNonce = btoa(crypto.randomUUID());
+
   const finalizeEnvironmentAccess = (response: NextResponse) => {
+    response.headers.set('Content-Security-Policy', enforcedContentSecurityPolicy(cspNonce));
+    response.headers.set('Content-Security-Policy-Report-Only', reportOnlyContentSecurityPolicy(cspNonce));
     if (
       protectionEnabled === 'true' &&
       (protection.source === 'basic' || protection.source === 'cookie') &&
@@ -604,6 +613,7 @@ export async function middleware(request: NextRequest) {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-locale', locale);
     requestHeaders.set(NEXT_INTL_LOCALE_HEADER, locale);
+    requestHeaders.set('x-nonce', cspNonce);
     const target = request.nextUrl.clone();
     target.pathname = localizedPathname(locale, remainingPath);
     const response = NextResponse.rewrite(target, {
@@ -623,6 +633,7 @@ export async function middleware(request: NextRequest) {
     locale = explicitLocale ?? locale;
     requestHeaders.set('x-locale', locale);
     requestHeaders.set(NEXT_INTL_LOCALE_HEADER, locale);
+    requestHeaders.set('x-nonce', cspNonce);
     const target = request.nextUrl.clone();
     target.pathname = localizedPathname(locale, pathname);
     const response = NextResponse.rewrite(target, { request: { headers: requestHeaders } });
@@ -722,45 +733,15 @@ export async function middleware(request: NextRequest) {
     ? null
     : {
         id: 'usr_local_trader',
-        email: 'trader@kortix.ai',
-        user_metadata: { name: 'Trader', full_name: 'Trader', locale: 'en' },
-        app_metadata: {},
-        aud: 'authenticated',
-        created_at: new Date().toISOString(),
+        user_metadata: { locale: 'en' },
       };
   let authError: Error | null = null;
 
   if (!isAuthRoute) {
-    // What the cookie alone says, before any auth client exists. Creating the
-    // client is not read-only: auth-js refreshes a session whose access token
-    // is expired or inside its refresh margin, and a refresh here rotates the
-    // single-use refresh token (GoTrue refresh tokens are single-use). The
-    // updated cookie is set on the response, but on the surfaces the
-    // middleware serves that Set-Cookie may not reach the browser — dev's edge
-    // strips `set-cookie` from `next-action` responses (KRTX-2095) and a
-    // client-side navigation may not process it either. The browser then
-    // still holds the refresh token THIS request consumed; its next refresh
-    // is rejected as already used and GoTrue's reuse detection can revoke the
-    // whole token family — the hard sign-out of KRTX-2111, where the only way
-    // back in was another auth email.
-    //
-    // So a cookie that is expired or inside the refresh margin never reaches
-    // the auth client: the request resolves as unauthenticated and bounces,
-    // the cookie is left untouched, and the browser client — the one writer
-    // that always sees its own rotation — refreshes the session on /auth and
-    // carries the user back to `redirect`.
-    const googleSessionCookie = request.cookies.get('zed_google_session')?.value;
-    let googleSession: { id?: string; email?: string; name?: string; exp?: number } | null = null;
-    if (googleSessionCookie) {
-      try {
-        const parsed = JSON.parse(
-          Buffer.from(googleSessionCookie, 'base64url').toString('utf-8'),
-        ) as { id?: string; email?: string; name?: string; exp?: number };
-        if (parsed?.email && (!parsed.exp || parsed.exp > Date.now())) {
-          googleSession = parsed;
-        }
-      } catch {}
-    }
+    const googleSessionCookie = request.cookies.get(GOOGLE_SESSION_COOKIE)?.value;
+    const googleSession = googleSessionCookie
+      ? await verifyGoogleSession(googleSessionCookie)
+      : null;
 
     const cookieSession = readUnverifiedSession(
       request.cookies.getAll(),
@@ -769,31 +750,22 @@ export async function middleware(request: NextRequest) {
     if (googleSession && isAllowedDashboardEmail(googleSession.email)) {
       user = {
         id: googleSession.id || 'usr_google_authorized',
-        email: googleSession.email!,
         user_metadata: {
-          name: googleSession.name || googleSession.email!.split('@')[0],
-          full_name: googleSession.name || googleSession.email!.split('@')[0],
           locale: 'en',
         },
-        app_metadata: { provider: 'google' },
-        aud: 'authenticated',
-        created_at: new Date().toISOString(),
       };
       authError = null;
     } else if (cookieSession) {
       const sessionEmail = ((cookieSession.user as Record<string, unknown>)?.email as string) || '';
       if (isAllowedDashboardEmail(sessionEmail)) {
+        const rawMeta = (cookieSession.user as Record<string, unknown>)?.user_metadata as
+          | { locale?: string }
+          | undefined;
         user = {
           id: ((cookieSession.user as Record<string, unknown>)?.id as string) || 'usr_authorized',
-          email: sessionEmail,
-          user_metadata:
-            ((cookieSession.user as Record<string, unknown>)?.user_metadata as Record<
-              string,
-              unknown
-            >) || { name: sessionEmail.split('@')[0], full_name: sessionEmail.split('@')[0], locale: 'en' },
-          app_metadata: {},
-          aud: 'authenticated',
-          created_at: new Date().toISOString(),
+          user_metadata: {
+            locale: typeof rawMeta?.locale === 'string' ? rawMeta.locale : 'en',
+          },
         };
         authError = null;
       } else {

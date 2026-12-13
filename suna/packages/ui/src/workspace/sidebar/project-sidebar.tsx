@@ -297,26 +297,6 @@ export function ProjectSidebar({
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         asChild
-                        isActive={currentTab === 'performance'}
-                        className="group/menu-button text-sidebar-foreground relative cursor-pointer"
-                      >
-                        <Link
-                          href={`/projects/${projectId}?tab=performance`}
-                          onClick={() => {
-                            if (isPortraitMobileViewport()) setOpenMobile(false);
-                          }}
-                        >
-                          <span className="shrink-0">
-                            <ChartColumnIcon size={16} className="size-4" />
-                          </span>
-                          <span>Performance</span>
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        asChild
                         isActive={currentTab === 'journal'}
                         className="group/menu-button text-sidebar-foreground relative cursor-pointer"
                       >

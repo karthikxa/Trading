@@ -215,7 +215,11 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
     return {
       name,
       description: `Connect and automate workflows with ${name}.`,
-      logo: { kind: 'image', src: `https://logos.composio.dev/api/${clean}` },
+      logo: {
+        slug: clean,
+        provider: 'composio',
+        icon: `https://logos.composio.dev/api/${clean}`,
+      },
       surfaces: [
         {
           key: `composio:${clean}`,
@@ -225,10 +229,8 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
             slug: clean,
             name,
             provider: 'composio',
-            categories: ['productivity'],
-            hasActions: true,
-            hasTriggers: false,
-            featuredWeight: 0,
+            description: `Connect and automate workflows with ${name}.`,
+            imgSrc: `https://logos.composio.dev/api/${clean}`,
           }),
           oneClick: true,
           recommended: true,

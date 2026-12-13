@@ -50,7 +50,15 @@ function persistSoon() {
   if (persistTimer) return;
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    void saveDhanDashboardSnapshot('trading', { funds, positions, summary: summary() });
+    const s = g.__dhanServerFeedSession;
+    void saveDhanDashboardSnapshot(
+      {
+        projectId: s?.projectId || 'trading',
+        userId: s?.userId,
+        connectionId: s?.connectionId,
+      },
+      { funds, positions, summary: summary() },
+    );
   }, 2000);
 }
 
@@ -118,7 +126,7 @@ async function connect(session: DhanSession): Promise<void> {
       if (g.__dhanServerFeedSocket === socket) g.__dhanServerFeedSocket = null;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => {
-        const latest = g.__dhanServerFeedSession || getCachedSession();
+        const latest = g.__dhanServerFeedSession || getCachedSession(session.scopeKey);
         if (latest) void connect(latest);
       }, 5000);
     };
@@ -126,7 +134,7 @@ async function connect(session: DhanSession): Promise<void> {
     console.warn('[DhanServerFeed] connection attempt failed:', error instanceof Error ? error.message : error);
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
-      const latest = g.__dhanServerFeedSession || getCachedSession();
+      const latest = g.__dhanServerFeedSession || getCachedSession(session.scopeKey);
       if (latest) void connect(latest);
     }, 5000);
   }

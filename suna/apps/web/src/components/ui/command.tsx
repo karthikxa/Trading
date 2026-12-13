@@ -327,7 +327,7 @@ export function CommandList({ className, children }: CommandListProps) {
     }
   }
 
-  return <div className={cn('flex flex-col gap-1', className)}>{children}</div>;
+  return <div className={cn('flex flex-col gap-1', className)}>{typeof children === 'function' ? null : children}</div>;
 }
 
 interface GroupContextValue {

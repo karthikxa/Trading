@@ -42,7 +42,7 @@ import TvLiveChart from '@/features/markets/TvLiveChart';
 import JournalView from '@/features/journal/JournalView';
 import OrdersView from '@/features/trading/OrdersView';
 import NewsView from '@/features/trading/NewsView';
-import PerformanceView from '@/features/performance/PerformanceView';
+import { TradingBotsChatView } from '@/features/chat/TradingBotsChatView';
 import { getLocalTrades } from '@/features/journal/storage';
 import { syncDhanTradesToJournal } from '@/features/journal/dhanSync';
 import { subscribeDhanLive, getDhanLiveSnapshot } from '@/features/markets/dhanLiveStore';
@@ -78,6 +78,27 @@ interface StockTabItem {
 
 export const CANONICAL_TRADING_PROJECT_ID = 'trading';
 
+type WorkspaceView =
+  | 'chat'
+  | 'bots'
+  | 'overview'
+  | 'stock'
+  | 'journal'
+  | 'chart'
+  | 'orders'
+  | 'news';
+
+function resolveWorkspaceView(tab: string | null, _hasBotTarget: boolean): WorkspaceView {
+  if (tab === 'overview' || tab === 'markets') return 'overview';
+  if (tab === 'bots') return 'chat';
+  if (tab === 'journal') return 'journal';
+  if (tab === 'orders') return 'orders';
+  if (tab === 'news') return 'news';
+  if (tab === 'chart') return 'chart';
+  if (tab === 'stock') return 'stock';
+  return 'chat';
+}
+
 export default function ProjectIndexPage() {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { id: rawProjectId } = useParams<{ id: string }>();
@@ -94,9 +115,15 @@ export default function ProjectIndexPage() {
     }
   }, [rawProjectId, searchParams, router]);
 
-  // Active view management: 'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders'
+  // Active view management: 'chat' | 'bots' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders' | 'news' | 'performance'
   const queryTab = searchParams.get('tab');
+  const queryAgentId = searchParams.get('agentId') || undefined;
+  const queryGroupId = searchParams.get('groupId') || undefined;
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
+  const [botTarget, setBotTarget] = useState<{ agentId?: string; groupId?: string }>({
+    agentId: queryAgentId,
+    groupId: queryGroupId,
+  });
 
   useEffect(() => {
     const handleDrawer = (e: any) => {
@@ -106,20 +133,8 @@ export default function ProjectIndexPage() {
     return () => window.removeEventListener('edit-agent-drawer-toggle' as any, handleDrawer);
   }, []);
 
-  const [activeView, setActiveView] = useState<'chat' | 'overview' | 'stock' | 'journal' | 'chart' | 'orders' | 'news' | 'performance'>(
-    queryTab === 'overview'
-      ? 'overview'
-      : queryTab === 'journal'
-        ? 'journal'
-        : queryTab === 'chart'
-          ? 'chart'
-          : queryTab === 'orders'
-            ? 'orders'
-            : queryTab === 'news'
-              ? 'news'
-              : queryTab === 'performance'
-                ? 'performance'
-                : 'chat',
+  const [activeView, setActiveView] = useState<WorkspaceView>(() =>
+    resolveWorkspaceView(queryTab, Boolean(queryAgentId || queryGroupId)),
   );
 
   const [tradingGoal, setTradingGoal] = useState<{ targetAmount: number; targetDate: string }>({
@@ -191,22 +206,15 @@ export default function ProjectIndexPage() {
     const handlePopState = () => {
       const url = new URL(window.location.href);
       const tab = url.searchParams.get('tab');
-      if (tab === 'overview') {
-        setActiveView('overview');
-      } else if (tab === 'journal') {
-        setActiveView('journal');
-      } else if (tab === 'orders') {
-        setActiveView('orders');
-      } else if (tab === 'news') {
-        setActiveView('news');
-      } else if (tab === 'performance') {
-        setActiveView('performance');
-      } else if (tab === 'chart') {
+      const agentId = url.searchParams.get('agentId') || undefined;
+      const groupId = url.searchParams.get('groupId') || undefined;
+      setBotTarget({ agentId, groupId });
+
+      if (tab === 'chart') {
         const symbol = url.searchParams.get('symbol');
         if (symbol) {
           setSelectedWatchlistStock(symbol);
         }
-        setActiveView('chart');
       } else if (tab === 'stock') {
         const symbol = url.searchParams.get('symbol');
         if (symbol) {
@@ -217,34 +225,38 @@ export default function ProjectIndexPage() {
           });
           setActiveStockTab(tabId);
         }
-        setActiveView('stock');
-      } else {
-        setActiveView('chat');
       }
+
+      setActiveView(resolveWorkspaceView(tab, Boolean(agentId || groupId)));
+    };
+
+    const handleSwarmSelect = (e: Event) => {
+      const detail = e instanceof CustomEvent ? e.detail : null;
+      if (!detail?.id) return;
+      if (detail.isGroup) {
+        setBotTarget({ agentId: undefined, groupId: String(detail.id) });
+      } else {
+        setBotTarget({ agentId: String(detail.id), groupId: undefined });
+      }
+      setActiveView('chat');
     };
 
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('selected-swarm-agent', handleSwarmSelect);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('selected-swarm-agent', handleSwarmSelect);
+    };
   }, []);
 
   // Sync view from search params
   useEffect(() => {
-    if (queryTab === 'overview') {
-      setActiveView('overview');
-    } else if (queryTab === 'journal') {
-      setActiveView('journal');
-    } else if (queryTab === 'orders') {
-      setActiveView('orders');
-    } else if (queryTab === 'news') {
-      setActiveView('news');
-    } else if (queryTab === 'performance') {
-      setActiveView('performance');
-    } else if (queryTab === 'chart') {
+    setBotTarget({ agentId: queryAgentId, groupId: queryGroupId });
+    if (queryTab === 'chart') {
       const symbol = searchParams.get('symbol');
       if (symbol) {
         setSelectedWatchlistStock(symbol);
       }
-      setActiveView('chart');
     } else if (queryTab === 'stock') {
       const symbol = searchParams.get('symbol');
       if (symbol) {
@@ -255,11 +267,9 @@ export default function ProjectIndexPage() {
         });
         setActiveStockTab(tabId);
       }
-      setActiveView('stock');
-    } else {
-      setActiveView('chat');
     }
-  }, [queryTab, searchParams]);
+    setActiveView(resolveWorkspaceView(queryTab, Boolean(queryAgentId || queryGroupId)));
+  }, [queryTab, queryAgentId, queryGroupId, searchParams]);
 
   // Open a stock tab
   const openStockTab = (symbolRaw: string, companyName?: string, exchange?: string) => {
@@ -593,6 +603,23 @@ export default function ProjectIndexPage() {
                 </div>
               </ProjectHome>
             </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* VIEW 1B: TRADING BOTS & GROUP DESK CHAT                                   */}
+        {/* ========================================================================= */}
+        {visitedViews.has('bots') && (
+          <div
+            className={cn(
+              'relative flex h-full min-h-0 flex-1 flex-col overflow-hidden',
+              activeView !== 'bots' && 'hidden',
+            )}
+          >
+            <TradingBotsChatView
+              projectId={projectId}
+              activeAgentId={botTarget.agentId}
+            />
           </div>
         )}
 
@@ -1015,15 +1042,6 @@ export default function ProjectIndexPage() {
         {visitedViews.has('news') && (
           <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'news' && 'hidden')}>
             <NewsView projectId={projectId} />
-          </div>
-        )}
-
-        {/* ========================================================================= */}
-        {/* VIEW: PERFORMANCE (TRADE ANALYTICS & EQUITY CURVE)                        */}
-        {/* ========================================================================= */}
-        {visitedViews.has('performance') && (
-          <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'performance' && 'hidden')}>
-            <PerformanceView projectId={projectId} />
           </div>
         )}
 

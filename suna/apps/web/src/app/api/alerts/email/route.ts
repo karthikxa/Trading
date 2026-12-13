@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ALLOWED_DASHBOARD_EMAILS } from '@/lib/auth/allowed-emails';
+import { resolveAuthenticatedCaller } from '@/lib/auth/caller';
 import {
   readGmailToken,
   renderKortixEmailHtml,
   sendGmailMessage,
 } from '@/lib/email/kortix-gmail';
 
-export async function GET() {
-  const token = readGmailToken();
+export async function GET(req: NextRequest) {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!caller) {
+    return NextResponse.json({ connected: false, email: null }, { status: 401 });
+  }
+  const token = readGmailToken(caller.userId);
   return NextResponse.json({
     connected: Boolean(token?.refresh_token || token?.access_token),
     email: token?.email || null,
@@ -16,6 +21,14 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const caller = await resolveAuthenticatedCaller(req);
+    if (!caller) {
+      return NextResponse.json(
+        { ok: false, error: 'Authentication required' },
+        { status: 401 },
+      );
+    }
+
     const body = (await req.json().catch(() => ({}))) as {
       type?: 'test' | 'news' | 'price' | 'invite';
       to?: string;
@@ -32,22 +45,11 @@ export async function POST(req: NextRequest) {
       condition?: 'above' | 'below';
     };
 
-    let recipientFromCookie: string | undefined;
-    const rawCookie = req.cookies.get('zed_google_session')?.value;
-    if (rawCookie) {
-      try {
-        const parsed = JSON.parse(
-          Buffer.from(rawCookie, 'base64url').toString('utf-8'),
-        ) as { email?: string };
-        if (parsed?.email) recipientFromCookie = parsed.email;
-      } catch {}
-    }
-
     const recipients = body.to
       ? [body.to.trim()]
-      : body.broadcast || !recipientFromCookie
+      : body.broadcast
         ? [...ALLOWED_DASHBOARD_EMAILS]
-        : [recipientFromCookie.trim()];
+        : [caller.email.trim()];
     const to = recipients[0];
     const baseUrl =
       process.env.NEXT_PUBLIC_APP_URL ||
@@ -132,7 +134,9 @@ export async function POST(req: NextRequest) {
     }
 
     const results = await Promise.all(
-      recipients.map((recipient) => sendGmailMessage({ to: recipient, subject, html })),
+      recipients.map((recipient) =>
+        sendGmailMessage({ to: recipient, subject, html, userKey: caller.userId }),
+      ),
     );
     const failed = results.find((r) => !r.ok);
     if (failed) {

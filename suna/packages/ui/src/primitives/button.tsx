@@ -84,23 +84,27 @@ export interface ButtonProps
   loading?: boolean;
 }
 
-function Button({
-  className,
-  variant,
-  size,
-  asChild = false,
-  loading,
-  disabled,
-  children,
-  ...props
-}: ButtonProps) {
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    className,
+    variant,
+    size,
+    asChild = false,
+    loading,
+    disabled,
+    children,
+    ...props
+  },
+  ref,
+) {
   const Comp = asChild ? Slot : 'button';
 
   return (
     <Comp
+      ref={ref}
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
-      disabled={disabled || loading}
+      disabled={Boolean(disabled || loading)}
       {...props}
     >
       {loading ? (
@@ -113,6 +117,6 @@ function Button({
       )}
     </Comp>
   );
-}
+});
 
 export { Button, buttonVariants };

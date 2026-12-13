@@ -1,12 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import {
+  DEFAULT_RENDER_LLM_BASE_URL,
+  getLocalApiBaseUrl,
+  invokeRenderChatCompletion,
+  isZedModelAlias,
+  resolveUpstreamModel,
+  type ChatCompletionMessage,
+} from '@/lib/llm/render-llm';
+import { resolveAuthenticatedCaller } from '@/lib/auth/caller';
 
 export const dynamic = 'force-dynamic';
-const DEFAULT_RENDER_BASE_URL = 'https://server-llm-1.onrender.com';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+// Canonical Render LLM upstream: https://server-llm-1.onrender.com (zed -> auto)
+const RENDER_LLM_ORIGIN = DEFAULT_RENDER_LLM_BASE_URL || 'https://server-llm-1.onrender.com';
+
+const SUPABASE_URL = process.env.SUPABASE_SERVER_URL || process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_ANON_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   '';
 
@@ -17,9 +29,6 @@ function getSupabase() {
   });
 }
 
-/**
- * DB Message Record persistence (server-side, not in localStorage)
- */
 async function ensureDbRecord(
   projectId: string,
   sessionId: string,
@@ -52,8 +61,8 @@ async function ensureDbRecord(
         created_at: new Date(now.getTime() + 100).toISOString(),
       },
     ]);
-  } catch (err) {
-    // Graceful error ignore: server store logs failure
+  } catch {
+    // Non-blocking message persistence
   }
 }
 
@@ -68,14 +77,9 @@ function buildTradingContextPrompt(context: unknown): string {
   }
 }
 
-function remoteCompletionUrl(): string | null {
-  const baseUrl = (process.env.FLM_REMOTE_BASE_URL || DEFAULT_RENDER_BASE_URL).replace(/\/$/, '');
-  return baseUrl.endsWith('/v1') ? `${baseUrl}/chat/completions` : `${baseUrl}/v1/chat/completions`;
-}
-
 function normalizeHistory(history: unknown): Array<{ role: 'user' | 'assistant'; content: string }> {
   if (!Array.isArray(history)) return [];
-  return history.slice(-12).flatMap((entry: any) => {
+  return history.slice(-12).flatMap((entry: Record<string, unknown>) => {
     const content = typeof entry?.content === 'string' ? entry.content.trim() : '';
     if (!content) return [];
     return [{ role: entry.sender === 'agent' || entry.role === 'assistant' ? 'assistant' : 'user', content }];
@@ -83,175 +87,191 @@ function normalizeHistory(history: unknown): Array<{ role: 'user' | 'assistant';
 }
 
 /**
- * Chat handler: forwards directly to the same-origin /v1/trading/chat gateway
- * or local API server (http://localhost:8008/v1/trading/chat) where persona
- * and system prompt are pulled directly from trading.agents in the database.
- * NOTE (STOP 2): This file is proposed for deletion once clients fully migrate to /v1/trading/chat.
+ * Chat handler: routes to `:8008` (`/v1/trading/chat`) with caller scoping,
+ * falling back directly to the Render LLM server (`https://server-llm-1.onrender.com/v1/chat/completions`,
+ * mapping `zed` -> `auto`). Never returns mock or stubbed completions.
  */
 export async function POST(req: NextRequest) {
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
-    const {
-      prompt,
-      agentId = 'portfolio_manager',
-      agentName = 'Portfolio Manager',
-      projectId = 'b0000000-0000-0000-0000-000000000001',
-      sessionId = `session-${agentId}`,
-      history = [],
-      tradingContext,
-      stream = true,
-      hopCount = 0,
-    } = body;
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
+  }
 
-    if (!prompt?.trim()) {
-      return NextResponse.json({ ok: false, error: 'Empty prompt' }, { status: 400 });
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const agentId = typeof body.agentId === 'string' && body.agentId.trim() ? body.agentId.trim() : 'portfolio_manager';
+  const agentName = typeof body.agentName === 'string' && body.agentName.trim() ? body.agentName.trim() : 'Portfolio Manager';
+  const projectId =
+    typeof body.projectId === 'string' && body.projectId.trim()
+      ? body.projectId.trim()
+      : 'b0000000-0000-0000-0000-000000000001';
+  const sessionId =
+    typeof body.sessionId === 'string' && body.sessionId.trim()
+      ? body.sessionId.trim()
+      : `session-${agentId}`;
+  const stream = body.stream !== false;
+  const hopCount = typeof body.hopCount === 'number' ? body.hopCount : 0;
+  const requestedModel = body.model;
+
+  if (!prompt) {
+    return NextResponse.json({ ok: false, error: 'Empty prompt' }, { status: 400 });
+  }
+
+  const normalizedHistory = normalizeHistory(body.history);
+  const caller = await resolveAuthenticatedCaller(req).catch(() => null);
+  const apiBase = getLocalApiBaseUrl();
+
+  let replyText = '';
+  let clientModel = isZedModelAlias(requestedModel) ? 'zed' : String(requestedModel).trim();
+  let resolvedModel = resolveUpstreamModel(requestedModel);
+  let providerName = 'render-freellmapi';
+
+  // 1. Try canonical `:8008` trading chat gateway first (with caller identity forwarded)
+  try {
+    const forwardHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const authHeader = req.headers.get('authorization');
+    if (authHeader) forwardHeaders.Authorization = authHeader;
+    const cookieHeader = req.headers.get('cookie');
+    if (cookieHeader) forwardHeaders.Cookie = cookieHeader;
+    if (caller?.userId) {
+      forwardHeaders['x-kortix-caller-id'] = caller.userId;
+    } else if (req.headers.get('x-kortix-caller-id')) {
+      forwardHeaders['x-kortix-caller-id'] = req.headers.get('x-kortix-caller-id')!;
     }
 
-    const apiTarget = process.env.INTERNAL_API_URL?.replace(/\/$/, '');
-    const remoteUrl = remoteCompletionUrl();
-    let replyText = '';
-    let modelName = 'auto';
-    let providerName = 'Render LLM';
-    let upstreamError = 'No model service is configured.';
-    const normalizedHistory = normalizeHistory(history);
+    const chatRes = await fetch(`${apiBase}/v1/trading/chat`, {
+      method: 'POST',
+      headers: forwardHeaders,
+      body: JSON.stringify({
+        agentId,
+        agentName,
+        message: prompt,
+        history: normalizedHistory,
+        hopCount,
+        tradingContext: body.tradingContext,
+        projectId,
+        sessionId,
+        model: clientModel,
+      }),
+      signal: AbortSignal.timeout(30_000),
+      cache: 'no-store',
+    });
 
-    if (apiTarget) {
-      const chatRes = await fetch(`${apiTarget}/v1/trading/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId,
-          agentName,
-          message: prompt,
-          history: normalizedHistory,
-          hopCount,
-          tradingContext,
-          projectId,
-          sessionId,
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-
-      if (chatRes.ok) {
-        const data = await chatRes.json();
-        replyText = data.reply || '';
-        modelName = data.model || modelName;
-        providerName = data.provider || providerName;
-      } else {
-        upstreamError = `Trading service returned HTTP ${chatRes.status}.`;
-      }
-    }
-
-    if (!replyText) {
-      const completionTargets = [
-        'http://127.0.0.1:8008/v1/chat/completions',
-        ...(remoteUrl ? [remoteUrl] : []),
-      ];
-      const reqPayload = {
-        model: body.model === 'zed' || !body.model ? 'auto' : body.model,
-        messages: [
-          {
-            role: 'system',
-            content: `You are ${agentName}, an institutional trading desk bot. Respond concisely, helpfully, and normally to the user. Use the supplied unified trading context as factual reference when relevant. Do not place, modify, or cancel orders without explicit confirmation.${buildTradingContextPrompt(tradingContext)}`,
-          },
-          ...normalizedHistory,
-          { role: 'user', content: prompt },
-        ],
-        stream: false,
-      };
-
-      for (const targetUrl of completionTargets) {
-        try {
-          const isLocal = targetUrl.includes('127.0.0.1:8008');
-          const remoteRes = await fetch(targetUrl, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(!isLocal && process.env.FLM_REMOTE_API_KEY
-                ? { Authorization: `Bearer ${process.env.FLM_REMOTE_API_KEY}` }
-                : {}),
-            },
-            body: JSON.stringify(reqPayload),
-            signal: AbortSignal.timeout(45000),
-          });
-          if (remoteRes.ok) {
-            const data = await remoteRes.json();
-            const text = data?.choices?.[0]?.message?.content || data?.reply || '';
-            if (text) {
-              replyText = text;
-              modelName = data?.model || modelName;
-              providerName = data?.freellmapi?.provider || data?.provider || (isLocal ? 'FreeLLMAPI (8008)' : providerName);
-              break;
-            }
-          } else {
-            upstreamError = `Model gateway (${targetUrl}) returned HTTP ${remoteRes.status}.`;
-          }
-        } catch (e: any) {
-          upstreamError = e?.message || upstreamError;
+    if (chatRes.ok) {
+      const data = (await chatRes.json().catch(() => null)) as Record<string, unknown> | null;
+      const text = typeof data?.reply === 'string' ? data.reply.trim() : '';
+      if (text) {
+        replyText = text;
+        if (typeof data?.model === 'string' && data.model.trim()) {
+          clientModel = isZedModelAlias(data.model) ? 'zed' : data.model.trim();
+        }
+        if (typeof data?.resolved_model === 'string' && data.resolved_model.trim()) {
+          resolvedModel = data.resolved_model.trim();
+        }
+        if (typeof data?.provider === 'string' && data.provider.trim()) {
+          providerName = data.provider.trim();
         }
       }
     }
+  } catch {
+    // Fall through to direct Render LLM invocation
+  }
 
-    if (!replyText) {
+  // 2. Direct Render LLM invocation (zed -> auto @ https://server-llm-1.onrender.com)
+  if (!replyText) {
+    const messages: ChatCompletionMessage[] = [
+      {
+        role: 'system',
+        content: `You are ${agentName}, an institutional trading desk bot. Respond concisely, helpfully, and normally to the user. Use the supplied unified trading context as factual reference when relevant. Do not place, modify, or cancel orders without explicit confirmation.${buildTradingContextPrompt(body.tradingContext)}`,
+      },
+      ...normalizedHistory,
+      { role: 'user', content: prompt },
+    ];
+
+    const llmResult = await invokeRenderChatCompletion({
+      messages,
+      requestedModel: requestedModel ?? 'zed',
+      preferLocalGateway: false,
+    });
+
+    if (!llmResult.ok) {
+      console.error('[API /api/chat] Render LLM failed:', {
+        renderOrigin: RENDER_LLM_ORIGIN,
+        status: llmResult.status,
+        code: llmResult.code,
+        error: llmResult.error,
+      });
       return NextResponse.json(
-        { ok: false, code: 'MODEL_UNAVAILABLE', error: upstreamError },
-        { status: 503 },
+        {
+          ok: false,
+          code: llmResult.code,
+          error: llmResult.error,
+        },
+        { status: llmResult.status },
       );
     }
 
-    const messageId = `msg_${Date.now()}`;
-
-    // Asynchronously persist to server database
-    ensureDbRecord(projectId, sessionId, agentId, agentName, prompt, replyText).catch(() => {});
-
-    if (stream) {
-      // Stream SSE events matching OpenAI / Kortix named events
-      const encoder = new TextEncoder();
-      const readable = new ReadableStream({
-        start(controller) {
-          controller.enqueue(
-            encoder.encode(
-              `event: message.delta\ndata: ${JSON.stringify({
-                id: messageId,
-                delta: { type: 'text_delta', text: replyText },
-              })}\n\n`
-            )
-          );
-          controller.enqueue(
-            encoder.encode(`event: message.stop\ndata: ${JSON.stringify({ stop_reason: 'end_turn' })}\n\n`)
-          );
-          controller.enqueue(encoder.encode(`data: [DONE]\n\n`));
-          controller.close();
-        },
-      });
-
-      return new Response(readable, {
-        headers: {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-        },
-      });
-    }
-
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    return NextResponse.json({
-      ok: true,
-      agentId,
-      agentName,
-      reply: replyText,
-      model: modelName,
-      provider: providerName,
-      timestamp: timeStr,
-      lastMessageAt: Date.now(),
-    });
-  } catch (error: any) {
-    console.error('[API /api/chat] Error:', error);
-    return NextResponse.json(
-      { ok: false, error: error?.message || 'Internal server error' },
-      { status: 500 }
-    );
+    replyText = llmResult.reply;
+    clientModel = llmResult.model;
+    resolvedModel = llmResult.resolved_model;
+    providerName = llmResult.provider;
   }
+
+  const messageId = `msg_${Date.now()}`;
+  ensureDbRecord(projectId, sessionId, agentId, agentName, prompt, replyText).catch(() => {});
+
+  if (stream) {
+    const encoder = new TextEncoder();
+    const readable = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            `event: message.delta\ndata: ${JSON.stringify({
+              id: messageId,
+              model: clientModel,
+              resolved_model: resolvedModel,
+              delta: { type: 'text_delta', text: replyText },
+            })}\n\n`,
+          ),
+        );
+        controller.enqueue(
+          encoder.encode(
+            `event: message.stop\ndata: ${JSON.stringify({
+              stop_reason: 'end_turn',
+              model: clientModel,
+              resolved_model: resolvedModel,
+            })}\n\n`,
+          ),
+        );
+        controller.enqueue(encoder.encode(`data: [DONE]\n\n`));
+        controller.close();
+      },
+    });
+
+    return new Response(readable, {
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+      },
+    });
+  }
+
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  return NextResponse.json({
+    ok: true,
+    agentId,
+    agentName,
+    reply: replyText,
+    model: clientModel,
+    resolved_model: resolvedModel,
+    provider: providerName,
+    timestamp: timeStr,
+    lastMessageAt: Date.now(),
+  });
 }

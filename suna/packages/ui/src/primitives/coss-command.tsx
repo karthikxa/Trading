@@ -284,7 +284,8 @@ export interface CommandListProps {
 export function CommandList({ className, children }: CommandListProps) {
   const { items, search } = useCommandContext();
 
-  if (typeof children === 'function' && Array.isArray(items)) {
+  if (typeof children === 'function') {
+    if (!Array.isArray(items)) return null;
     const q = search.toLowerCase().trim();
     const isGrouped = items.length > 0 && Array.isArray(items[0]?.items);
 

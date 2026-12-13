@@ -496,19 +496,23 @@ const nextConfig = (): NextConfig => ({
     // Optimize package imports for faster builds and smaller bundles
     optimizePackageImports: [
       '@phosphor-icons/react',
+      'lucide-react',
       'recharts',
       'date-fns',
       '@tanstack/react-query',
       'cmdk',
       'next-intl',
+      '@kortix/llm-catalog',
     ],
   },
 
-  // Enable compression
+  // Enable compression & bound in-memory route/fetch cache for 512 MB containers
   compress: true,
+  cacheMaxMemorySize: 8 * 1024 * 1024,
 
-  // Optimize images
+  // Optimize images (disable runtime sharp resizing on Render 512 MB to prevent OOM spikes)
   images: {
+    unoptimized: Boolean(process.env.RENDER),
     formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920],
     imageSizes: [16, 32, 48, 64, 96, 128, 256],
@@ -1128,30 +1132,35 @@ const nextConfig = (): NextConfig => ({
     const acceptsMarkdown = [
       { type: 'header' as const, key: 'accept', value: '(?:.*,)?\\s*text/markdown.*' },
     ];
+    const apiProxyTarget = (
+      process.env.INTERNAL_API_URL ||
+      process.env.KORTIX_API_PROXY_TARGET ||
+      'http://127.0.0.1:8008'
+    ).replace(/\/+$/, '');
     const beforeFiles = [
       {
         source: '/projects/:projectId/sessions/:sessionId/events',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/events`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/events`,
       },
       {
         source: '/projects/:projectId/sessions/:sessionId/prompts',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/prompts`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/prompts`,
       },
       {
         source: '/projects/:projectId/sessions/:sessionId/log',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/log`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/log`,
       },
       {
         source: '/projects/:projectId/sessions/:sessionId/transcript',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/transcript`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/transcript`,
       },
       {
         source: '/projects/:projectId/sessions/:sessionId/turn',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/turn`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/turn`,
       },
       {
         source: '/projects/:projectId/sessions/:sessionId/abort',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/projects/:projectId/sessions/:sessionId/abort`,
+        destination: `${apiProxyTarget}/projects/:projectId/sessions/:sessionId/abort`,
       },
       {
         source: '/trading/:path*',
@@ -1202,7 +1211,7 @@ const nextConfig = (): NextConfig => ({
       // to ITS api port; unset (primary `pnpm dev`) keeps the default :8008.
       {
         source: '/v1/:path*',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/v1/:path*`,
+        destination: `${apiProxyTarget}/v1/:path*`,
       },
       // SCIM mounts at the API ROOT (no /v1 prefix) and identity providers call
       // it server-to-server at whatever origin the admin was shown. In
@@ -1211,7 +1220,7 @@ const nextConfig = (): NextConfig => ({
       // self-hosted admin pastes into Entra/Okta would 404.
       {
         source: '/scim/:path*',
-        destination: `${process.env.KORTIX_API_PROXY_TARGET ?? 'http://localhost:8008'}/scim/:path*`,
+        destination: `${apiProxyTarget}/scim/:path*`,
       },
       // Same-origin Supabase proxy for the sandbox preview. ENV-GATED: only
       // active when KORTIX_SUPABASE_PROXY_TARGET is set (scripts/dev-local.sh

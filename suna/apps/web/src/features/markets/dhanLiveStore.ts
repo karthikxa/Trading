@@ -37,7 +37,8 @@ export interface DhanLiveSnapshot {
 }
 
 const STORAGE_KEY = 'kortix_dhan_live_cache_v2';
-const HIGH_FREQ_TICK_MS = 50; // Local repaint cadence only; it does not call Dhan.
+const HIGH_FREQ_TICK_MS = 500; // Local repaint cadence only; it does not call Dhan.
+const STORAGE_FLUSH_DEBOUNCE_MS = 2000;
 
 // Indian Standard Time (IST) Market Hours Check (9:15 AM to 3:30 PM, Monday - Friday)
 export function getIstMarketState(): {
@@ -150,7 +151,29 @@ let currentSnapshot: DhanLiveSnapshot = getInitialSnapshot();
 const subscribers = new Set<(snapshot: DhanLiveSnapshot) => void>();
 let syncTimer: any = null;
 let tickTimer: any = null;
+let storageFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let hasPendingTickUpdate = false;
 let isFetching = false;
+
+function flushSnapshotToStorage() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSnapshot));
+    window.localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(currentSnapshot.funds));
+    window.localStorage.setItem('kortix_trading_dhan_positions', JSON.stringify(currentSnapshot.positions));
+  } catch {}
+}
+
+function scheduleStorageFlush() {
+  if (typeof window === 'undefined') return;
+  if (storageFlushTimer) {
+    clearTimeout(storageFlushTimer);
+  }
+  storageFlushTimer = setTimeout(() => {
+    storageFlushTimer = null;
+    flushSnapshotToStorage();
+  }, STORAGE_FLUSH_DEBOUNCE_MS);
+}
 
 export function getDhanLiveSnapshot(): DhanLiveSnapshot {
   return currentSnapshot;
@@ -222,11 +245,7 @@ async function performSync(force = false) {
                   : currentSnapshot.positions,
                 summary: statusData.snapshot.summary || currentSnapshot.summary,
               };
-              try {
-                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSnapshot));
-                window.localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(currentSnapshot.funds));
-                window.localStorage.setItem('kortix_trading_dhan_positions', JSON.stringify(currentSnapshot.positions));
-              } catch {}
+              scheduleStorageFlush();
               subscribers.forEach((cb) => cb(currentSnapshot));
               window.dispatchEvent(new CustomEvent('trading-dhan-live-updated', { detail: currentSnapshot }));
             }
@@ -292,11 +311,8 @@ async function performSync(force = false) {
         isTokenExpired,
       };
 
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSnapshot));
-        window.localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(nextFunds));
-        window.localStorage.setItem('kortix_trading_dhan_positions', JSON.stringify(nextPositions));
-      } catch {}
+      hasPendingTickUpdate = false;
+      scheduleStorageFlush();
 
       subscribers.forEach((cb) => cb(currentSnapshot));
 
@@ -394,7 +410,8 @@ function handleLiveMarketTick(tick: MarketTick) {
       lastSyncTimestamp: Date.now(),
       isLive: true,
     };
-    subscribers.forEach((cb) => cb(currentSnapshot));
+    hasPendingTickUpdate = true;
+    scheduleStorageFlush();
   }
 }
 
@@ -433,7 +450,8 @@ function startLiveSync() {
 
   // 1. Local UI repaint loop. It never fetches Dhan and therefore consumes no quota.
   tickTimer = setInterval(() => {
-    if (document.visibilityState === 'visible' && subscribers.size > 0) {
+    if (hasPendingTickUpdate && document.visibilityState === 'visible' && subscribers.size > 0) {
+      hasPendingTickUpdate = false;
       subscribers.forEach((cb) => cb(currentSnapshot));
     }
   }, HIGH_FREQ_TICK_MS);
@@ -457,6 +475,12 @@ function stopLiveSync() {
   if (tickTimer) {
     clearInterval(tickTimer);
     tickTimer = null;
+  }
+  hasPendingTickUpdate = false;
+  if (storageFlushTimer) {
+    clearTimeout(storageFlushTimer);
+    storageFlushTimer = null;
+    flushSnapshotToStorage();
   }
   if (typeof window !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -519,11 +543,7 @@ if (typeof window !== 'undefined') {
                   : currentSnapshot.positions,
                 summary: statusData.snapshot.summary || currentSnapshot.summary,
               };
-              try {
-                window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSnapshot));
-                window.localStorage.setItem('kortix_trading_dhan_funds', JSON.stringify(currentSnapshot.funds));
-                window.localStorage.setItem('kortix_trading_dhan_positions', JSON.stringify(currentSnapshot.positions));
-              } catch {}
+              scheduleStorageFlush();
               subscribers.forEach((cb) => cb(currentSnapshot));
               window.dispatchEvent(new CustomEvent('trading-dhan-live-updated', { detail: currentSnapshot }));
             }

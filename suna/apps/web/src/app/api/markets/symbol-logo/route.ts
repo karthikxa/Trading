@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const SERVER_CACHE = new Map<string, string | null>();
+const MAX_SYMBOL_LOGO_CACHE = 200;
+
+function setSymbolLogoCache(key: string, value: string | null) {
+  if (SERVER_CACHE.size >= MAX_SYMBOL_LOGO_CACHE) {
+    const oldest = SERVER_CACHE.keys().next().value;
+    if (oldest !== undefined) SERVER_CACHE.delete(oldest);
+  }
+  SERVER_CACHE.set(key, value);
+}
 
 export async function GET(req: NextRequest) {
   const raw = (req.nextUrl.searchParams.get('symbol') || '').trim().toUpperCase();
@@ -36,7 +45,7 @@ export async function GET(req: NextRequest) {
     });
 
     if (!res.ok) {
-      SERVER_CACHE.set(clean, null);
+      setSymbolLogoCache(clean, null);
       return NextResponse.json({ logoid: null });
     }
 
@@ -49,7 +58,7 @@ export async function GET(req: NextRequest) {
       rows.find((r) => Boolean(r.d?.[2]));
     const logoid = typeof exact?.d?.[2] === 'string' && exact.d[2].trim() ? exact.d[2].trim() : null;
 
-    SERVER_CACHE.set(clean, logoid);
+    setSymbolLogoCache(clean, logoid);
     return NextResponse.json({ logoid });
   } catch {
     return NextResponse.json({ logoid: null });

@@ -139,10 +139,14 @@ export async function POST(req: NextRequest) {
       timestamp: Date.now(),
     };
 
-    // Append to ticks buffer (capped at 500 per symbol)
+    // Append to ticks buffer (capped at 200 per symbol, max 50 symbols)
+    if (!ticksStore.has(cleanSymbol) && ticksStore.size >= 50) {
+      const oldest = ticksStore.keys().next().value;
+      if (oldest !== undefined) ticksStore.delete(oldest);
+    }
     const existing = ticksStore.get(cleanSymbol) || [];
     existing.push(tick);
-    if (existing.length > 500) {
+    if (existing.length > 200) {
       existing.shift();
     }
     ticksStore.set(cleanSymbol, existing);
@@ -192,8 +196,35 @@ export async function GET(req: NextRequest) {
 
   // 1. Live SSE Stream for real-time chart updating
   if (isStream) {
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let streamController: ReadableStreamDefaultController | null = null;
+    const cleanup = () => {
+      req.signal.removeEventListener('abort', cleanup);
+      if (heartbeat) {
+        clearInterval(heartbeat);
+        heartbeat = null;
+      }
+      if (streamController) {
+        sseClients.delete(streamController);
+        streamController = null;
+      }
+    };
+
     const stream = new ReadableStream({
       start(controller) {
+        // Bound concurrent SSE clients so zombie streams cannot leak memory
+        if (sseClients.size >= 20) {
+          const oldest = sseClients.values().next().value;
+          if (oldest) {
+            sseClients.delete(oldest);
+            try {
+              oldest.close();
+            } catch {
+              // ignore closed stream
+            }
+          }
+        }
+        streamController = controller;
         sseClients.add(controller);
 
         // Initial connection handshake
@@ -201,19 +232,18 @@ export async function GET(req: NextRequest) {
         controller.enqueue(new TextEncoder().encode(welcome));
 
         // Keep-alive heartbeat every 20 seconds
-        const heartbeat = setInterval(() => {
+        heartbeat = setInterval(() => {
           try {
             controller.enqueue(new TextEncoder().encode(`: ping\n\n`));
           } catch {
-            clearInterval(heartbeat);
-            sseClients.delete(controller);
+            cleanup();
           }
         }, 20000);
 
-        req.signal.addEventListener('abort', () => {
-          clearInterval(heartbeat);
-          sseClients.delete(controller);
-        });
+        req.signal.addEventListener('abort', cleanup);
+      },
+      cancel() {
+        cleanup();
       },
     });
 

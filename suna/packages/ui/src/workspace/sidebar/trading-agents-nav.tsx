@@ -763,9 +763,9 @@ export function AgentsSidebarView({
         detail: {
           id: group.id,
           name: group.name,
-          role: `${group.agentIds.length} agents in group`,
+          role: `${(group.agentIds ?? []).length} agents in group`,
           isGroup: true,
-          agentIds: group.agentIds,
+          agentIds: group.agentIds ?? [],
           shape: 'circle' as const,
           color: '#10B981',
           expression: 'attentive' as const,
@@ -1159,7 +1159,7 @@ export function AgentsSidebarView({
                   )}
                 >
                   {/* 3-Bot Overlapping Avatars Cluster (Offsite crew style) */}
-                  <OverlappingAvatars agentIds={group.agentIds} allAgents={agents} size={34} />
+                  <OverlappingAvatars agentIds={group.agentIds ?? []} allAgents={agents} size={34} />
 
                   <div className="flex flex-col min-w-0 flex-1 gap-0.5">
                     {/* Top Row: Group Name on Left, Time text on Right */}
@@ -1213,7 +1213,7 @@ export function AgentsSidebarView({
                                 setSelectedGroupToEdit(group);
                                 setModifyGroupName(group.name);
                                 setModifyGroupDesc(group.description || '');
-                                setModifyGroupAgentIds([...group.agentIds]);
+                                setModifyGroupAgentIds([...(group.agentIds ?? [])]);
                                 setShowModifyGroupModal(true);
                               }}
                               className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer text-zinc-700 dark:text-zinc-300 transition-colors"
@@ -1243,7 +1243,7 @@ export function AgentsSidebarView({
                         'text-xs truncate font-normal leading-snug',
                         isSelected ? 'text-zinc-600 dark:text-zinc-300' : 'text-zinc-400 dark:text-zinc-400',
                       )}>
-                        {group.description || `${group.agentIds.length} agents collaborative session`}
+                        {group.description || `${(group.agentIds ?? []).length} agents collaborative session`}
                       </p>
                     </div>
                   </div>

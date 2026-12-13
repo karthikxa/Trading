@@ -66,11 +66,11 @@ function frameAncestorsDirective(): string {
 }
 
 /** The complete `script-src` value, shared by the enforced and report-only headers. */
-function scriptSourceDirective(): string {
+function scriptSourceDirective(nonce?: string): string {
   const scriptSrc = [
     "'self'",
-    // Inline bootstrap scripts in the root layout; see the file comment.
-    "'unsafe-inline'",
+    // Per-request nonce replaces 'unsafe-inline' when middleware supplies one.
+    nonce ? `'nonce-${nonce}'` : "'unsafe-inline'",
     // Shiki's regex engine and the file viewers compile WebAssembly.
     "'wasm-unsafe-eval'",
     // React's development call stacks; see the file comment.
@@ -82,12 +82,12 @@ function scriptSourceDirective(): string {
   return `script-src ${scriptSrc.join(' ')}`;
 }
 
-export function enforcedContentSecurityPolicy(): string {
+export function enforcedContentSecurityPolicy(nonce?: string): string {
   // The Kortix Chrome extension frames the app in its side panel. X-Frame-Options
   // cannot allowlist an origin, so the app sends no XFO and this directive is the only gate.
   return (
     [
-      scriptSourceDirective(),
+      scriptSourceDirective(nonce),
       frameAncestorsDirective(),
       "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",
@@ -108,10 +108,10 @@ export function embedContentSecurityPolicy(): string {
   );
 }
 
-export function reportOnlyContentSecurityPolicy(): string {
+export function reportOnlyContentSecurityPolicy(nonce?: string): string {
   return (
     [
-      scriptSourceDirective(),
+      scriptSourceDirective(nonce),
       frameAncestorsDirective(),
       "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",

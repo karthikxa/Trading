@@ -20,6 +20,7 @@ import {
   sessionChannelConnectorSlugs,
 } from './db-deps-principal';
 import { bearerToken } from '../shared/bearer-token';
+import { config } from '../config';
 
 /** The connector router's request authorizers: each reads who is calling from the Hono request. */
 export interface ConnectorRouterAuth {
@@ -206,7 +207,7 @@ async function resolveProjectUserWith(
 ): Promise<{ accountId: string; userId: string } | null> {
   const userId = (c.get('userId') as string | undefined) || '00000000-0000-0000-0000-000000000001';
 
-  if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+  if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
     let accountId = 'acc-default-workspace';
     try {
       const [proj] = isUuid(projectId)

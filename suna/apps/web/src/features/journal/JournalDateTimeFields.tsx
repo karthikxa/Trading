@@ -169,17 +169,15 @@ export function JournalDatePicker({
             'hover:border-zinc-300 focus:outline-none focus:border-zinc-400 transition-colors'
           )}
         />
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              aria-label={`Open ${ariaLabel || 'date'} calendar`}
-              className="absolute right-1 inline-flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              <ChevronDown className="size-3.5 text-zinc-400" />
-            </button>
-          }
-        />
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Open ${ariaLabel || 'date'} calendar`}
+            className="absolute right-1 inline-flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
+          >
+            <ChevronDown className="size-3.5 text-zinc-400" />
+          </button>
+        </PopoverTrigger>
       </div>
       <PopoverContent align="start" sideOffset={6} className="p-2.5 w-auto font-sans z-[70]">
         <Calendar
@@ -300,17 +298,15 @@ export function JournalTimeSelect({
             'hover:border-zinc-300 focus:outline-none focus:border-zinc-400 transition-colors'
           )}
         />
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              aria-label={`Choose ${ariaLabel || 'time'} preset`}
-              className="absolute right-1 inline-flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
-            </button>
-          }
-        />
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Choose ${ariaLabel || 'time'} preset`}
+            className="absolute right-1 inline-flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 transition-colors cursor-pointer"
+          >
+            <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />
+          </button>
+        </PopoverTrigger>
       </div>
       <PopoverContent align="end" sideOffset={6} className="w-36 p-1 font-sans">
         <div

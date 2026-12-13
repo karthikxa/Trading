@@ -411,19 +411,17 @@ export default function JournalView({ projectId }: JournalViewProps) {
                       </Button>
 
                       <Popover open={monthPickerOpen} onOpenChange={setMonthPickerOpen}>
-                        <PopoverTrigger
-                          render={
-                            <button
-                              type="button"
-                              aria-label="Open calendar date picker"
-                              className="inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-background px-2 sm:px-2.5 text-xs sm:text-sm font-semibold text-zinc-950 tracking-tight hover:bg-zinc-100/90 transition-colors cursor-pointer min-w-0 truncate"
-                            >
-                              <CalendarIcon className="size-3.5 text-zinc-500 shrink-0" />
-                              <span className="truncate">{monthLabel}</span>
-                              <ChevronDown className="size-3 text-zinc-400 shrink-0" />
-                            </button>
-                          }
-                        />
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Open calendar date picker"
+                            className="inline-flex h-7 sm:h-8 items-center gap-1.5 rounded-lg border border-zinc-200 bg-background px-2 sm:px-2.5 text-xs sm:text-sm font-semibold text-zinc-950 tracking-tight hover:bg-zinc-100/90 transition-colors cursor-pointer min-w-0 truncate"
+                          >
+                            <CalendarIcon className="size-3.5 text-zinc-500 shrink-0" />
+                            <span className="truncate">{monthLabel}</span>
+                            <ChevronDown className="size-3 text-zinc-400 shrink-0" />
+                          </button>
+                        </PopoverTrigger>
                         <PopoverContent align="start" sideOffset={8} className="p-2.5 w-auto">
                           <Calendar
                             mode="single"

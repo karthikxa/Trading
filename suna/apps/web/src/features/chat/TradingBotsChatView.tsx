@@ -533,28 +533,7 @@ Trade execution discarded per Human-in-the-Loop rejection. No orders were placed
     saveMessages(nextMessages);
     setIsTyping(true);
 
-    // Dynamic initial steps for real Chain of Thought
-    const skillName = activeAgent.id.replace(/_/g, '-');
-    const dynamicSteps: ChatStep[] = [
-      {
-        icon: 'skill',
-        label: 'Loaded skill',
-        target: skillName,
-      },
-      {
-        icon: 'file',
-        label: 'Read',
-        target: `memory/${activeAgent.id}/directives.md`,
-      },
-      {
-        icon: 'search',
-        label: 'Searched',
-        target: query.slice(0, 32).toLowerCase(),
-        detail: '3 results',
-      },
-    ];
-
-    setStreamingSteps(dynamicSteps);
+    setStreamingSteps([]);
     setStreamingText('');
 
     // Setup abort controller
@@ -660,7 +639,6 @@ Trade execution discarded per Human-in-the-Loop rejection. No orders were placed
         color: activeAgent.color,
         expression: activeAgent.expression,
         content: finalReply,
-        steps: dynamicSteps,
         timestamp: timeStr,
       };
 
@@ -736,89 +714,8 @@ Trade execution discarded per Human-in-the-Loop rejection. No orders were placed
           )}
         </div>
 
-        {/* Right Action Icons: Heartbeat Dropdown, Proactive Dispatch, >_ terminal, 🌐 globe, 🗂️ folder, ↗ Share, + New Agent */}
+        {/* Right Action Icons: >_ terminal, 🌐 globe, 🗂️ folder, ↗ Share, + New Agent */}
         <div className="flex items-center gap-1.5">
-          {/* Living Heartbeat Vitals Dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={cn(
-                  'h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs',
-                  heartbeatSettings.cadence === 'paused'
-                    ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border-border/40'
-                    : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
-                )}
-                title={`Proactive heartbeat: ${heartbeatSettings.cadence} cadence`}
-              >
-                <span
-                  className={cn(
-                    'size-2 rounded-full',
-                    heartbeatSettings.cadence === 'paused' ? 'bg-zinc-400' : 'bg-emerald-500 animate-pulse'
-                  )}
-                />
-                <span className="font-semibold">Heartbeat: {heartbeatSettings.cadence}</span>
-                <CaretDown className="size-3 opacity-60" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-56 p-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-xl text-xs font-sans z-50 text-zinc-900 dark:text-zinc-100"
-            >
-              <div className="px-2.5 py-1.5 font-semibold text-[10px] uppercase tracking-wider text-muted-foreground border-b border-border/40 mb-1">
-                Proactive Heartbeat Cadence
-              </div>
-              <DropdownMenuItem
-                onClick={handleManualPulse}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer hover:bg-amber-500/10 text-amber-600 font-medium"
-              >
-                <Lightning className="size-3.5 text-amber-500 fill-amber-500" />
-                <span>Pulse Now (Manual Trigger)</span>
-              </DropdownMenuItem>
-              {(['15s', '30s', '45s', '60s'] as HeartbeatCadence[]).map((cadence) => (
-                <DropdownMenuItem
-                  key={cadence}
-                  onClick={() => handleChangeCadence(cadence)}
-                  className={cn(
-                    'flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer',
-                    heartbeatSettings.cadence === cadence ? 'font-bold bg-muted' : 'hover:bg-muted/60'
-                  )}
-                >
-                  <span>
-                    {cadence}{' '}
-                    {cadence === '15s'
-                      ? '(Aggressive)'
-                      : cadence === '30s'
-                        ? '(Active Market)'
-                        : cadence === '45s'
-                          ? '(Standard)'
-                          : '(Slow)'}
-                  </span>
-                  {heartbeatSettings.cadence === cadence && <Check className="size-3.5 text-emerald-500" />}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuItem
-                onClick={() => handleChangeCadence('paused')}
-                className={cn(
-                  'flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer text-muted-foreground hover:bg-muted/60',
-                  heartbeatSettings.cadence === 'paused' ? 'font-bold text-red-500' : ''
-                )}
-              >
-                <span>Pause Heartbeat</span>
-                {heartbeatSettings.cadence === 'paused' && <Check className="size-3.5 text-red-500" />}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <button
-            type="button"
-            onClick={handleTriggerProactive}
-            className="h-8 px-2.5 rounded-lg text-xs font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-            title="Trigger Proactive Agent Briefing & HITL Setup"
-          >
-            <Lightning className="size-3.5 text-amber-500 fill-amber-500" />
-            <span className="font-semibold">Proactive Dispatch</span>
-          </button>
           <button
             type="button"
             className="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center transition-colors cursor-pointer"

@@ -2,7 +2,6 @@
 
 import { SystemFaultView } from '@/components/common/system-fault';
 import { reloadForChunkLoadError } from '@kortix/ui/internal/lib/chunk-load-recovery';
-import { useTranslations } from '@/i18n/use-translations';
 import { useEffect, useState } from 'react';
 
 export default function GlobalError({
@@ -11,7 +10,6 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const tI18nHardcoded = useTranslations('hardcodedUi');
   // A stale-deploy chunk-load failure self-heals with exactly one reload; while
   // it lands this boundary renders an empty document instead of the fault view.
   const [reloading, setReloading] = useState(false);
@@ -30,7 +28,7 @@ export default function GlobalError({
           name="viewport"
           content={"width=device-width, initial-scale=1"}
         />
-        <title>{tI18nHardcoded.raw('autoAppGlobalErrorJsxTextSystemFaulta2da19e4')}</title>
+        <title>System fault</title>
       </head>
       <body style={{ margin: 0 }}>
         <SystemFaultView error={error} />

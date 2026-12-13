@@ -48,7 +48,7 @@ function connect(session: DhanSession) {
       if (g.__dhanServerOrderFeedSocket === socket) g.__dhanServerOrderFeedSocket = null;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => {
-        const latest = g.__dhanServerOrderFeedSession || getCachedSession();
+        const latest = g.__dhanServerOrderFeedSession || getCachedSession(session.scopeKey);
         if (latest) connect(latest);
       }, 5000);
     };

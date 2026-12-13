@@ -52,14 +52,14 @@ beforeEach(() => {
 
 for (const action of [sendEmailCode, signInWithPassword, signUpWithPassword]) {
   test(`${action.name} returns localized email guidance, not raw rate-limit data`, async () => {
-    const result = await action(null, form());
+    const result = (await action(null, form())) as { message?: string; code?: string };
     expect(result.message).toBe(messages.hardcodedUi.i18nComplete.authEmailRateLimit);
     expect(result).not.toHaveProperty('code', error.code);
     expect(JSON.stringify(result)).not.toContain(error.message);
   });
   test(`${action.name} returns localized request guidance without raw code`, async () => {
     error = { code: 'over_request_rate_limit', message: 'Over request rate limit' };
-    const result = await action(null, form());
+    const result = (await action(null, form())) as { message?: string; code?: string };
     expect(result.message).toBe(messages.hardcodedUi.i18nComplete.authRequestRateLimit);
     expect(result).not.toHaveProperty('code', error.code);
   });
@@ -131,18 +131,24 @@ test('forgot-password returns 400 for an ordinary rejected send', async () => {
 
 test('email action preserves non-rate-limit messages', async () => {
   error = { code: 'email_address_invalid', message: 'Invalid email address' };
-  expect(await sendEmailCode(null, form())).toEqual({ message: error.message, status: 400 });
+  expect((await sendEmailCode(null, form())) as Record<string, unknown>).toEqual({
+    message: error.message,
+    status: 400,
+  });
 });
 
 test('password action preserves credential codes and messages', async () => {
   error = { code: 'invalid_credentials', message: 'Invalid login credentials' };
-  expect(await signInWithPassword(null, form())).toEqual({ message: error.message, code: error.code });
+  expect((await signInWithPassword(null, form())) as Record<string, unknown>).toEqual({
+    message: error.message,
+    code: error.code,
+  });
 });
 
 test('signup maps its own email quota error before attempting sign-in', async () => {
   signupError = error;
   error = { code: 'invalid_credentials', message: 'Invalid login credentials' };
-  expect(await signUpWithPassword(null, form())).toEqual({
+  expect((await signUpWithPassword(null, form())) as Record<string, unknown>).toEqual({
     message: messages.hardcodedUi.i18nComplete.authEmailRateLimit,
   });
 });

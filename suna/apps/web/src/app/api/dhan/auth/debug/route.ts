@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { resolveDhanCallerScope } from '@/lib/auth/caller';
 import { getSession, SESSION_COOKIE } from '@/lib/dhan/session';
 import {
   autoLogin,
@@ -29,12 +30,13 @@ export async function GET(req: NextRequest) {
   const cookieStore = await cookies();
   const hasDhanSessionCookie = Boolean(cookieStore.get(SESSION_COOKIE)?.value);
 
-  const session = await getSession();
-  const cachedSession = getCachedSession();
+  const scope = await resolveDhanCallerScope(req, { mintIfMissing: true });
+  const session = await getSession(scope);
+  const cachedSession = getCachedSession(scope.scopeKey);
 
   let loginResult: { ok: boolean; hasToken: boolean } | undefined;
   if (req.nextUrl.searchParams.get('login') === '1') {
-    const loggedIn = await autoLogin({ force: true });
+    const loggedIn = await autoLogin({ force: true, scope, req });
     loginResult = {
       ok: Boolean(loggedIn?.accessToken),
       hasToken: Boolean(loggedIn?.accessToken),
@@ -68,7 +70,7 @@ export async function GET(req: NextRequest) {
         getSessionExpiryTime: session?.expiryTime ?? null,
         getCachedSessionSet: Boolean(cachedSession),
       },
-      autoLoginState: getAutoLoginState(),
+      autoLoginState: getAutoLoginState(scope.scopeKey),
       ...(loginResult !== undefined ? { loginResult } : {}),
     },
     { headers: { 'Cache-Control': 'no-store' } }

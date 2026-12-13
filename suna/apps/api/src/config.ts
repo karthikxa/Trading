@@ -105,6 +105,7 @@ const optFallbackPolicies = z
 const envSchema = z.object({
   // ── Core (required) ──────────────────────────────────────────────────────
   PORT: optInt(8008),
+  NODE_ENV: optStrDefault(process.env.NODE_ENV || 'development'),
 
   // ── Database (REQUIRED) ──────────────────────────────────────────────────
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required — cannot start without a database'),
@@ -533,6 +534,9 @@ const envSchema = z.object({
   // matches the Customize → FreeLLMAPI panel default. Empty disables master
   // key auth (JWT-only).
   FLM_MASTER_KEY: optStrDefault('flm_sk_live_free_gateway_9921'),
+  FLM_REMOTE_BASE_URL: optUrl('https://server-llm-1.onrender.com'),
+  FLM_REMOTE_API_KEY: optStr,
+  LOCAL_OPENAI_BASE_URL: optStrDefault('http://localhost:11434/v1'),
   // Per-provider free-tier API keys; a provider is enabled the moment its key
   // is set. Kilo's :free tier is keyless and always enabled.
   FLM_GOOGLE_API_KEY: optStr,
@@ -543,6 +547,44 @@ const envSchema = z.object({
   FLM_SAMBANOVA_API_KEY: optStr,
   FLM_NVIDIA_API_KEY: optStr,
   FLM_COHERE_API_KEY: optStr,
+  GEMINI_API_KEY: optStr,
+  GOOGLE_GENERATIVE_AI_API_KEY: optStr,
+  GROQ_API_KEY: optStr,
+  CEREBRAS_API_KEY: optStr,
+  MISTRAL_API_KEY: optStr,
+  OPENROUTER_API_KEY: optStr,
+  SAMBANOVA_API_KEY: optStr,
+  NVIDIA_API_KEY: optStr,
+  COHERE_API_KEY: optStr,
+  HUGGINGFACE_API_KEY: optStr,
+  HF_TOKEN: optStr,
+  CLOUDFLARE_API_KEY: optStr,
+  DEEPINFRA_API_KEY: optStr,
+  TOGETHER_API_KEY: optStr,
+  FIREWORKS_API_KEY: optStr,
+  AI21_API_KEY: optStr,
+  LEPTON_API_KEY: optStr,
+  HYPERBOLIC_API_KEY: optStr,
+  NOVITA_API_KEY: optStr,
+  REPLICATE_API_TOKEN: optStr,
+  PERPLEXITY_API_KEY: optStr,
+  ZHIPU_API_KEY: optStr,
+  MODELSCOPE_API_KEY: optStr,
+  SILICONFLOW_API_KEY: optStr,
+  BAIDU_API_KEY: optStr,
+  HUNYUAN_SECRET_KEY: optStr,
+  MOONSHOT_API_KEY: optStr,
+  MINIMAX_API_KEY: optStr,
+  ZEROONE_API_KEY: optStr,
+  BASETEN_API_KEY: optStr,
+  LAMBDA_API_KEY: optStr,
+  SCALEWAY_API_KEY: optStr,
+  UPSTAGE_API_KEY: optStr,
+  FRIENDLI_TOKEN: optStr,
+  DHAN_CLIENT_ID: optStr,
+  DHAN_ACCESS_TOKEN: optStr,
+  ZED_SESSION_SECRET: optStr,
+  GOOGLE_SESSION_SECRET: optStr,
 
   // ── Billing — Stripe (optional, only for cloud billing) ──────────────────
   STRIPE_SECRET_KEY: optStr,
@@ -1028,8 +1070,39 @@ export function parseAllowedProviders(
   return valid.length > 0 ? valid : fallback;
 }
 
+function isNonFatalConfigContext(): boolean {
+  if (
+    process.env.NODE_ENV === 'test' ||
+    process.env.BUN_ENV === 'test' ||
+    Boolean(process.env.BUN_TEST) ||
+    process.env.KORTIX_LEAN_TRADING === '1'
+  ) {
+    return true;
+  }
+  const argv = [...process.argv, ...(typeof Bun !== 'undefined' && Array.isArray(Bun.argv) ? Bun.argv : [])];
+  return argv.some(
+    (a) =>
+      /(?:^|[\\/]).*\.test\.[jt]sx?$/.test(a) ||
+      a === 'test' ||
+      a.replace(/\\/g, '/').endsWith('trading/lean-server.ts'),
+  );
+}
+
 function validateEnv(): z.infer<typeof envSchema> {
-  const result = envSchema.safeParse(process.env);
+  const nonFatal = isNonFatalConfigContext();
+  const envInput: Record<string, string | undefined> = nonFatal
+    ? {
+        ...process.env,
+        DATABASE_URL: process.env.DATABASE_URL || 'postgres://kortix-local:kortix-local@127.0.0.1:1/kortix_local_lean',
+        SUPABASE_URL: process.env.SUPABASE_URL || 'http://127.0.0.1:1',
+        SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || 'local-lean-service-role-placeholder',
+        API_KEY_SECRET: process.env.API_KEY_SECRET || 'local-lean-api-key-secret-placeholder',
+        TUNNEL_SIGNING_SECRET:
+          process.env.TUNNEL_SIGNING_SECRET || 'local-lean-tunnel-signing-secret-placeholder',
+      }
+    : process.env;
+
+  const result = envSchema.safeParse(envInput);
 
   const issues: EnvIssue[] = [];
 
@@ -1042,7 +1115,7 @@ function validateEnv(): z.infer<typeof envSchema> {
   }
 
   // Use raw values for conditional checks (schema may have failed)
-  const raw = result.success ? result.data : (process.env as Record<string, string | undefined>);
+  const raw = result.success ? result.data : (envInput as Record<string, string | undefined>);
 
   // ── Conditional: sandbox provider credentials ───────────────────────────
   // On the managed cloud (billing on) a missing provider key is a hard error —
@@ -1240,7 +1313,7 @@ function validateEnv(): z.infer<typeof envSchema> {
     console.warn('');
   }
 
-  if (errors.length > 0) {
+  if (errors.length > 0 && !nonFatal) {
     console.error('');
     console.error('\x1b[31m' + '='.repeat(70) + '\x1b[0m');
     console.error(
@@ -1258,15 +1331,29 @@ function validateEnv(): z.infer<typeof envSchema> {
   }
 
   if (!result.success) {
+    if (nonFatal) {
+      return envSchema.parse({
+        DATABASE_URL: process.env.DATABASE_URL || 'postgres://kortix-local:kortix-local@127.0.0.1:1/kortix_local_lean',
+        SUPABASE_URL: 'http://127.0.0.1:1',
+        SUPABASE_SERVICE_ROLE_KEY: 'local-lean-service-role-placeholder',
+        API_KEY_SECRET: 'local-lean-api-key-secret-placeholder',
+        TUNNEL_SIGNING_SECRET: 'local-lean-tunnel-signing-secret-placeholder',
+      });
+    }
     // Should not be reachable (errors already handled above) but safety net
     console.error('[config] Unexpected validation failure:', result.error.format());
     process.exit(1);
   }
 
+  const parsed = result.data;
+  if (nonFatal && !process.env.DATABASE_URL) {
+    parsed.DATABASE_URL = '';
+  }
+
   console.log(
     `[config] Environment validated (${Object.keys(envSchema.shape).length} vars, ${warnings.length} warnings)`,
   );
-  return result.data;
+  return parsed;
 }
 
 // ─── Run Validation at Module Load ──────────────────────────────────────────
@@ -1281,6 +1368,12 @@ const allowedProviders = parseAllowedProviders(env.ALLOWED_SANDBOX_PROVIDERS);
 
 export const config = {
   PORT: env.PORT,
+  get NODE_ENV(): string {
+    return process.env.NODE_ENV || env.NODE_ENV || 'development';
+  },
+  get NODE_ENV_EXPLICIT(): string | undefined {
+    return process.env.NODE_ENV;
+  },
 
   // ─── Internal Deployment Controls ─────────────────────────────────────────
   INTERNAL_KORTIX_ENV: env.INTERNAL_KORTIX_ENV as InternalKortixEnv,
@@ -1292,7 +1385,9 @@ export const config = {
   // It runs as INTERNAL_KORTIX_ENV=dev on dev's sandbox provider organisation
   // but reads its own database, so it must never delete provider images it
   // did not build (KRTX-2546). No deployed environment sets it.
-  KORTIX_LOCAL_DEV: process.env.KORTIX_LOCAL_DEV === '1',
+  get KORTIX_LOCAL_DEV(): boolean {
+    return process.env.KORTIX_LOCAL_DEV === '1';
+  },
   // Empty string reads as unset: the launchers always export the var, and a
   // blank value must not turn into an instance called "".
   KORTIX_INSTANCE_ID: env.KORTIX_INSTANCE_ID || undefined,
@@ -1429,6 +1524,15 @@ export const config = {
   LLM_GATEWAY_PROXY_TARGET: env.LLM_GATEWAY_PROXY_TARGET,
   OPENAI_API_KEY: env.OPENAI_API_KEY,
   FLM_MASTER_KEY: env.FLM_MASTER_KEY,
+  get FLM_REMOTE_BASE_URL(): string {
+    return (process.env.FLM_REMOTE_BASE_URL || env.FLM_REMOTE_BASE_URL || 'https://server-llm-1.onrender.com').replace(/\/+$/, '');
+  },
+  get FLM_REMOTE_API_KEY(): string {
+    return process.env.FLM_REMOTE_API_KEY ?? env.FLM_REMOTE_API_KEY;
+  },
+  get LOCAL_OPENAI_BASE_URL(): string {
+    return process.env.LOCAL_OPENAI_BASE_URL || env.LOCAL_OPENAI_BASE_URL || 'http://localhost:11434/v1';
+  },
   FLM_GOOGLE_API_KEY: env.FLM_GOOGLE_API_KEY,
   FLM_GROQ_API_KEY: env.FLM_GROQ_API_KEY,
   FLM_CEREBRAS_API_KEY: env.FLM_CEREBRAS_API_KEY,
@@ -1437,6 +1541,44 @@ export const config = {
   FLM_SAMBANOVA_API_KEY: env.FLM_SAMBANOVA_API_KEY,
   FLM_NVIDIA_API_KEY: env.FLM_NVIDIA_API_KEY,
   FLM_COHERE_API_KEY: env.FLM_COHERE_API_KEY,
+  GEMINI_API_KEY: env.GEMINI_API_KEY,
+  GOOGLE_GENERATIVE_AI_API_KEY: env.GOOGLE_GENERATIVE_AI_API_KEY,
+  GROQ_API_KEY: env.GROQ_API_KEY,
+  CEREBRAS_API_KEY: env.CEREBRAS_API_KEY,
+  MISTRAL_API_KEY: env.MISTRAL_API_KEY,
+  OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
+  SAMBANOVA_API_KEY: env.SAMBANOVA_API_KEY,
+  NVIDIA_API_KEY: env.NVIDIA_API_KEY,
+  COHERE_API_KEY: env.COHERE_API_KEY,
+  HUGGINGFACE_API_KEY: env.HUGGINGFACE_API_KEY,
+  HF_TOKEN: env.HF_TOKEN,
+  CLOUDFLARE_API_KEY: env.CLOUDFLARE_API_KEY,
+  DEEPINFRA_API_KEY: env.DEEPINFRA_API_KEY,
+  TOGETHER_API_KEY: env.TOGETHER_API_KEY,
+  FIREWORKS_API_KEY: env.FIREWORKS_API_KEY,
+  AI21_API_KEY: env.AI21_API_KEY,
+  LEPTON_API_KEY: env.LEPTON_API_KEY,
+  HYPERBOLIC_API_KEY: env.HYPERBOLIC_API_KEY,
+  NOVITA_API_KEY: env.NOVITA_API_KEY,
+  REPLICATE_API_TOKEN: env.REPLICATE_API_TOKEN,
+  PERPLEXITY_API_KEY: env.PERPLEXITY_API_KEY,
+  ZHIPU_API_KEY: env.ZHIPU_API_KEY,
+  MODELSCOPE_API_KEY: env.MODELSCOPE_API_KEY,
+  SILICONFLOW_API_KEY: env.SILICONFLOW_API_KEY,
+  BAIDU_API_KEY: env.BAIDU_API_KEY,
+  HUNYUAN_SECRET_KEY: env.HUNYUAN_SECRET_KEY,
+  MOONSHOT_API_KEY: env.MOONSHOT_API_KEY,
+  MINIMAX_API_KEY: env.MINIMAX_API_KEY,
+  ZEROONE_API_KEY: env.ZEROONE_API_KEY,
+  BASETEN_API_KEY: env.BASETEN_API_KEY,
+  LAMBDA_API_KEY: env.LAMBDA_API_KEY,
+  SCALEWAY_API_KEY: env.SCALEWAY_API_KEY,
+  UPSTAGE_API_KEY: env.UPSTAGE_API_KEY,
+  FRIENDLI_TOKEN: env.FRIENDLI_TOKEN,
+  DHAN_CLIENT_ID: env.DHAN_CLIENT_ID,
+  DHAN_ACCESS_TOKEN: env.DHAN_ACCESS_TOKEN,
+  ZED_SESSION_SECRET: env.ZED_SESSION_SECRET,
+  GOOGLE_SESSION_SECRET: env.GOOGLE_SESSION_SECRET,
   // ─── Stripe (Billing) ─────────────────────────────────────────────────────
   STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET,

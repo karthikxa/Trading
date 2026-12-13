@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DHAN_CONN_ID_COOKIE, resolveDhanCallerScope } from '@/lib/auth/caller';
 import { clearSession, getSession } from '@/lib/dhan/session';
 import {
   autoLogin,
@@ -8,6 +9,7 @@ import {
 } from '@/lib/dhan/autologin';
 
 const DHAN_BASE_URL = 'https://api.dhan.co/v2';
+const MAX_CACHE_ENTRIES = 256;
 
 // ── In-Memory Smart Cache & Quota Guard ──────────────────────────────────────
 interface CacheEntry {
@@ -20,6 +22,18 @@ interface CacheEntry {
 
 const serverDhanCache = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<{ data: any; summary?: any; status: number; ok: boolean }>>();
+
+function setServerDhanCache(key: string, entry: CacheEntry): void {
+  if (serverDhanCache.has(key)) {
+    serverDhanCache.delete(key);
+  }
+  while (serverDhanCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = serverDhanCache.keys().next().value;
+    if (oldest === undefined) break;
+    serverDhanCache.delete(oldest);
+  }
+  serverDhanCache.set(key, entry);
+}
 
 // Sliding window rate-limit tracker to protect daily Dhan API quota
 let callTimestamps: number[] = [];
@@ -99,9 +113,13 @@ export async function GET(req: NextRequest) {
 
     const forceFresh = searchParams.get('force') === 'true';
 
-    const session = (await getSession()) ?? getCachedSession() ?? (await autoLogin());
+    const scope = await resolveDhanCallerScope(req, { mintIfMissing: true });
+    const session =
+      (await getSession(scope)) ??
+      getCachedSession(scope.scopeKey) ??
+      (await autoLogin({ scope, req }));
     if (!session) {
-      const autoState = getAutoLoginState();
+      const autoState = getAutoLoginState(scope.scopeKey);
       return NextResponse.json(
         {
           ok: false,
@@ -114,11 +132,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const cacheKey = `${session.clientId}_${action}_${searchParams.get('from') || ''}_${searchParams.get('to') || ''}_${searchParams.get('page') || ''}`;
+    const cacheKey = `${scope.scopeKey}_${session.clientId}_${action}_${searchParams.get('from') || ''}_${searchParams.get('to') || ''}_${searchParams.get('page') || ''}`;
     const cached = serverDhanCache.get(cacheKey);
     const ttl = CACHE_TTL_MS[action] || 10000;
 
     if (cached && !forceFresh && (Date.now() - cached.timestamp < ttl || !isQuotaSafe())) {
+      setServerDhanCache(cacheKey, cached);
       return NextResponse.json(
         {
           ok: cached.ok,
@@ -245,8 +264,8 @@ export async function GET(req: NextRequest) {
 
       // Auto-heal once if session token rejected upstream (no loop!)
       if (res.status === 401 || data?.errorCode === 'DH-901') {
-        await clearSession(false);
-        setCachedSession(null);
+        await clearSession(false, scope);
+        setCachedSession(null, scope.scopeKey);
         return {
           ok: false,
           status: 401,
@@ -314,13 +333,13 @@ export async function GET(req: NextRequest) {
     }
 
     if (result.ok) {
-      serverDhanCache.set(cacheKey, {
+      setServerDhanCache(cacheKey, {
         ...result,
         timestamp: Date.now(),
       });
     }
 
-    return NextResponse.json({
+    const jsonRes = NextResponse.json({
       ok: result.ok,
       action,
       status: result.status,
@@ -330,6 +349,16 @@ export async function GET(req: NextRequest) {
       latencyMs: Date.now() - startTime,
       quotaRemaining: Math.max(0, MAX_CALLS_PER_MINUTE - callTimestamps.length),
     });
+    if (scope.mintConnId) {
+      jsonRes.cookies.set(DHAN_CONN_ID_COOKIE, scope.mintConnId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+    return jsonRes;
   } catch (err: any) {
     return NextResponse.json(
       { ok: false, error: err?.message || 'Failed to fetch Dhan data' },
@@ -344,9 +373,13 @@ export async function POST(req: NextRequest) {
     const action = searchParams.get('action') || 'orders';
     const body = await req.json().catch(() => ({}));
 
-    const session = (await getSession()) ?? getCachedSession() ?? (await autoLogin());
+    const scope = await resolveDhanCallerScope(req, { mintIfMissing: true });
+    const session =
+      (await getSession(scope)) ??
+      getCachedSession(scope.scopeKey) ??
+      (await autoLogin({ scope, req }));
     if (!session) {
-      const autoState = getAutoLoginState();
+      const autoState = getAutoLoginState(scope.scopeKey);
       return NextResponse.json(
         {
           ok: false,
@@ -374,12 +407,16 @@ export async function POST(req: NextRequest) {
     }
 
     recordDhanCall();
-    if (serverDhanCache.size > 60) {
+    if (serverDhanCache.size > MAX_CACHE_ENTRIES) {
       const now = Date.now();
       for (const [k, v] of serverDhanCache.entries()) {
         if (now - v.timestamp > 300_000) serverDhanCache.delete(k);
       }
-      if (serverDhanCache.size > 60) serverDhanCache.clear();
+      while (serverDhanCache.size > MAX_CACHE_ENTRIES) {
+        const oldest = serverDhanCache.keys().next().value;
+        if (oldest === undefined) break;
+        serverDhanCache.delete(oldest);
+      }
     }
     const res = await fetch(endpoint, {
       method: action === 'cancel_order' ? 'DELETE' : 'POST',
@@ -469,8 +506,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (action !== 'intraday_charts' && action !== 'historical_charts') {
-      serverDhanCache.delete(`${session.clientId}_orders___`);
-      serverDhanCache.delete(`${session.clientId}_positions___`);
+      serverDhanCache.delete(`${scope.scopeKey}_${session.clientId}_orders___`);
+      serverDhanCache.delete(`${scope.scopeKey}_${session.clientId}_positions___`);
     }
 
     return NextResponse.json(

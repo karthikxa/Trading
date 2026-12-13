@@ -94,7 +94,7 @@ export function createSessionScopeCatalogSources(
         queryFn: () => fetchSecrets(projectId),
         ...contract('config'),
       });
-      return (res && (res.items || res.secrets)) || [];
+      return res?.items ?? [];
     },
     // The CANONICAL `qk.project.connectors(id)` slot — the same key the
     // project shell's Customize prefetch (`use-customize-prefetch.ts`) warms
@@ -107,7 +107,7 @@ export function createSessionScopeCatalogSources(
         queryFn: () => fetchConnectors(projectId, { includeSchemas: false }),
         ...contract(FRESHNESS.connectors),
       });
-      return (res && (res.connectors || res.items)) || [];
+      return res?.connectors ?? [];
     },
     // A session binds only accounts its creator may USE. A shared account a
     // connections manager sees just to manage it (`usable: false`) is not one.

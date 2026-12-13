@@ -33,7 +33,11 @@ export default function GoogleSignIn({
       }
       const params = new URLSearchParams();
       if (returnUrl) params.set('returnUrl', returnUrl);
-      window.location.href = `/api/auth/google${params.size ? `?${params.toString()}` : ''}`;
+      const targetUrl = new URL(
+        `/api/auth/google${params.size ? `?${params.toString()}` : ''}`,
+        window.location.origin,
+      ).toString();
+      window.location.assign(targetUrl);
     } catch (error: any) {
       console.error('Google sign-in error:', error);
       errorToast(error.message || tI18nComplete.raw('textfcbc94634f1f'));

@@ -386,7 +386,7 @@ const KNOWN_SECURITY_IDS: Record<string, { securityId: string; exchangeSegment: 
   HDFCBANK: { securityId: '1333', exchangeSegment: 'NSE_EQ' },
 };
 
-function resolveTradeSecurity(trade: JournalTrade): { securityId?: string; exchangeSegment?: string } {
+export function resolveTradeSecurity(trade: JournalTrade): { securityId?: string; exchangeSegment?: string } {
   if (trade.securityId) {
     return { securityId: trade.securityId, exchangeSegment: trade.exchangeSegment || 'NSE_EQ' };
   }
@@ -449,7 +449,7 @@ function safePersistTradesToLocalStorage(trades: JournalTrade[]): void {
 /** Capture missing HTF/MTF/LTF charts and upload them as durable journal files. */
 async function autoCaptureJournalCharts(trades: JournalTrade[]): Promise<JournalTrade[]> {
   if (typeof window === 'undefined') return trades;
-  const SNAPSHOT_THEME_KEY = 'kortix_chart_snapshot_theme_v8_hd';
+  const SNAPSHOT_THEME_KEY = 'kortix_chart_snapshot_theme_v9_hd';
   const needsWhiteRefresh = localStorage.getItem(SNAPSHOT_THEME_KEY) !== '1';
   const candidates = trades
     .filter((trade) => {

@@ -3,10 +3,12 @@
  *
  * One OpenAI-compatible dispatch surface for the trading swarm and for the
  * /v1/models, /v1/chat/completions and /v1/messages gateway surfaces.
- * Supports all 34 real providers as per FreeLLMAPI (tashfeenahmed/freellmapi).
+ * Primary route: Render LLM (`https://server-llm-1.onrender.com`, model `auto`,
+ * UI/agent alias `zed`), with failover to keyed/keyless providers when configured.
  */
 
 import { config } from '../config';
+import { logger } from '../lib/logger';
 
 export type FlmProviderId =
   | 'google'
@@ -55,6 +57,8 @@ interface FlmProviderDef {
   keyless?: boolean;
 }
 
+const DEFAULT_RENDER_LLM_URL = 'https://server-llm-1.onrender.com';
+
 export const PROVIDERS: Record<FlmProviderId, FlmProviderDef> = {
   google: { id: 'google', name: 'Google AI Studio', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', envVar: 'GEMINI_API_KEY' },
   groq: { id: 'groq', name: 'Groq Cloud', baseUrl: 'https://api.groq.com/openai/v1', envVar: 'GROQ_API_KEY' },
@@ -89,11 +93,11 @@ export const PROVIDERS: Record<FlmProviderId, FlmProviderDef> = {
   scaleway: { id: 'scaleway', name: 'Scaleway', baseUrl: 'https://api.scaleway.ai/v1', envVar: 'SCALEWAY_API_KEY' },
   upstage: { id: 'upstage', name: 'Upstage AI', baseUrl: 'https://api.upstage.ai/v1/solar', envVar: 'UPSTAGE_API_KEY' },
   friendli: { id: 'friendli', name: 'FriendliAI', baseUrl: 'https://inference.friendli.ai/v1', envVar: 'FRIENDLI_TOKEN' },
-  /** Truly keyless — no API key required; uses public OpenAI-compatible endpoint */
+  /** Truly keyless — no API key required; secondary fallback */
   pollinations: { id: 'pollinations', name: 'Pollinations.AI', baseUrl: 'https://text.pollinations.ai/openai', envVar: '', keyless: true },
-  /** Optional remote upstream provider configured via environment variables */
-  remote: { id: 'remote', name: 'Remote LLM Upstream', baseUrl: process.env.FLM_REMOTE_BASE_URL || '', envVar: 'FLM_REMOTE_API_KEY' },
-  local: { id: 'local', name: 'Custom / Local', baseUrl: process.env.LOCAL_OPENAI_BASE_URL || 'http://localhost:11434/v1', envVar: 'LOCAL_OPENAI_BASE_URL' },
+  /** Primary Render LLM upstream (`https://server-llm-1.onrender.com`, model `auto`) */
+  remote: { id: 'remote', name: 'render-freellmapi', baseUrl: config.FLM_REMOTE_BASE_URL || DEFAULT_RENDER_LLM_URL, envVar: 'FLM_REMOTE_API_KEY', keyless: true },
+  local: { id: 'local', name: 'Custom / Local', baseUrl: config.LOCAL_OPENAI_BASE_URL || 'http://localhost:11434/v1', envVar: 'LOCAL_OPENAI_BASE_URL' },
 };
 
 export interface FlmModelDef {
@@ -109,11 +113,11 @@ export interface FlmModelDef {
 }
 
 export const FLM_MODELS: FlmModelDef[] = [
-  // Auto Free Model Router (Default — zero config)
-  { id: 'auto', upstreamId: 'openai-fast', provider: 'pollinations', tier: 'fast', priority: 25, keyless: true },
-  // Optional remote upstream provider (enabled only when FLM_REMOTE_BASE_URL is set in env)
-  { id: 'remote-default', upstreamId: 'auto', provider: 'remote', tier: 'fast', priority: 15 },
-  // Keyless models — no API key required (always available)
+  // Primary Render LLM upstream (`zed` -> `auto` @ https://server-llm-1.onrender.com)
+  { id: 'remote-default', upstreamId: 'auto', provider: 'remote', tier: 'fast', priority: 100, keyless: true },
+  { id: 'zed', upstreamId: 'auto', provider: 'remote', tier: 'fast', priority: 99, keyless: true },
+  { id: 'auto', upstreamId: 'auto', provider: 'remote', tier: 'fast', priority: 98, keyless: true },
+  // Keyless fallback models
   { id: 'pollinations-mistral', upstreamId: 'mistral', provider: 'pollinations', tier: 'fast', priority: 11, keyless: true },
   { id: 'pollinations-openai', upstreamId: 'openai', provider: 'pollinations', tier: 'fast', priority: 10, keyless: true },
   { id: 'pollinations-deepseek', upstreamId: 'deepseek-reasoner', provider: 'pollinations', tier: 'reasoning', priority: 10, keyless: true },
@@ -141,11 +145,12 @@ export interface FlmMessage {
 
 export interface FlmChatRequest {
   messages: FlmMessage[];
-  /** Public FreeLLMAPI model id; unknown ids fall through to the default chain. */
+  /** Public FreeLLMAPI model id; `zed` / empty normalize to `auto`. */
   model?: string;
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface FlmAttempt {
@@ -158,8 +163,10 @@ export interface FlmAttempt {
 export interface FlmChatOk {
   ok: true;
   content: string;
-  /** Public FreeLLMAPI id of the model that answered. */
+  /** Public FreeLLMAPI id (`zed` when requested as `zed`/`auto`/empty). */
   model: string;
+  /** Upstream model sent to the provider (`auto`). */
+  resolvedModel: string;
   provider: string;
   providerName: string;
   latencyMs: number;
@@ -169,82 +176,188 @@ export interface FlmChatOk {
 
 export interface FlmChatFail {
   ok: false;
+  status: 502 | 503 | 504;
   error: string;
   attempts: FlmAttempt[];
 }
 
+export function normalizeModelAlias(model?: string | null): { publicModel: string; upstreamModel: string; isZedAlias: boolean } {
+  const trimmed = (model || '').trim();
+  const lower = trimmed.toLowerCase();
+  if (!lower || lower === 'zed' || lower === 'auto' || lower === 'remote-default') {
+    return { publicModel: 'zed', upstreamModel: 'auto', isZedAlias: true };
+  }
+  return { publicModel: trimmed, upstreamModel: trimmed, isZedAlias: false };
+}
+
+let remoteWarm = false;
+let prewarmInFlight: Promise<void> | null = null;
+
+export function getRemoteBaseUrl(): string {
+  return (config.FLM_REMOTE_BASE_URL || DEFAULT_RENDER_LLM_URL).replace(/\/+$/, '');
+}
+
+/** Non-blocking `/v1/models` pre-warm so Render Free tier wakes cleanly. */
+export function prewarmRenderLlm(): void {
+  if (prewarmInFlight) return;
+  const baseUrl = getRemoteBaseUrl();
+  prewarmInFlight = fetch(`${baseUrl}/v1/models`, {
+    method: 'GET',
+    signal: AbortSignal.timeout(45_000),
+  })
+    .then((res) => {
+      if (res.ok) remoteWarm = true;
+    })
+    .catch((err) => {
+      logger.warn('[freellm] Render LLM pre-warm failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    })
+    .finally(() => {
+      prewarmInFlight = null;
+    });
+}
+
 export function providerApiKey(providerId: FlmProviderId): string {
+  const cfg = config as unknown as Record<string, unknown>;
+  const flmKey = cfg[`FLM_${providerId.toUpperCase()}_API_KEY`];
+  if (typeof flmKey === 'string' && flmKey) return flmKey;
+
+  if (providerId === 'google') return config.GEMINI_API_KEY || config.GOOGLE_GENERATIVE_AI_API_KEY || config.FLM_GOOGLE_API_KEY || '';
+  if (providerId === 'groq') return config.GROQ_API_KEY || config.FLM_GROQ_API_KEY || '';
+  if (providerId === 'cerebras') return config.CEREBRAS_API_KEY || config.FLM_CEREBRAS_API_KEY || '';
+  if (providerId === 'mistral') return config.MISTRAL_API_KEY || config.FLM_MISTRAL_API_KEY || '';
+  if (providerId === 'openrouter') return config.OPENROUTER_API_KEY || config.FLM_OPENROUTER_API_KEY || '';
+  if (providerId === 'sambanova') return config.SAMBANOVA_API_KEY || config.FLM_SAMBANOVA_API_KEY || '';
+  if (providerId === 'nvidia') return config.NVIDIA_API_KEY || config.FLM_NVIDIA_API_KEY || '';
+  if (providerId === 'cohere') return config.COHERE_API_KEY || config.FLM_COHERE_API_KEY || '';
+  if (providerId === 'huggingface') return config.HUGGINGFACE_API_KEY || config.HF_TOKEN || '';
+  if (providerId === 'cloudflare') return config.CLOUDFLARE_API_KEY || '';
+  if (providerId === 'deepinfra') return config.DEEPINFRA_API_KEY || '';
+  if (providerId === 'together') return config.TOGETHER_API_KEY || '';
+  if (providerId === 'fireworks') return config.FIREWORKS_API_KEY || '';
+  if (providerId === 'ai21') return config.AI21_API_KEY || '';
+  if (providerId === 'lepton') return config.LEPTON_API_KEY || '';
+  if (providerId === 'hyperbolic') return config.HYPERBOLIC_API_KEY || '';
+  if (providerId === 'novita') return config.NOVITA_API_KEY || '';
+  if (providerId === 'replicate') return config.REPLICATE_API_TOKEN || '';
+  if (providerId === 'perplexity') return config.PERPLEXITY_API_KEY || '';
+  if (providerId === 'github') return config.GITHUB_TOKEN || '';
+  if (providerId === 'zhipu') return config.ZHIPU_API_KEY || '';
+  if (providerId === 'modelscope') return config.MODELSCOPE_API_KEY || '';
+  if (providerId === 'siliconflow') return config.SILICONFLOW_API_KEY || '';
+  if (providerId === 'qianfan') return config.BAIDU_API_KEY || '';
+  if (providerId === 'hunyuan') return config.HUNYUAN_SECRET_KEY || '';
+  if (providerId === 'moonshot') return config.MOONSHOT_API_KEY || '';
+  if (providerId === 'minimax') return config.MINIMAX_API_KEY || '';
+  if (providerId === 'zeroone') return config.ZEROONE_API_KEY || '';
+  if (providerId === 'baseten') return config.BASETEN_API_KEY || '';
+  if (providerId === 'lambda') return config.LAMBDA_API_KEY || '';
+  if (providerId === 'scaleway') return config.SCALEWAY_API_KEY || '';
+  if (providerId === 'upstage') return config.UPSTAGE_API_KEY || '';
+  if (providerId === 'friendli') return config.FRIENDLI_TOKEN || '';
+  if (providerId === 'remote') return config.FLM_REMOTE_API_KEY || '';
+  if (providerId === 'local') return config.LOCAL_OPENAI_BASE_URL || 'http://localhost:11434/v1';
+
   const plat = PROVIDERS[providerId];
-  if (!plat) return '';
-
-  // Check config object first
-  const configKey = (config as unknown as Record<string, unknown>)[`FLM_${providerId.toUpperCase()}_API_KEY`] as string || '';
-  if (configKey) return configKey;
-
-  // Standard environment variables
-  if (providerId === 'google') return process.env.GEMINI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.FLM_GOOGLE_API_KEY || '';
-  if (providerId === 'groq') return process.env.GROQ_API_KEY || process.env.FLM_GROQ_API_KEY || '';
-  if (providerId === 'cerebras') return process.env.CEREBRAS_API_KEY || process.env.FLM_CEREBRAS_API_KEY || '';
-  if (providerId === 'mistral') return process.env.MISTRAL_API_KEY || process.env.FLM_MISTRAL_API_KEY || '';
-  if (providerId === 'openrouter') return process.env.OPENROUTER_API_KEY || process.env.FLM_OPENROUTER_API_KEY || '';
-  if (providerId === 'sambanova') return process.env.SAMBANOVA_API_KEY || process.env.FLM_SAMBANOVA_API_KEY || '';
-  if (providerId === 'nvidia') return process.env.NVIDIA_API_KEY || process.env.FLM_NVIDIA_API_KEY || '';
-  if (providerId === 'cohere') return process.env.COHERE_API_KEY || process.env.FLM_COHERE_API_KEY || '';
-  if (providerId === 'huggingface') return process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || '';
-  if (providerId === 'cloudflare') return process.env.CLOUDFLARE_API_KEY || '';
-  if (providerId === 'deepinfra') return process.env.DEEPINFRA_API_KEY || '';
-  if (providerId === 'together') return process.env.TOGETHER_API_KEY || '';
-  if (providerId === 'fireworks') return process.env.FIREWORKS_API_KEY || '';
-  if (providerId === 'ai21') return process.env.AI21_API_KEY || '';
-  if (providerId === 'lepton') return process.env.LEPTON_API_KEY || '';
-  if (providerId === 'hyperbolic') return process.env.HYPERBOLIC_API_KEY || '';
-  if (providerId === 'novita') return process.env.NOVITA_API_KEY || '';
-  if (providerId === 'replicate') return process.env.REPLICATE_API_TOKEN || '';
-  if (providerId === 'perplexity') return process.env.PERPLEXITY_API_KEY || '';
-  if (providerId === 'github') return process.env.GITHUB_TOKEN || '';
-  if (providerId === 'zhipu') return process.env.ZHIPU_API_KEY || '';
-  if (providerId === 'modelscope') return process.env.MODELSCOPE_API_KEY || '';
-  if (providerId === 'siliconflow') return process.env.SILICONFLOW_API_KEY || '';
-  if (providerId === 'qianfan') return process.env.BAIDU_API_KEY || '';
-  if (providerId === 'hunyuan') return process.env.HUNYUAN_SECRET_KEY || '';
-  if (providerId === 'moonshot') return process.env.MOONSHOT_API_KEY || '';
-  if (providerId === 'minimax') return process.env.MINIMAX_API_KEY || '';
-  if (providerId === 'zeroone') return process.env.ZEROONE_API_KEY || '';
-  if (providerId === 'baseten') return process.env.BASETEN_API_KEY || '';
-  if (providerId === 'lambda') return process.env.LAMBDA_API_KEY || '';
-  if (providerId === 'scaleway') return process.env.SCALEWAY_API_KEY || '';
-  if (providerId === 'upstage') return process.env.UPSTAGE_API_KEY || '';
-  if (providerId === 'friendli') return process.env.FRIENDLI_TOKEN || '';
-  if (providerId === 'local') return process.env.LOCAL_OPENAI_BASE_URL || 'http://localhost:11434/v1';
-
-  return process.env[plat.envVar] || '';
+  const envVal = plat?.envVar ? cfg[plat.envVar] : '';
+  return typeof envVal === 'string' ? envVal : '';
 }
 
 export function enabledModels(): FlmModelDef[] {
-  // Keyless models are always enabled; keyed models require a set env var
   return FLM_MODELS.filter((m) => {
+    if (m.provider === 'remote') return Boolean(getRemoteBaseUrl());
     if (m.keyless || PROVIDERS[m.provider]?.keyless) return true;
-    if (m.provider === 'remote') return !!PROVIDERS.remote.baseUrl;
-    return !!providerApiKey(m.provider);
+    return Boolean(providerApiKey(m.provider));
   });
 }
 
 function defaultChain(): FlmModelDef[] {
   const enabled = enabledModels();
   if (enabled.length > 0) {
-    return enabled.sort((a, b) => b.priority - a.priority);
+    return [...enabled].sort((a, b) => b.priority - a.priority);
   }
-  // If no keyed providers configured yet, return all known models so discovery works
   return [...FLM_MODELS].sort((a, b) => b.priority - a.priority);
 }
 
 function resolveChain(modelId: string | undefined): FlmModelDef[] {
   const chain = defaultChain();
-  if (!modelId) return chain;
-  const requested = FLM_MODELS.find((m) => m.id === modelId);
+  const alias = normalizeModelAlias(modelId);
+  if (alias.isZedAlias) {
+    // Prefer remote-default first, then remaining models (excluding duplicate remote aliases)
+    const primary = chain.find((m) => m.id === 'remote-default') ?? chain[0];
+    const rest = chain.filter((m) => m.provider !== 'remote');
+    return primary ? [primary, ...rest] : rest;
+  }
+  const requested = FLM_MODELS.find((m) => m.id === alias.publicModel);
   if (!requested) return chain;
-  const rest = chain.filter((m) => m.id !== modelId);
-  return [requested, ...rest];
+  const rest = chain.filter((m) => m.id !== requested.id && m.provider !== 'remote');
+  const remotePrimary = chain.find((m) => m.id === 'remote-default');
+  return remotePrimary && requested.provider !== 'remote'
+    ? [requested, remotePrimary, ...rest]
+    : [requested, ...rest];
+}
+
+function combineSignals(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!externalSignal) return timeoutSig;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([timeoutSig, externalSignal]);
+  }
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort(externalSignal.reason);
+  if (externalSignal.aborted) {
+    ctrl.abort(externalSignal.reason);
+  } else {
+    externalSignal.addEventListener('abort', onAbort, { once: true });
+    timeoutSig.addEventListener('abort', () => ctrl.abort(timeoutSig.reason), { once: true });
+  }
+  return ctrl.signal;
+}
+
+async function fetchRemoteWithRetry(
+  bodyMessages: FlmMessage[],
+  maxTokens: number,
+  temperature: number,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<Response> {
+  const baseUrl = getRemoteBaseUrl();
+  const key = providerApiKey('remote');
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (key) headers['authorization'] = `Bearer ${key}`;
+
+  const payload = JSON.stringify({
+    model: 'auto',
+    messages: bodyMessages,
+    max_tokens: Math.max(maxTokens, 320),
+    temperature,
+  });
+
+  let lastRes: Response | null = null;
+  // Bounded max 1 retry on 502/503/504
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (externalSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: payload,
+      signal: combineSignals(timeoutMs, externalSignal),
+    });
+    if (res.ok) {
+      remoteWarm = true;
+      return res;
+    }
+    lastRes = res;
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+      prewarmRenderLlm();
+      continue;
+    }
+    return res;
+  }
+  return lastRes!;
 }
 
 async function dispatchOne(
@@ -253,81 +366,28 @@ async function dispatchOne(
   maxTokens: number,
   temperature: number,
   timeoutMs: number,
+  externalSignal?: AbortSignal,
 ): Promise<Response> {
   const provider = PROVIDERS[model.provider];
   const key = providerApiKey(model.provider);
   const flooredTokens = Math.max(maxTokens, 320);
 
-  // Remote upstream provider handler (FLM_REMOTE_BASE_URL)
   if (model.provider === 'remote') {
-    if (!provider?.baseUrl) {
-      return new Response('Remote provider baseUrl not configured', { status: 503 });
-    }
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
-    if (key) headers['authorization'] = `Bearer ${key}`;
-    return fetch(`${provider.baseUrl}/v1/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: model.upstreamId || 'auto',
-        messages: bodyMessages,
-        max_tokens: flooredTokens,
-        temperature,
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const remoteTimeout = remoteWarm ? Math.min(timeoutMs, 30_000) : Math.max(timeoutMs, 45_000);
+    return fetchRemoteWithRetry(bodyMessages, maxTokens, temperature, remoteTimeout, externalSignal);
   }
 
-  // Pollinations uses OpenAI-compatible chat completions endpoint with openai-fast model
   if (model.provider === 'pollinations') {
-    try {
-      let pollRes = await fetch('https://text.pollinations.ai/openai/chat/completions', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          messages: bodyMessages,
-          model: 'openai-fast',
-          seed: Math.floor(Math.random() * 1000000),
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (pollRes.status === 402 || pollRes.status === 429) {
-        const errText = await pollRes.text();
-        const waitMatch = errText.match(/wait\s+(\d+)\s+seconds/i);
-        const waitSec = waitMatch ? Math.min(parseInt(waitMatch[1], 10) + 2, 45) : 35;
-        console.warn(`[FreeLLMAPI] Pollinations rate limit hit. Backing off ${waitSec}s...`);
-        await new Promise((r) => setTimeout(r, waitSec * 1000));
-
-        pollRes = await fetch('https://text.pollinations.ai/openai/chat/completions', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            messages: bodyMessages,
-            model: 'openai-fast',
-            seed: Math.floor(Math.random() * 1000000),
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      }
-
-      if (pollRes.ok) {
-        const data = await pollRes.json();
-        const text = data?.choices?.[0]?.message?.content;
-        if (text) {
-          return new Response(
-            JSON.stringify({
-              choices: [{ message: { role: 'assistant', content: text.trim() } }],
-              model: data.model || 'gpt-oss-20b',
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } }
-          );
-        }
-      }
-      return pollRes;
-    } catch (err: any) {
-      throw err;
-    }
+    return fetch('https://text.pollinations.ai/openai/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        messages: bodyMessages,
+        model: model.upstreamId || 'openai-fast',
+        seed: Math.floor(Math.random() * 1000000),
+      }),
+      signal: combineSignals(Math.min(timeoutMs, 25_000), externalSignal),
+    });
   }
 
   return fetch(`${provider.baseUrl}/chat/completions`, {
@@ -343,60 +403,83 @@ async function dispatchOne(
       stream: false,
       model: model.upstreamId,
     }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: combineSignals(timeoutMs, externalSignal),
   });
 }
 
-/** Failover triggers: status code suggesting this route is unable to answer. */
 function shouldFailOver(status: number): boolean {
   return status === 401 || status === 402 || status === 403 || status === 408 || status === 429 || status >= 500;
 }
 
 /**
  * Run a chat completion through the provider chain.
- * Returns the first model in the chain that answers with usable content.
+ * Render LLM (`auto` / alias `zed`) runs first; upstream failures propagate cleanly.
  */
 export async function chatComplete(req: FlmChatRequest): Promise<FlmChatOk | FlmChatFail> {
+  const alias = normalizeModelAlias(req.model);
   const chain = resolveChain(req.model);
   const attempts: FlmAttempt[] = [];
   const maxTokens = req.maxTokens ?? 700;
   const temperature = req.temperature ?? 0.3;
+  const baseTimeout = req.timeoutMs ?? (remoteWarm ? 30_000 : 45_000);
 
   for (const model of chain) {
+    if (req.signal?.aborted) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'Request aborted before upstream completion.',
+        attempts,
+      };
+    }
+
     const started = Date.now();
     let res: Response;
     try {
-      res = await dispatchOne(model, req.messages, maxTokens, temperature, req.timeoutMs ?? 90_000);
-    } catch {
-      attempts.push({ model: model.id, provider: model.provider, status: 0, latencyMs: Date.now() - started });
+      res = await dispatchOne(model, req.messages, maxTokens, temperature, baseTimeout, req.signal);
+    } catch (err) {
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.message.toLowerCase().includes('timeout'));
+      const isAbort = err instanceof Error && err.name === 'AbortError' && req.signal?.aborted;
+      attempts.push({ model: model.id, provider: model.provider, status: isTimeout ? 504 : 502, latencyMs: Date.now() - started });
+      if (isAbort) {
+        return { ok: false, status: 503, error: 'Turn cancelled.', attempts };
+      }
       continue;
     }
+
     attempts.push({ model: model.id, provider: model.provider, status: res.status, latencyMs: Date.now() - started });
     if (!res.ok) {
       if (shouldFailOver(res.status)) continue;
       const errText = await res.text().catch(() => '');
-      return { ok: false, error: `${model.id}: HTTP ${res.status} ${errText.slice(0, 240)}`, attempts };
+      const status: 502 | 503 | 504 = res.status === 504 ? 504 : res.status === 503 ? 503 : 502;
+      return { ok: false, status, error: `${model.id}: HTTP ${res.status} ${errText.slice(0, 240)}`, attempts };
     }
+
     const json = (await res.json().catch(() => null)) as
-      | { choices?: Array<{ message?: { content?: string } }> }
+      | { choices?: Array<{ message?: { content?: string } }>; model?: string; provider?: string }
       | null;
     const content = json?.choices?.[0]?.message?.content?.trim() ?? '';
     if (!content) continue;
+
     return {
       ok: true,
       content,
-      model: model.id,
+      model: alias.isZedAlias ? 'zed' : model.id,
+      resolvedModel: model.provider === 'remote' ? 'auto' : model.upstreamId,
       provider: model.provider,
-      providerName: PROVIDERS[model.provider].name,
+      providerName: model.provider === 'remote' ? 'render-freellmapi' : PROVIDERS[model.provider].name,
       latencyMs: attempts[attempts.length - 1].latencyMs,
       attempts,
       raw: json,
     };
   }
 
+  const lastStatus = attempts[attempts.length - 1]?.status ?? 503;
+  const failStatus: 502 | 503 | 504 = lastStatus === 504 ? 504 : lastStatus === 502 ? 502 : 503;
   return {
     ok: false,
-    error: 'No FreeLLMAPI model answered (all chain attempts failed)',
+    status: failStatus,
+    error: 'Upstream LLM provider unavailable (all chain attempts failed)',
     attempts,
   };
 }

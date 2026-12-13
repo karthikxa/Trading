@@ -33,6 +33,7 @@ import { normalizeLocale } from '@/i18n/locale';
 import { loadMessages } from '@/i18n/messages';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
+import { headers } from 'next/headers';
 import { Toaster } from 'sonner';
 
 import { TurnAttentionBadge } from '@/components/turn-attention-badge';
@@ -236,6 +237,7 @@ export default async function RootLayout({
   // configured by the container environment. See lib/runtime-config-mode.ts.
   if (!runtimeConfigIsBakedAtBuild()) await connection();
   const runtimeEnv = getServerPublicEnv();
+  const cspNonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
     <html
@@ -246,22 +248,23 @@ export default async function RootLayout({
       className={cn('notranslate', roobert.variable, roobertMono.variable)}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: CHUNK_BOOT_RECOVERY_SCRIPT }} />
+        <script nonce={cspNonce} dangerouslySetInnerHTML={{ __html: CHUNK_BOOT_RECOVERY_SCRIPT }} />
         {/* Runtime config. Standalone/Docker: evaluated per request via
             connection() above, so images pick up container env vars.
             Vercel: baked at build from the same environment. */}
         <script
+          nonce={cspNonce}
           dangerouslySetInnerHTML={{
             __html: `window.__KORTIX_RUNTIME_CONFIG=${safeJsonForHtml(runtimeEnv)};window.__RUNTIME_ENV=window.__KORTIX_RUNTIME_CONFIG;`,
           }}
         />
 
         {/* Desktop runtime detection — runs before hydration so CSS reacts on first paint. */}
-        <script dangerouslySetInnerHTML={{ __html: DESKTOP_INIT_SCRIPT }} />
+        <script nonce={cspNonce} dangerouslySetInnerHTML={{ __html: DESKTOP_INIT_SCRIPT }} />
 
         {/* Interface theme palettes on /new, /projects/** and /settings — set
             before first paint so the stored palette never flashes the default. */}
-        <script dangerouslySetInnerHTML={{ __html: INTERFACE_THEME_INIT_SCRIPT }} />
+        <script nonce={cspNonce} dangerouslySetInnerHTML={{ __html: INTERFACE_THEME_INIT_SCRIPT }} />
 
         {/* Font preloading is handled automatically by next/font/local in fonts/roobert.ts */}
 
@@ -278,6 +281,7 @@ export default async function RootLayout({
 
         {/* Container Load - Initialize dataLayer with page context BEFORE GTM loads */}
         <script
+          nonce={cspNonce}
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
@@ -325,6 +329,7 @@ export default async function RootLayout({
         ) : null}
 
         <script
+          nonce={cspNonce}
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: safeJsonForHtml(SITE_JSON_LD) }}
         />

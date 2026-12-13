@@ -382,7 +382,7 @@ export const supabaseMFAService = {
 
       if (aalResponse.error) {
         if (aalResponse.error.message?.includes('Auth session missing') || aalResponse.error.message?.includes('session')) {
-          return { currentLevel: 'aal1', nextLevel: 'aal1', currentAuthenticationMethods: [] };
+          return { current_level: 'aal1', next_level: 'aal1', current_authentication_methods: [] };
         }
         throw new Error(aalResponse.error.message);
       }
@@ -395,13 +395,13 @@ export const supabaseMFAService = {
 
       if (userError) {
         if (userError.message?.includes('Auth session missing') || userError.message?.includes('session')) {
-          return { currentLevel: 'aal1', nextLevel: 'aal1', currentAuthenticationMethods: [] };
+          return { current_level: 'aal1', next_level: 'aal1', current_authentication_methods: [] };
         }
         throw new Error(userError.message);
       }
 
       if (!user) {
-        return { currentLevel: 'aal1', nextLevel: 'aal1', currentAuthenticationMethods: [] };
+        throw new Error('User not found');
       }
 
       let userCreatedAt: Date | null = null;

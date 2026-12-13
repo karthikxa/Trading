@@ -17,6 +17,7 @@ import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount 
 import { projectQuotaDenial } from './project-quota';
 import { normalizeString } from './serializers';
 import { isRepositoryProjectAction, sessionWorkspaceAllowsRepositoryAccess } from './session-workspace-access';
+import { config } from '../../config';
 
 export async function resolveProjectAccount(c: Context<AppEnv>, body?: Record<string, unknown>) {
   const userId = c.get('userId') as string;
@@ -51,7 +52,7 @@ export async function assertProjectCapability(
   // intersected with the object grants for this specific agent/skill.
   resource?: { type: 'agent' | 'skill'; id: string },
 ): Promise<void> {
-  if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+  if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
     return;
   }
   if (isRepositoryProjectAction(action)) {
@@ -82,7 +83,7 @@ export async function projectCapabilityAllowed(
   projectId: string,
   action: string,
 ): Promise<boolean> {
-  if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+  if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
     return true;
   }
   if (

@@ -230,12 +230,8 @@ describe('pickInitialTab', () => {
     expect(pickInitialTab('models')).toBe('models');
   });
 
-  test('honors an explicit Router tab', () => {
-    expect(pickInitialTab('router')).toBe('router');
-  });
-
-  test('honors an explicit Router tab', () => {
-    expect(pickInitialTab('router')).toBe('router');
+  test('honors an explicit Custom tab', () => {
+    expect(pickInitialTab('custom')).toBe('custom');
   });
 });
 

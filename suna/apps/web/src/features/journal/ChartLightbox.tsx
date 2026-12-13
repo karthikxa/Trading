@@ -225,7 +225,7 @@ export function ChartLightbox({ image, onClose, onSaveAnnotated }: ChartLightbox
     const pt = getCanvasPoint(e);
     if (draft.kind === 'brush') {
       setDraft({ ...draft, pts: [...draft.pts, pt] });
-    } else {
+    } else if (draft.kind !== 'text') {
       setDraft({ ...draft, x2: pt.x, y2: pt.y });
     }
   };

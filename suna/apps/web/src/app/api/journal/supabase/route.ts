@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hxkheycjotegkqrbxfff.supabase.co';
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4a2hleWNqb3RlZ2txcmJ4ZmZmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1MzA5OTYsImV4cCI6MjEwOTEwNjk5Nn0.o-pfnmjV6STjwQSJLLgvSfgfLm2A3swiVX8Pifpnw9k';
-
-function getSupabase() {
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+function getSupabase(): SupabaseClient | null {
+  const url =
+    process.env.SUPABASE_SERVER_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, {
     auth: { persistSession: false },
   });
 }
@@ -33,6 +36,9 @@ export async function GET(req: NextRequest) {
     const projectId = searchParams.get('projectId');
 
     const supabase = getSupabase();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+    }
     let query = supabase.from('journal_trades').select('*').order('entry_date', { ascending: false });
     if (projectId) {
       query = query.eq('project_id', projectId);
@@ -68,6 +74,9 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = getSupabase();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+    }
 
     // Remove any leftover test fixtures so they never cause count/PnL flicker
     await supabase.from('journal_trades').delete().like('id', '%_test%');
@@ -162,6 +171,9 @@ export async function DELETE(req: NextRequest) {
     const id = req.nextUrl.searchParams.get('id');
     const testOnly = req.nextUrl.searchParams.get('testOnly') === '1';
     const supabase = getSupabase();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+    }
 
     if (testOnly) {
       const { error } = await supabase.from('journal_trades').delete().like('id', '%_test%');

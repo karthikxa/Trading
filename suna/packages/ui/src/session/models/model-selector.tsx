@@ -468,16 +468,19 @@ export function ModelSelector({
     !projectId || caps[PROJECT_ACTIONS.PROJECT_MODEL_WRITE]?.allowed === true;
   const rowDefaultControls = canManageModels ? defaultControls : undefined;
 
-  // Ensure zed model is always present in the pool
+  // Ensure zed model (auto via Render LLM) is always present in the pool
   const effectiveModels = useMemo<FlatModel[]>(() => {
     const list = Array.isArray(models) ? [...models] : [];
-    if (!list.some((m) => m.modelID === 'zed')) {
+    const hasZed = list.some(
+      (m) => m.modelID === 'zed' || m.modelID === 'auto',
+    );
+    if (!hasZed) {
       list.unshift({
         id: 'zed',
         modelID: 'zed',
         providerID: 'kortix',
         modelName: 'zed',
-        providerName: 'zed',
+        providerName: 'Render LLM (auto)',
         available: true,
         enabled: true,
       } as FlatModel);
@@ -516,14 +519,12 @@ export function ModelSelector({
     const q = search.toLowerCase();
     
     // Connected providers from providers prop
-    const connectedProviderIds = new Set(
-      providers?.providers?.filter((p) => p.connected).map((p) => p.id) ?? []
-    );
+    const connectedProviderIds = new Set<string>(providers?.connected ?? []);
 
     return effectiveModels
       .filter((m) => {
-        // zed is our custom autonomous model — always connected
-        if (m.modelID === 'zed') return true;
+        // zed / auto is our custom autonomous Render LLM model — always connected
+        if (m.modelID === 'zed' || m.modelID === 'auto') return true;
 
         // Only include if provider is explicitly connected by user
         const isConnected =

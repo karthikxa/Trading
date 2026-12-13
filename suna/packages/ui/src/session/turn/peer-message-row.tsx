@@ -13,8 +13,8 @@ import {
 import { useId, useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
-import { BotAvatar, type BotShape, type BotExpression } from '../../workspace/sidebar/bot-avatar';
-import { useTradingAgents, type TradingAgentDef } from '../../workspace/sidebar/use-trading-agents';
+import { BotAvatar } from '../../workspace/sidebar/bot-avatar';
+import { useTradingAgents } from '../../workspace/sidebar/use-trading-agents';
 
 /**
  * A message another Kortix session sent this one (`send_message`), as Claude
@@ -69,15 +69,9 @@ export function PeerMessageRow({ info, actions }: { info: PeerMessagePromptInfo;
   const t = useTranslations('multiAgent.peer');
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const KindIcon = KIND_ICON[info.kind];
   const preview = peerMessagePreview(info);
-
-  let agents: TradingAgentDef[] = [];
-  try {
-    const res = useTradingAgents();
-    agents = res?.agents || [];
-  } catch {
-    agents = [];
-  }
+  const { data: agents = [] } = useTradingAgents();
 
   const cleanFrom = (info.from || '').toLowerCase().replace(/^@/, '').trim();
   const senderAgent = agents.find((a) => {
@@ -90,6 +84,7 @@ export function PeerMessageRow({ info, actions }: { info: PeerMessagePromptInfo;
   });
 
   const senderName = senderAgent?.name || peerHandleLabel(info.from);
+  const headline = t(KIND_KEY[info.kind], { from: senderAgent ? senderName : peerHandleLabel(info.from) });
   const isAdmin = senderAgent?.isAdmin;
   const avatarShape = senderAgent?.shape || 'pebble';
   const avatarColor = senderAgent?.color || getFallbackColor(info.from || 'bot');
@@ -107,10 +102,10 @@ export function PeerMessageRow({ info, actions }: { info: PeerMessagePromptInfo;
     multiRender = (
       <div className="flex items-center gap-1.5 flex-wrap min-w-0">
         <span className="shrink-0">{count} messages with</span>
-        <BotAvatar shape={agentA?.shape || 'pebble'} color={agentA?.color || '#10B981'} expression={agentA?.expression || 'attentive'} size={14} className="shrink-0 inline-flex align-middle" />
+        <BotAvatar shape={agentA?.shape || 'pebble'} color={agentA?.color || '#10B981'} expression={agentA?.expression || 'attentive'} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
         <span className="shrink-0 font-medium text-foreground">{agentA?.name || nameA}{agentA?.isAdmin ? ' · Admin' : ''}</span>
         <span className="shrink-0 text-muted-foreground">and</span>
-        <BotAvatar shape={agentB?.shape || 'pebble'} color={agentB?.color || '#EC4899'} expression={agentB?.expression || 'attentive'} size={14} className="shrink-0 inline-flex align-middle" />
+        <BotAvatar shape={agentB?.shape || 'pebble'} color={agentB?.color || '#EC4899'} expression={agentB?.expression || 'attentive'} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
         <span className="shrink-0 font-medium text-foreground">{agentB?.name || nameB}{agentB?.isAdmin ? ' · Admin' : ''}</span>
       </div>
     );
@@ -118,11 +113,10 @@ export function PeerMessageRow({ info, actions }: { info: PeerMessagePromptInfo;
 
   // Nothing more to read than the line says: the row is not a disclosure.
   const expandable = info.text.trim().length > 0 && info.text.trim() !== preview;
-  const line = multiRender ? multiRender : (
+  const line = multiRender ? multiRender : senderAgent ? (
     <div className="flex items-center gap-1.5 min-w-0 truncate">
-      <span className="shrink-0 text-muted-foreground">Message from</span>
-      <BotAvatar shape={avatarShape} color={avatarColor} expression={avatarExpression} size={14} className="shrink-0 inline-flex align-middle" />
-      <span className="shrink-0 font-medium text-foreground">{senderName}{isAdmin ? ' · Admin' : ''}</span>
+      <BotAvatar shape={avatarShape} color={avatarColor} expression={avatarExpression} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
+      <span className="shrink-0">{headline}{isAdmin ? ' · Admin' : ''}</span>
       {preview && (
         <>
           <span aria-hidden className="shrink-0 text-muted-foreground">
@@ -134,6 +128,21 @@ export function PeerMessageRow({ info, actions }: { info: PeerMessagePromptInfo;
         </>
       )}
     </div>
+  ) : (
+    <>
+      <KindIcon aria-hidden className="size-3.5 shrink-0" />
+      <span className="shrink-0">{headline}</span>
+      {preview && (
+        <>
+          <span aria-hidden className="shrink-0">
+            ·
+          </span>
+          <span className="min-w-0 truncate" title={preview}>
+            {preview}
+          </span>
+        </>
+      )}
+    </>
   );
   return (
     <div

@@ -15,11 +15,16 @@ const g = globalThis as unknown as {
 };
 
 function supabase() {
-  return createClient(
-    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hxkheycjotegkqrbxfff.supabase.co',
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
-    { auth: { persistSession: false } },
-  );
+  const url =
+    process.env.SUPABASE_SERVER_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false } });
 }
 
 function dhanHeaders(session: DhanSession): Record<string, string> {
@@ -139,7 +144,7 @@ async function svgToPng(svg: string): Promise<Buffer> {
   return canvas.toBuffer('image/png');
 }
 
-async function uploadChart(client: ReturnType<typeof supabase>, trade: JournalTrade, timeframe: 'htf' | 'mtf' | 'ltf', png: Buffer): Promise<string | null> {
+async function uploadChart(client: NonNullable<ReturnType<typeof supabase>>, trade: JournalTrade, timeframe: 'htf' | 'mtf' | 'ltf', png: Buffer): Promise<string | null> {
   const path = `background/${trade.id}/${timeframe}-${Date.now()}.png`;
   const result = await client.storage.from(JOURNAL_CHARTS_BUCKET).upload(path, png, { contentType: 'image/png', cacheControl: '31536000', upsert: true });
   if (result.error) throw result.error;
@@ -150,11 +155,13 @@ async function runBackfill(sessionOverride?: DhanSession): Promise<void> {
   if (g.__dhanJournalBackfillRunning) return;
   const session = sessionOverride || g.__dhanJournalBackfillSession || getCachedSession();
   if (!session) return;
+  const client = supabase();
+  if (!client) return;
   g.__dhanJournalBackfillRunning = true;
   try {
-    const client = supabase();
+    const projectId = session.projectId || 'trading';
     const [{ data: existingRows }, executions] = await Promise.all([
-      client.from('journal_trades').select('*').eq('source', 'auto'),
+      client.from('journal_trades').select('*').eq('source', 'auto').eq('project_id', projectId),
       fetchAllTrades(session),
     ]);
     const existing = (existingRows || []) as any[];

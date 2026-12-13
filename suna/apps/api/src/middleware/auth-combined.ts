@@ -25,6 +25,7 @@ import { applyOAuthAccessTokenPrincipal } from './auth-oauth';
 import { deadCredential401 } from './auth';
 import { enforceTokenProjectScope, extractPreviewSandboxId, setPreviewSessionCookie } from './auth-scope';
 import { bearerToken } from '../shared/bearer-token';
+import { config } from '../config';
 
 const PREVIEW_SESSION_COOKIE = '__preview_session';
 
@@ -70,7 +71,7 @@ async function resolveCombinedAuth(c: Context, next: Next) {
   const previewSandboxId = extractPreviewSandboxId(c.req.path);
   const token = extractToken(c, previewSandboxId);
   if (!token) {
-    if (process.env.KORTIX_LOCAL_DEV === '1' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+    if (config.KORTIX_LOCAL_DEV || !config.NODE_ENV_EXPLICIT || config.NODE_ENV === 'development') {
       await jwtPrincipal(c, DEV_USER_ID, DEV_USER_EMAIL, { role: 'authenticated', sub: DEV_USER_ID }, 'local');
       await next();
       return;
@@ -270,7 +271,7 @@ async function resolveJwt(c: Context, next: Next, token: string, previewSandboxI
   // Token is definitively bad (bad sig, expired, malformed) — reject immediately.
   // An inconclusive result falls through to the network path below instead.
   if (!isInconclusiveVerifyFailure(local.reason)) {
-    if (process.env.KORTIX_LOCAL_DEV === '1' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+    if (config.KORTIX_LOCAL_DEV || !config.NODE_ENV_EXPLICIT || config.NODE_ENV === 'development') {
       await jwtPrincipal(c, DEV_USER_ID, DEV_USER_EMAIL, { role: 'authenticated', sub: DEV_USER_ID }, 'local', { token, enabled: isPreviewRoute });
       await next();
       return;
@@ -288,7 +289,7 @@ async function resolveJwt(c: Context, next: Next, token: string, previewSandboxI
     } = await supabase.auth.getUser(token);
 
     if (error || !user) {
-      if (process.env.KORTIX_LOCAL_DEV === '1' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+      if (config.KORTIX_LOCAL_DEV || !config.NODE_ENV_EXPLICIT || config.NODE_ENV === 'development') {
         await jwtPrincipal(c, DEV_USER_ID, DEV_USER_EMAIL, { role: 'authenticated', sub: DEV_USER_ID }, 'local', { token, enabled: isPreviewRoute });
         await next();
         return;
@@ -321,7 +322,7 @@ async function resolveJwt(c: Context, next: Next, token: string, previewSandboxI
     await jwtPrincipal(c, user.id, user.email || '', (payload as Record<string, unknown> | null) ?? (user as unknown as Record<string, unknown>), 'network', { token, enabled: isPreviewRoute }, user.email || undefined);
     await next();
   } catch (err) {
-    if (process.env.KORTIX_LOCAL_DEV === '1' || !process.env.NODE_ENV || process.env.NODE_ENV === 'development') {
+    if (config.KORTIX_LOCAL_DEV || !config.NODE_ENV_EXPLICIT || config.NODE_ENV === 'development') {
       await jwtPrincipal(c, DEV_USER_ID, DEV_USER_EMAIL, { role: 'authenticated', sub: DEV_USER_ID }, 'local', { token, enabled: isPreviewRoute });
       await next();
       return;

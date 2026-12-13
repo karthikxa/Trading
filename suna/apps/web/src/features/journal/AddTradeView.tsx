@@ -1332,7 +1332,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
                     addCustomConfluence();
                   }
                 }}
-                size="default"
+                size="md"
               />
               <Button type="button" variant="outline" size="sm" onClick={addCustomConfluence} className="h-9 px-4 gap-1.5 font-medium">
                 <Plus className="size-3.5" />
@@ -1422,7 +1422,7 @@ export function AddTradeView({ onBack, onSave, initialDate, editTrade }: AddTrad
                     addCustomMistake();
                   }
                 }}
-                size="default"
+                size="md"
               />
               <Button type="button" variant="outline" size="sm" onClick={addCustomMistake} className="h-9 px-4 gap-1.5 font-medium">
                 <Plus className="size-3.5" />

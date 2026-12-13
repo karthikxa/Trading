@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resolveAuthenticatedCaller } from '@/lib/auth/caller';
 import { saveGmailToken } from '@/lib/email/kortix-gmail';
 
 export async function GET(req: NextRequest) {
+  const caller = await resolveAuthenticatedCaller(req);
+  if (!caller) {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
+
   const code = req.nextUrl.searchParams.get('code');
   const error = req.nextUrl.searchParams.get('error');
   const origin = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/+$/, '');
@@ -56,12 +62,15 @@ export async function GET(req: NextRequest) {
     } catch {}
   }
 
-  saveGmailToken({
-    email,
-    access_token: tokens.access_token,
-    refresh_token: tokens.refresh_token,
-    expiry_date: Date.now() + (tokens.expires_in || 3600) * 1000,
-  });
+  saveGmailToken(
+    {
+      email,
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expiry_date: Date.now() + (tokens.expires_in || 3600) * 1000,
+    },
+    caller.userId,
+  );
 
   return NextResponse.redirect(`${origin}/projects/trading?tab=news&gmail_connected=1`);
 }

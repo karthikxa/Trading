@@ -414,16 +414,18 @@ export function ProfileTabView({
 
   const formattedDeadline = useMemo(() => {
     const iso = normalizeToIsoDate(tradingGoal.targetDate);
-    try {
-      const parts = iso.split('-');
-      if (parts.length === 3) {
-        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-        if (!Number.isNaN(d.getTime())) {
-          return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if (iso) {
+      try {
+        const parts = iso.split('-');
+        if (parts.length === 3) {
+          const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+          if (!Number.isNaN(d.getTime())) {
+            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          }
         }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
     }
     return tradingGoal.targetDate || 'Dec 31, 2026';
   }, [tradingGoal.targetDate]);
@@ -431,7 +433,7 @@ export function ProfileTabView({
   const startEditGoal = () => {
     setTotalMoneyDraft(String(currentCapital));
     setGoalAmountDraft(String(tradingGoal.targetAmount));
-    setGoalDateDraft(normalizeToIsoDate(tradingGoal.targetDate || '2026-12-31'));
+    setGoalDateDraft(normalizeToIsoDate(tradingGoal.targetDate) || '2026-12-31');
     setIsEditingGoal(true);
   };
 
@@ -663,7 +665,7 @@ export function ProfileTabView({
                     <Input
                       id="goal-target-date"
                       type="date"
-                      value={normalizeToIsoDate(goalDateDraft)}
+                      value={normalizeToIsoDate(goalDateDraft) ?? ''}
                       onChange={(e) => setGoalDateDraft(e.target.value)}
                       className="h-9 text-sm font-sans flex-1"
                     />

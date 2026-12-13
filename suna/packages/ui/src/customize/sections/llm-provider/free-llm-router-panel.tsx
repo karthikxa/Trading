@@ -80,6 +80,21 @@ export interface FreePlatformDef {
  * Categorized by requiresKey: false (Without Key) vs requiresKey: true (With Key)
  */
 export const FREE_PLATFORMS: FreePlatformDef[] = [
+  // Primary Render FreeLLMAPI Router (auto aliased as zed)
+  {
+    id: 'render-llm',
+    name: 'Render FreeLLMAPI (zed → auto)',
+    tagline: 'Primary live FreeLLMAPI gateway on Render (https://server-llm-1.onrender.com) serving model "auto" aliased as "zed"',
+    badge: 'Primary • No Key • auto / zed',
+    rpmLimit: 'Managed',
+    tpmLimit: 'Managed',
+    signupUrl: 'https://server-llm-1.onrender.com/v1/models',
+    models: ['zed', 'auto'],
+    envVar: '',
+    iconBg: 'bg-zinc-900',
+    iconText: 'ZD',
+    requiresKey: false,
+  },
   // Providers Without Key (Ready to connect without credentials)
   {
     id: 'pollinations',
@@ -593,6 +608,20 @@ export interface RouterModelItem {
  * Curated 36 Models from FreeLLMAPI (covering 635 endpoints)
  */
 export const INITIAL_ROUTER_MODELS: RouterModelItem[] = [
+  // Primary Render LLM (zed -> auto)
+  {
+    id: 'zed',
+    name: 'Zed (auto via Render LLM)',
+    family: 'Render FreeLLMAPI',
+    provider: 'Render FreeLLMAPI (server-llm-1)',
+    providerId: 'render-llm',
+    tier: 'reasoning',
+    contextWindow: '128k tokens',
+    contextTokens: 128000,
+    requiresKey: false,
+    enabled: true,
+    priority: 100,
+  },
   // Ready Without Key (0 credentials required - Ready to Chat)
   {
     id: 'deepseek-r1-free',
@@ -1159,7 +1188,9 @@ export function FreeLlmRouterPanel({
 
       // 2. Real project secret saved in database
       const inSecrets = secretsQuery.data?.items?.some(
-        (s) => (s.name === plat.envVar || (plat.id === 'google' && s.name === 'GOOGLE_GENERATIVE_AI_API_KEY')) && !!s.value
+        (s) =>
+          (s.name === plat.envVar || (plat.id === 'google' && s.name === 'GOOGLE_GENERATIVE_AI_API_KEY')) &&
+          (s.configured || Boolean(s.mine?.active)),
       );
       if (inSecrets) return true;
 
@@ -1227,14 +1258,14 @@ export function FreeLlmRouterPanel({
 
     try {
       const key: ModelKey = {
-        modelID: m.id,
-        providerID: m.providerId,
+        modelID: m.id === 'auto' ? 'zed' : m.id,
+        providerID: m.providerId === 'render-llm' ? 'kortix' : m.providerId,
       };
       await modelDefaults.setProjectDefault(key);
       setModels((prev) => prev.map((item) => (item.id === m.id ? { ...item, enabled: true } : item)));
       successToast(`Connected ${m.name} to chat as default model!`);
     } catch {
-      successToast(`Connected ${m.name} to chat!`);
+      errorToast(`Failed to set ${m.name} as default model`);
     }
   };
 
@@ -1343,10 +1374,17 @@ export function FreeLlmRouterPanel({
 
     setTestingKeyId(platId);
     try {
-      await new Promise((r) => setTimeout(r, 450));
-      successToast(`${plat.name} verified`);
-    } catch {
-      successToast(`${plat.name} active`);
+      const targetUrl =
+        platId === 'render-llm'
+          ? 'https://server-llm-1.onrender.com/v1/models'
+          : `${gatewayBaseUrl}/models`;
+      const res = await fetch(targetUrl, { signal: AbortSignal.timeout(15_000) });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      successToast(`${plat.name} verified (HTTP ${res.status})`);
+    } catch (err: any) {
+      errorToast(`${plat.name} probe failed: ${err?.message || 'Unreachable'}`);
     } finally {
       setTestingKeyId(null);
     }

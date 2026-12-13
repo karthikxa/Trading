@@ -1,21 +1,17 @@
-import { createClient } from '@supabase/supabase-js';
-
-const SUPABASE_URL =
-  process.env.SUPABASE_URL ||
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  'https://hxkheycjotegkqrbxfff.supabase.co';
-
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_ANON_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4a2hleWNqb3RlZ2txcmJ4ZmZmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1MzA5OTYsImV4cCI6MjEwOTEwNjk5Nn0.o-pfnmjV6STjwQSJLLgvSfgfLm2A3swiVX8Pifpnw9k';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
+export interface DhanScopeRef {
+  projectId?: string;
+  userId?: string;
+  connectionId?: string;
+}
 
 export interface DhanConnectionRecord {
   id: string;
   project_id: string;
+  user_id?: string | null;
   client_id: string | null;
   name: string | null;
   auth_method: string | null;
@@ -30,18 +26,55 @@ export interface DhanConnectionRecord {
   updated_at: string;
 }
 
-function getSupabase() {
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+function getSupabase(): SupabaseClient | null {
+  const url =
+    process.env.SUPABASE_SERVER_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, {
     auth: { persistSession: false },
   });
 }
 
-function rowId(projectId = 'trading') {
-  return `${projectId}:dhan`;
+function normalizeScope(scope?: DhanScopeRef | string): {
+  id: string;
+  projectId: string;
+  userId: string | null;
+} {
+  if (typeof scope === 'string') {
+    const projectId = scope.trim() || 'trading';
+    return {
+      id: `${projectId}:unscoped:dhan`,
+      projectId,
+      userId: null,
+    };
+  }
+  const projectId = scope?.projectId?.trim() || 'trading';
+  const userId = scope?.userId?.trim() || null;
+  const id =
+    scope?.connectionId?.trim() ||
+    `${projectId}:${userId || 'unscoped'}:dhan`;
+  return { id, projectId, userId };
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === 'PGRST204' ||
+    error.code === '42703' ||
+    Boolean(error.message?.includes('user_id'))
+  );
 }
 
 export async function upsertDhanConnection(input: {
   projectId?: string;
+  userId?: string;
+  connectionId?: string;
   clientId: string;
   name?: string | null;
   authMethod?: string;
@@ -49,33 +82,53 @@ export async function upsertDhanConnection(input: {
   expiresAt?: string;
 }): Promise<DhanConnectionRecord | null> {
   try {
-    const projectId = input.projectId || 'trading';
+    const supabase = getSupabase();
+    if (!supabase) return null;
+
+    const { id, projectId, userId } = normalizeScope({
+      projectId: input.projectId,
+      userId: input.userId,
+      connectionId: input.connectionId,
+    });
     const connectedAt = input.connectedAt || new Date().toISOString();
     const connectedMs = new Date(connectedAt).getTime();
     const expiresAt =
       input.expiresAt ||
       new Date((Number.isNaN(connectedMs) ? Date.now() : connectedMs) + TWENTY_FOUR_HOURS_MS).toISOString();
 
-    const supabase = getSupabase();
-    const { data, error } = await supabase
+    const basePayload: Record<string, unknown> = {
+      id,
+      project_id: projectId,
+      client_id: input.clientId,
+      name: input.name || null,
+      auth_method: input.authMethod || 'totp',
+      status: 'active',
+      connected_at: connectedAt,
+      expires_at: expiresAt,
+      disconnected_at: null,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (userId) {
+      basePayload.user_id = userId;
+    }
+
+    let { data, error } = await supabase
       .from('dhan_connections')
-      .upsert(
-        {
-          id: rowId(projectId),
-          project_id: projectId,
-          client_id: input.clientId,
-          name: input.name || null,
-          auth_method: input.authMethod || 'totp',
-          status: 'active',
-          connected_at: connectedAt,
-          expires_at: expiresAt,
-          disconnected_at: null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'id' },
-      )
+      .upsert(basePayload, { onConflict: 'id' })
       .select('*')
       .maybeSingle();
+
+    if (error && userId && isMissingColumnError(error)) {
+      delete basePayload.user_id;
+      const retry = await supabase
+        .from('dhan_connections')
+        .upsert(basePayload, { onConflict: 'id' })
+        .select('*')
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       console.warn('[dhan/db] upsertDhanConnection error:', error.message);
@@ -89,22 +142,32 @@ export async function upsertDhanConnection(input: {
 }
 
 export async function markDhanDisconnected(
-  projectId = 'trading',
+  scope?: DhanScopeRef | string,
   reason: 'disconnected' | 'expired' = 'disconnected',
 ): Promise<void> {
   try {
     const supabase = getSupabase();
+    if (!supabase) return;
+
+    const { id, projectId, userId } = normalizeScope(scope);
     const now = new Date().toISOString();
-    const { error } = await supabase.from('dhan_connections').upsert(
-      {
-        id: rowId(projectId),
-        project_id: projectId,
-        status: reason,
-        disconnected_at: now,
-        updated_at: now,
-      },
-      { onConflict: 'id' },
-    );
+    const payload: Record<string, unknown> = {
+      id,
+      project_id: projectId,
+      status: reason,
+      disconnected_at: now,
+      updated_at: now,
+    };
+    if (userId) {
+      payload.user_id = userId;
+    }
+
+    let { error } = await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
+    if (error && userId && isMissingColumnError(error)) {
+      delete payload.user_id;
+      const retry = await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
+      error = retry.error;
+    }
     if (error) {
       console.warn('[dhan/db] markDhanDisconnected error:', error.message);
     }
@@ -114,14 +177,17 @@ export async function markDhanDisconnected(
 }
 
 export async function getDhanConnectionRecord(
-  projectId = 'trading',
+  scope?: DhanScopeRef | string,
 ): Promise<DhanConnectionRecord | null> {
   try {
     const supabase = getSupabase();
+    if (!supabase) return null;
+
+    const { id } = normalizeScope(scope);
     const { data, error } = await supabase
       .from('dhan_connections')
       .select('*')
-      .eq('id', rowId(projectId))
+      .eq('id', id)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -130,7 +196,7 @@ export async function getDhanConnectionRecord(
     if (record.status === 'active' && record.expires_at) {
       const expMs = new Date(record.expires_at).getTime();
       if (!Number.isNaN(expMs) && Date.now() >= expMs) {
-        await markDhanDisconnected(projectId, 'expired');
+        await markDhanDisconnected(scope, 'expired');
         return {
           ...record,
           status: 'expired',
@@ -146,7 +212,7 @@ export async function getDhanConnectionRecord(
 }
 
 export async function saveDhanDashboardSnapshot(
-  projectId = 'trading',
+  scope: DhanScopeRef | string | undefined,
   snapshot: {
     funds?: unknown;
     positions?: unknown[];
@@ -157,13 +223,17 @@ export async function saveDhanDashboardSnapshot(
 ): Promise<void> {
   try {
     const supabase = getSupabase();
+    if (!supabase) return;
+
+    const { id, projectId, userId } = normalizeScope(scope);
     const now = new Date().toISOString();
     const payload: Record<string, unknown> = {
-      id: rowId(projectId),
+      id,
       project_id: projectId,
       last_synced_at: now,
       updated_at: now,
     };
+    if (userId) payload.user_id = userId;
     if (snapshot.funds !== undefined) payload.snapshot_funds = snapshot.funds;
     if (snapshot.positions !== undefined) payload.snapshot_positions = snapshot.positions;
 
@@ -176,7 +246,7 @@ export async function saveDhanDashboardSnapshot(
       const { data: existingRow } = await supabase
         .from('dhan_connections')
         .select('snapshot_summary')
-        .eq('id', rowId(projectId))
+        .eq('id', id)
         .maybeSingle();
       const prevSummary =
         (existingRow?.snapshot_summary as Record<string, unknown> | null) || {};
@@ -193,7 +263,11 @@ export async function saveDhanDashboardSnapshot(
       payload.snapshot_summary = mergedSummary;
     }
 
-    await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
+    const { error } = await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
+    if (error && userId && isMissingColumnError(error)) {
+      delete payload.user_id;
+      await supabase.from('dhan_connections').upsert(payload, { onConflict: 'id' });
+    }
   } catch {
     // Non-blocking snapshot persistence
   }

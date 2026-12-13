@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { resolveDhanCallerScope } from '@/lib/auth/caller';
 import { getSession } from '@/lib/dhan/session';
 import { getCachedSession, autoLogin } from '@/lib/dhan/autologin';
 
@@ -6,11 +7,12 @@ import { getCachedSession, autoLogin } from '@/lib/dhan/autologin';
  * Endpoint for frontend WebSocket managers to acquire active credentials
  * (clientId + accessToken) without exposing cookies to third-party scripts.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    let session = (await getSession()) ?? getCachedSession();
+    const scope = await resolveDhanCallerScope(req);
+    let session = (await getSession(scope)) ?? getCachedSession(scope.scopeKey);
     if (!session?.accessToken) {
-      session = await autoLogin();
+      session = await autoLogin({ scope, req });
     }
 
     if (!session?.accessToken || !session?.clientId) {

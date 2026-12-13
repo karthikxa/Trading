@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DHAN_CONN_ID_COOKIE, resolveDhanCallerScope } from '@/lib/auth/caller';
 import { CONSENT_COOKIE, saveSession } from '@/lib/dhan/session';
 import { resetAutoLoginCooldown, setCachedSession } from '@/lib/dhan/autologin';
 
@@ -53,8 +54,8 @@ export async function GET(req: NextRequest) {
     return errorRedirect('error');
   }
 
-  const appId = process.env.DHAN_APP_ID?.trim() || 'eb34eed3';
-  const appSecret = process.env.DHAN_APP_SECRET?.trim() || '592b81bb-0819-4982-be86-ac7b5983bdfe';
+  const appId = process.env.DHAN_APP_ID?.trim() || '';
+  const appSecret = process.env.DHAN_APP_SECRET?.trim() || '';
   if (!appId || !appSecret) {
     return errorRedirect('missing_app_config');
   }
@@ -85,6 +86,7 @@ export async function GET(req: NextRequest) {
       return errorRedirect('error');
     }
 
+    const scope = await resolveDhanCallerScope(req, { mintIfMissing: true });
     const session = {
       clientId: String(data.dhanClientId),
       accessToken: String(data.accessToken),
@@ -93,23 +95,23 @@ export async function GET(req: NextRequest) {
       authMethod: 'consent' as const,
     };
 
-    await saveSession(session);
-    setCachedSession(session);
-    resetAutoLoginCooldown();
+    const saved = await saveSession(session, scope);
+    setCachedSession(saved, scope.scopeKey);
+    resetAutoLoginCooldown(scope.scopeKey);
     // Start the journal backfill after the in-memory session is available so the
     // first historical/chart pass runs immediately after the connector callback.
     const { startDhanJournalBackfill } = await import('@/lib/dhan/journal-backfill');
-    startDhanJournalBackfill(session);
+    startDhanJournalBackfill(saved);
     const { startDhanServerFeed } = await import('@/lib/dhan/server-market-feed');
-    startDhanServerFeed(session);
+    startDhanServerFeed(saved);
     const { startDhanServerOrderFeed } = await import('@/lib/dhan/server-order-feed');
-    startDhanServerOrderFeed(session);
+    startDhanServerOrderFeed(saved);
 
     if (isPopup) {
       const payload = JSON.stringify({
         type: 'dhan-connected',
-        clientId: session.clientId,
-        name: session.name || null,
+        clientId: saved.clientId,
+        name: saved.name || null,
       });
       const htmlRes = new NextResponse(
         `<!doctype html><html><body style="font-family:system-ui,sans-serif;background:#09090b;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><p style="font-size:15px;font-weight:600;color:#00B386">DhanHQ Connected!</p><p style="font-size:12px;color:#a1a1aa">Syncing live account...</p></div><script>try{var bc=new BroadcastChannel('dhan-auth-channel');bc.postMessage(${payload});bc.close();}catch{}try{window.opener&&window.opener.postMessage(${payload},'*');}catch{}window.close();</script></body></html>`,
@@ -117,12 +119,30 @@ export async function GET(req: NextRequest) {
       );
       htmlRes.cookies.delete({ name: CONSENT_COOKIE, path: '/api/dhan/auth' });
       htmlRes.cookies.delete({ name: RETURN_TO_COOKIE, path: '/api/dhan/auth' });
+      if (scope.mintConnId) {
+        htmlRes.cookies.set(DHAN_CONN_ID_COOKIE, scope.mintConnId, {
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/',
+          secure: process.env.NODE_ENV === 'production',
+          maxAge: 60 * 60 * 24 * 30,
+        });
+      }
       return htmlRes;
     }
 
     const okRedirect = NextResponse.redirect(`${origin}${withQueryParam(returnTo, 'dhan', 'connected')}`);
     okRedirect.cookies.delete({ name: CONSENT_COOKIE, path: '/api/dhan/auth' });
     okRedirect.cookies.delete({ name: RETURN_TO_COOKIE, path: '/api/dhan/auth' });
+    if (scope.mintConnId) {
+      okRedirect.cookies.set(DHAN_CONN_ID_COOKIE, scope.mintConnId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
     return okRedirect;
   } catch (err) {
     console.error('[Dhan Callback] Exception:', err);

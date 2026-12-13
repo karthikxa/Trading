@@ -23,6 +23,7 @@ import { logger } from '../../lib/logger';
 import { setContextField } from '../../lib/request-context';
 import { effectiveProjectRole, type AccountRole, type ProjectAccessAction, type ProjectRole } from '../access';
 import { getAccountMembership } from './user-identity';
+import { config } from '../../config';
 
 // Memoized briefly (positive hits only) — same rationale and trade-off as
 // getAccountMembership: runs on every project request. Each statement is a
@@ -411,7 +412,7 @@ export async function authorizeProjectAccess(input: {
 }) {
   const { userId, projectId, row, action, actor } = input;
 
-  if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+  if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
     return {
       row,
       userId: userId || '00000000-0000-0000-0000-000000000001',

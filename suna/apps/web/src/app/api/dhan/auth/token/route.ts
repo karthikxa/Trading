@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DHAN_CONN_ID_COOKIE, resolveDhanCallerScope } from '@/lib/auth/caller';
 import { saveSession } from '@/lib/dhan/session';
-import { resetAutoLoginCooldown } from '@/lib/dhan/autologin';
+import { resetAutoLoginCooldown, setCachedSession } from '@/lib/dhan/autologin';
 
 /**
  * Verifies a pasted 24h Dhan Web access token directly against /v2/profile
- * before sealing it in the server-side httpOnly session cookie.
+ * before sealing it in the caller-scoped httpOnly session cookie.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -47,22 +48,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    resetAutoLoginCooldown();
-    await saveSession({
-      clientId: String(profile.dhanClientId || clientIdInput),
-      accessToken: token,
-      expiryTime: profile.tokenValidity ? String(profile.tokenValidity) : undefined,
-      name: profile.dhanClientName ? String(profile.dhanClientName) : undefined,
-      authMethod: 'manual',
-    });
+    const scope = await resolveDhanCallerScope(req, { mintIfMissing: true });
+    resetAutoLoginCooldown(scope.scopeKey);
+    const saved = await saveSession(
+      {
+        clientId: String(profile.dhanClientId || clientIdInput),
+        accessToken: token,
+        expiryTime: profile.tokenValidity ? String(profile.tokenValidity) : undefined,
+        name: profile.dhanClientName ? String(profile.dhanClientName) : undefined,
+        authMethod: 'manual',
+      },
+      scope,
+    );
+    setCachedSession(saved, scope.scopeKey);
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       ok: true,
       clientId: String(profile.dhanClientId),
       name: profile.dhanClientName || null,
       expiryTime: profile.tokenValidity || null,
       authMethod: 'manual',
     });
+    if (scope.mintConnId) {
+      res.cookies.set(DHAN_CONN_ID_COOKIE, scope.mintConnId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    }
+    return res;
   } catch (err: any) {
     return NextResponse.json(
       { ok: false, error: err?.message || 'Failed to verify Dhan token.' },

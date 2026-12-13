@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { getSessionSecret } from '@/lib/auth/session-signing';
 
 export interface StoredGmailToken {
   email?: string;
@@ -8,43 +11,91 @@ export interface StoredGmailToken {
   expiry_date?: number;
 }
 
-const TOKEN_FILE = path.join(process.cwd(), '.gmail-token.json');
+function getTokenDir(): string {
+  return process.env.KORTIX_GMAIL_TOKEN_DIR?.trim() || path.join(os.tmpdir(), 'kortix-gmail-tokens');
+}
 
-export function readGmailToken(): StoredGmailToken | null {
+function getUserTokenPath(userKey: string): string {
+  const hash = crypto.createHash('sha256').update(userKey.trim().toLowerCase()).digest('hex');
+  return path.join(getTokenDir(), `${hash}.enc`);
+}
+
+function deriveEncryptionKey(): Buffer {
+  return crypto.createHash('sha256').update(`gmail:${getSessionSecret()}`).digest();
+}
+
+function encryptToken(token: StoredGmailToken): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveEncryptionKey(), iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(token), 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64url');
+}
+
+function decryptToken(sealed: string): StoredGmailToken | null {
   try {
+    const buf = Buffer.from(sealed, 'base64url');
+    if (buf.length < 29) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveEncryptionKey(), buf.subarray(0, 12));
+    decipher.setAuthTag(buf.subarray(12, 28));
+    const dec = Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
+    return JSON.parse(dec) as StoredGmailToken;
+  } catch {
+    return null;
+  }
+}
+
+export function readGmailToken(userKey?: string): StoredGmailToken | null {
+  try {
+    if (userKey && userKey.trim()) {
+      const filePath = getUserTokenPath(userKey);
+      if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+        const raw = fs.readFileSync(/*turbopackIgnore: true*/ filePath, 'utf-8').trim();
+        const decrypted = decryptToken(raw);
+        if (decrypted) return decrypted;
+      }
+    }
     if (process.env.GOOGLE_REFRESH_TOKEN) {
       return {
         email: process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com',
         refresh_token: process.env.GOOGLE_REFRESH_TOKEN,
       };
     }
-    if (!fs.existsSync(TOKEN_FILE)) return null;
-    const raw = fs.readFileSync(TOKEN_FILE, 'utf-8');
-    return JSON.parse(raw) as StoredGmailToken;
+    return null;
   } catch {
     return null;
   }
 }
 
-export function saveGmailToken(token: StoredGmailToken): void {
+export function saveGmailToken(token: StoredGmailToken, userKey?: string): void {
+  const effectiveKey = userKey?.trim() || token.email?.trim();
+  if (!effectiveKey) {
+    throw new Error('Cannot persist Gmail token without an authenticated user scope.');
+  }
   try {
-    const existing = readGmailToken() || {};
+    const dir = getTokenDir();
+    if (!fs.existsSync(/*turbopackIgnore: true*/ dir)) {
+      fs.mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true, mode: 0o700 });
+    }
+    const filePath = getUserTokenPath(effectiveKey);
+    const existing = readGmailToken(effectiveKey) || {};
     const merged: StoredGmailToken = {
       ...existing,
       ...token,
       refresh_token: token.refresh_token || existing.refresh_token,
     };
-    fs.writeFileSync(TOKEN_FILE, JSON.stringify(merged, null, 2), 'utf-8');
+    const tmpPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(/*turbopackIgnore: true*/ tmpPath, encryptToken(merged), { encoding: 'utf-8', mode: 0o600 });
+    fs.renameSync(/*turbopackIgnore: true*/ tmpPath, /*turbopackIgnore: true*/ filePath);
   } catch (err) {
     console.warn('Failed to persist Gmail token:', err);
   }
 }
 
-export async function getValidGmailAccessToken(): Promise<{
+export async function getValidGmailAccessToken(userKey?: string): Promise<{
   accessToken: string;
   fromEmail: string;
 } | null> {
-  const stored = readGmailToken();
+  const stored = readGmailToken(userKey);
   if (!stored) return null;
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -74,10 +125,16 @@ export async function getValidGmailAccessToken(): Promise<{
     if (res.ok) {
       const data = (await res.json()) as { access_token?: string; expires_in?: number };
       if (data.access_token) {
-        saveGmailToken({
-          access_token: data.access_token,
-          expiry_date: Date.now() + (data.expires_in || 3600) * 1000,
-        });
+        if (userKey?.trim() || stored.email?.trim()) {
+          saveGmailToken(
+            {
+              email: stored.email,
+              access_token: data.access_token,
+              expiry_date: Date.now() + (data.expires_in || 3600) * 1000,
+            },
+            userKey,
+          );
+        }
         return { accessToken: data.access_token, fromEmail };
       }
     }
@@ -183,8 +240,9 @@ export async function sendGmailMessage(params: {
   to: string;
   subject: string;
   html: string;
+  userKey?: string;
 }): Promise<{ ok: boolean; id?: string; error?: string; needsAuth?: boolean }> {
-  const auth = await getValidGmailAccessToken();
+  const auth = await getValidGmailAccessToken(params.userKey);
   if (!auth) {
     return {
       ok: false,

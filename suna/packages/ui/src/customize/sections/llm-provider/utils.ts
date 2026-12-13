@@ -173,8 +173,6 @@ export function managedProviderHint(
  */
 export function pickInitialTab(defaultTab: ActiveTab | undefined): ActiveTab {
   if (defaultTab === 'models') return 'models';
-  if (defaultTab === 'router') return 'router';
-  if (defaultTab === 'router') return 'router';
   if (defaultTab === 'custom') return 'custom';
   return 'providers';
 }

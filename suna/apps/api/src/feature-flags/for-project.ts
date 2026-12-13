@@ -18,17 +18,12 @@ export async function projectFeatureFlagEnabled(
   key: FeatureFlagKey,
 ): Promise<boolean> {
   try {
-    const [row] = isUuid(projectId)
-      ? await db
-          .select({ metadata: projects.metadata })
-          .from(projects)
-          .where(eq(projects.projectId, projectId))
-          .limit(1)
-      : await db
-          .select({ metadata: projects.metadata })
-          .from(projects)
-          .where(eq(projects.slug, projectId))
-          .limit(1);
+    if (!isUuid(projectId)) return false;
+    const [row] = await db
+      .select({ metadata: projects.metadata })
+      .from(projects)
+      .where(eq(projects.projectId, projectId))
+      .limit(1);
     if (!row) return false;
     return resolveFeatureFlag(row.metadata, key);
   } catch {

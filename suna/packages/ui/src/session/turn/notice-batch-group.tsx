@@ -17,14 +17,7 @@ import { useTradingAgents, type TradingAgentDef } from '../../workspace/sidebar/
  */
 export function NoticeBatchGroup({ items, actions }: { items: NoticeBatchItem[]; actions?: React.ReactNode }) {
   const t = useTranslations('multiAgent.notice');
-
-  let agents: TradingAgentDef[] = [];
-  try {
-    const res = useTradingAgents();
-    agents = res?.agents || [];
-  } catch {
-    agents = [];
-  }
+  const { data: agents = [] } = useTradingAgents();
 
   const isAllPeer = items.length > 0 && items.every((it) => it.kind === 'peer_idle');
   let peerHeader: React.ReactNode = null;
@@ -42,10 +35,10 @@ export function NoticeBatchGroup({ items, actions }: { items: NoticeBatchItem[];
       peerHeader = (
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           <span>{items.length} messages with</span>
-          <BotAvatar shape={a.shape} color={a.color} expression={a.expression} size={14} className="shrink-0 inline-flex align-middle" />
+          <BotAvatar shape={a.shape} color={a.color} expression={a.expression} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
           <span className="font-medium text-foreground">{a.name}{a.isAdmin ? ' · Admin' : ''}</span>
           <span>and</span>
-          <BotAvatar shape={b.shape} color={b.color} expression={b.expression} size={14} className="shrink-0 inline-flex align-middle" />
+          <BotAvatar shape={b.shape} color={b.color} expression={b.expression} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
           <span className="font-medium text-foreground">{b.name}{b.isAdmin ? ' · Admin' : ''}</span>
         </div>
       );
@@ -54,7 +47,7 @@ export function NoticeBatchGroup({ items, actions }: { items: NoticeBatchItem[];
       peerHeader = (
         <div className="flex items-center gap-1.5 min-w-0">
           <span>{items.length} messages with</span>
-          <BotAvatar shape={a.shape} color={a.color} expression={a.expression} size={14} className="shrink-0 inline-flex align-middle" />
+          <BotAvatar shape={a.shape} color={a.color} expression={a.expression} size={14} isAnimated={false} className="shrink-0 inline-flex align-middle" />
           <span className="font-medium text-foreground">{a.name}{a.isAdmin ? ' · Admin' : ''}</span>
         </div>
       );

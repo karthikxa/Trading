@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { resolveDhanCallerScope } from '@/lib/auth/caller';
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://hxkheycjotegkqrbxfff.supabase.co';
-const SUPABASE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4a2hleWNqb3RlZ2txcmJ4ZmZmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1MzA5OTYsImV4cCI6MjEwOTEwNjk5Nn0.o-pfnmjV6STjwQSJLLgvSfgfLm2A3swiVX8Pifpnw9k';
-
-function getSupabase() {
-  return createClient(SUPABASE_URL, SUPABASE_KEY, {
+function getSupabase(): SupabaseClient | null {
+  const url =
+    process.env.SUPABASE_SERVER_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, {
     auth: { persistSession: false },
   });
 }
@@ -20,6 +24,12 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get('status');
 
     const supabase = getSupabase();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+    }
+    const scope = await resolveDhanCallerScope(req, {
+      projectId: projectId || 'trading',
+    });
     let query = supabase.from('dhan_orders').select('*').order('exchange_time', { ascending: false });
 
     if (projectId) {
@@ -36,7 +46,7 @@ export async function GET(req: NextRequest) {
         const { data: connRow } = await supabase
           .from('dhan_connections')
           .select('snapshot_summary')
-          .eq('id', 'trading:dhan')
+          .eq('id', scope.connectionId)
           .maybeSingle();
         const fallbackOrders = Array.isArray((connRow?.snapshot_summary as any)?.orders)
           ? (connRow?.snapshot_summary as any).orders
@@ -66,6 +76,13 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = getSupabase();
+    if (!supabase) {
+      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+    }
+    const scope = await resolveDhanCallerScope(req, {
+      projectId: String(orders[0]?.projectId || orders[0]?.project_id || 'trading'),
+      mintIfMissing: true,
+    });
 
     const rows = orders.map((o: any) => ({
       order_id: String(o.orderId || o.order_id),
@@ -130,7 +147,7 @@ export async function POST(req: NextRequest) {
         const { data: existingConn } = await supabase
           .from('dhan_connections')
           .select('snapshot_summary')
-          .eq('id', 'trading:dhan')
+          .eq('id', scope.connectionId)
           .maybeSingle();
         const prevSummary = (existingConn?.snapshot_summary as Record<string, unknown> | null) || {};
         const prevOrders = Array.isArray(prevSummary.orders) ? (prevSummary.orders as any[]) : [];
@@ -146,8 +163,8 @@ export async function POST(req: NextRequest) {
           .slice(0, 250);
         await supabase.from('dhan_connections').upsert(
           {
-            id: 'trading:dhan',
-            project_id: 'trading',
+            id: scope.connectionId,
+            project_id: scope.projectId,
             snapshot_summary: { ...prevSummary, orders: merged },
             updated_at: new Date().toISOString(),
           },

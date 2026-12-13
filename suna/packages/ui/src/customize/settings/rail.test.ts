@@ -48,14 +48,17 @@ describe('railGroups', () => {
     // flags back under Workspace; Plan as the one Account row.
     expect(tabsOf()).toEqual([
       'profile',
+      'drive',
       'security',
       'appearance',
+      'customize',
       'sessions',
       'preferences',
       'chrome',
       'tokens',
       'mcp',
       'computer',
+      'apps',
     ]);
   });
 
@@ -81,7 +84,11 @@ describe('railGroups', () => {
   });
 
   test('every rail tab is a live SettingsTab, and every live SettingsTab has a rail row', () => {
-    expect([...tabsOf()].sort()).toEqual([...SETTINGS_TABS].sort());
+    const inOverlayTabs = railGroups()
+      .flatMap((g) => g.items)
+      .filter((i) => !i.href)
+      .map((i) => i.tab);
+    expect([...inOverlayTabs].sort()).toEqual([...SETTINGS_TABS].sort());
   });
 
   test('takes no flags — nothing left in the rail varies by one', () => {

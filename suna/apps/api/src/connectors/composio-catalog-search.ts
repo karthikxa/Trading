@@ -29,9 +29,9 @@ function loadBundledComposioToolkits(): CatalogToolkit[] {
         description: item.description || item.short_description || null,
         triggers_count: 0,
         categories: Array.isArray(item.categories)
-          ? item.categories.map((c: any) => ({
-              id: typeof c === 'string' ? c : c.slug || c.name || String(c.id || c),
-              name: typeof c === 'string' ? c : c.name || c.slug || String(c),
+          ? item.categories.map((cat: any) => ({
+              id: typeof cat === 'string' ? cat : cat.slug || cat.name || String(cat.id || cat),
+              name: typeof cat === 'string' ? cat : cat.name || cat.slug || String(cat),
             }))
           : [],
       },

@@ -354,6 +354,7 @@ export function ConnectorsPage({
 
   useEffect(() => {
     let cancelled = false;
+    let lastConnected: boolean | null = null;
     const removeDhanFromCache = () => {
       queryClient.setQueryData(qk.project.connectors(projectId), (prev: any) => {
         if (!prev?.connectors) return prev;
@@ -371,6 +372,7 @@ export function ConnectorsPage({
       }
       if (e instanceof CustomEvent && e.detail && typeof e.detail.connected === 'boolean') {
         const nextConnected = e.detail.connected;
+        lastConnected = nextConnected;
         setDhanConnected(nextConnected);
         if (!nextConnected) {
           removeDhanFromCache();
@@ -385,12 +387,16 @@ export function ConnectorsPage({
         .then((data) => {
           if (!cancelled) {
             const nextConnected = Boolean(data?.connected);
+            const changed = lastConnected !== null && lastConnected !== nextConnected;
+            lastConnected = nextConnected;
             setDhanConnected(nextConnected);
             if (!nextConnected) {
               removeDhanFromCache();
             }
-            for (const key of connectorConnectionQueryKeys(projectId)) {
-              void queryClient.invalidateQueries({ queryKey: key });
+            if (changed) {
+              for (const key of connectorConnectionQueryKeys(projectId)) {
+                void queryClient.invalidateQueries({ queryKey: key });
+              }
             }
           }
         })

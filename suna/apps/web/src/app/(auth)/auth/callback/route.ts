@@ -1,5 +1,7 @@
 import { accountHasAppAccess } from '@/lib/auth/account-access';
 import { isAllowedDashboardEmail } from '@/lib/auth/allowed-emails';
+import { resolveAuthenticatedCaller } from '@/lib/auth/caller';
+import { GOOGLE_SESSION_COOKIE, signGoogleSession } from '@/lib/auth/session-signing';
 import { saveGmailToken } from '@/lib/email/kortix-gmail';
 import { buildDesktopBounceHtml, buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
 import {
@@ -88,7 +90,7 @@ export async function GET(request: NextRequest) {
     try {
       const parsedState = JSON.parse(
         Buffer.from(rawState, 'base64url').toString('utf-8'),
-      ) as { directGoogle?: boolean; gmailConnect?: boolean; returnUrl?: string };
+      ) as { directGoogle?: boolean; gmailConnect?: boolean; callerUserId?: string; returnUrl?: string };
       if (parsedState?.directGoogle || parsedState?.gmailConnect) {
         const clientId = process.env.GOOGLE_CLIENT_ID;
         const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -133,6 +135,11 @@ export async function GET(request: NextRequest) {
         };
 
         if (parsedState?.gmailConnect) {
+          const authCaller = await resolveAuthenticatedCaller(request);
+          const ownerKey = authCaller?.userId || parsedState.callerUserId;
+          if (!ownerKey) {
+            return NextResponse.redirect(`${baseUrl}/auth?error=authentication_required`);
+          }
           const requiredSender = (process.env.GMAIL_FROM_EMAIL || 'zedaiofficials@gmail.com')
             .trim()
             .toLowerCase();
@@ -141,33 +148,33 @@ export async function GET(request: NextRequest) {
               `${baseUrl}/projects/trading?tab=news&gmail=wrong_account&expected=${encodeURIComponent(requiredSender)}`,
             );
           }
-          saveGmailToken({
-            email: profile.email || requiredSender,
-            access_token: tokens.access_token,
-            refresh_token: tokens.refresh_token,
-            expiry_date: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : undefined,
-          });
+          saveGmailToken(
+            {
+              email: profile.email || requiredSender,
+              access_token: tokens.access_token,
+              refresh_token: tokens.refresh_token,
+              expiry_date: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : undefined,
+            },
+            ownerKey,
+          );
           return NextResponse.redirect(`${baseUrl}/projects/trading?tab=news&gmail=connected`);
         }
 
-        if (!isAllowedDashboardEmail(profile.email)) {
+        if (!profile.email || !isAllowedDashboardEmail(profile.email)) {
           return NextResponse.redirect(`${baseUrl}/auth?error=unauthorized_email`);
         }
 
         const destination = sanitizeAuthReturnUrl(parsedState.returnUrl || '/projects/trading');
         const res = NextResponse.redirect(`${baseUrl}${destination}`);
-        const sessionPayload = Buffer.from(
-          JSON.stringify({
-            id: profile.id || profile.email,
-            email: profile.email,
-            name: profile.name || profile.email?.split('@')[0],
-            picture: profile.picture,
-            exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-          }),
-          'utf-8',
-        ).toString('base64url');
+        const signedSessionToken = await signGoogleSession({
+          id: profile.id || profile.email,
+          email: profile.email,
+          name: profile.name || profile.email.split('@')[0],
+          picture: profile.picture,
+          exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        });
 
-        res.cookies.set('zed_google_session', sessionPayload, {
+        res.cookies.set(GOOGLE_SESSION_COOKIE, signedSessionToken, {
           httpOnly: true,
           sameSite: 'lax',
           secure: process.env.NODE_ENV === 'production',

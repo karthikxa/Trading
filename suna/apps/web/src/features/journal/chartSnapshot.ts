@@ -134,7 +134,7 @@ async function fetchDhanCandles(
         ts,
       });
     }
-    return candles.slice(-75);
+    return candles.slice(-150);
   };
 
   if (res.ok) {
@@ -165,11 +165,45 @@ async function fetchDhanCandles(
 }
 
 function renderCandlestickToDataUrl(
-  candles: Candle[],
+  rawCandles: Candle[],
   tfLabel: string,
   input: SnapshotInput
 ): string | undefined {
-  if (typeof document === 'undefined' || candles.length === 0) return undefined;
+  if (typeof document === 'undefined' || rawCandles.length === 0) return undefined;
+
+  // Locate entry/exit in full history first, then slice a window centered on the trade
+  // so both left (prior) and right (subsequent) price action are visible.
+  const findClosestIn = (list: Candle[], targetPrice: number) => {
+    let idx = list.length - 1;
+    let bestDiff = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const diff =
+        targetPrice >= c.low && targetPrice <= c.high
+          ? 0
+          : Math.min(Math.abs(c.close - targetPrice), Math.abs(c.open - targetPrice));
+      if (diff <= bestDiff) {
+        bestDiff = diff;
+        idx = i;
+      }
+    }
+    return idx;
+  };
+
+  const rawEntryIdx = findClosestIn(rawCandles, input.entryPrice);
+  const rawExitIdx =
+    !input.isOpen && input.exitPrice && input.exitPrice > 0
+      ? findClosestIn(rawCandles, input.exitPrice)
+      : rawEntryIdx;
+  const centerIdx = Math.round((rawEntryIdx + rawExitIdx) / 2);
+  const windowSize = 60;
+  const halfWin = Math.floor(windowSize / 2);
+  let startIdx = Math.max(0, centerIdx - halfWin);
+  let endIdx = Math.min(rawCandles.length, startIdx + windowSize);
+  if (endIdx - startIdx < windowSize && startIdx > 0) {
+    startIdx = Math.max(0, endIdx - windowSize);
+  }
+  const candles = rawCandles.slice(startIdx, endIdx);
 
   const width = 800;
   const height = 440;
@@ -282,7 +316,7 @@ function renderCandlestickToDataUrl(
       ? findClosestIdx(input.exitPrice)
       : -1;
 
-  // Candlesticks: Bullish = #000000 body, Bearish = #787b86 body, Borders & Wick = #000000
+  // Candlesticks: Bullish = #000000 body & border, Bearish = #9598a1 body & #5d606b border, Wick = #000000
   for (let i = 0; i < candles.length; i++) {
     const c = candles[i];
     const isUp = c.close >= c.open;
@@ -300,27 +334,27 @@ function renderCandlestickToDataUrl(
     ctx.lineTo(cx, yLow);
     ctx.stroke();
 
-    // Body + crisp black border (including gray bearish candles)
+    // Body + matching border (black for bullish, light gray body + darker gray border for bearish)
     const bodyTop = Math.min(yOpen, yClose);
     const bodyH = Math.max(2, Math.abs(yClose - yOpen));
-    ctx.fillStyle = isUp ? '#000000' : '#787b86';
+    ctx.fillStyle = isUp ? '#000000' : '#9598a1';
     ctx.fillRect(cx - barW / 2, bodyTop, barW, bodyH);
-    ctx.strokeStyle = '#000000';
+    ctx.strokeStyle = isUp ? '#000000' : '#5d606b';
     ctx.lineWidth = 1.25;
     ctx.strokeRect(cx - barW / 2, bodyTop, barW, bodyH);
   }
 
-  // Draw crisp TradingView-style Buy (blue ↑) / Sell (red ↓) arrows on top of the candle
+  // Draw crisp down arrows (blue ↓ for Buy, red ↓ for Sell) above the candle
   const drawArrow = (idx: number, kind: 'buy' | 'sell', xOffset = 0) => {
     if (idx < 0 || idx >= candles.length) return;
     const c = candles[idx];
     const cx = padLeft + idx * stepX + stepX / 2 + xOffset;
     const isBuy = kind === 'buy';
     const color = isBuy ? '#2962ff' : '#f23645';
-    const baseTopY = Math.max(padTop + 18, yOf(c.high) - 8);
-    const tipY = isBuy ? baseTopY - 13 : baseTopY;
-    const tailY = isBuy ? baseTopY : baseTopY - 13;
-    const wingY = isBuy ? tipY + 5.5 : tipY - 5.5;
+    const baseTopY = Math.max(padTop + 18, yOf(c.high) - 6);
+    const tipY = baseTopY;
+    const tailY = baseTopY - 13;
+    const wingY = tipY - 5.5;
 
     ctx.save();
     ctx.lineCap = 'round';

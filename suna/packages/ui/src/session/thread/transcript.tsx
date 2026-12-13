@@ -2100,10 +2100,19 @@ function TurnFooter(
   // Suppress "Gathering thoughts..." once reply has completed and no active tools are running
   const hasAssistantText = Boolean(
     response.trim().length > 0 ||
-    props.turn.assistant?.some((a) => a.parts?.some((p) => p.type === 'text' && (p as any).text?.trim()?.length > 0))
+    props.turn.assistant?.some((a) =>
+      a.blocks?.some((b) => b.type === 'text' && b.text.trim().length > 0),
+    ),
   );
-  const hasRunningTool = blocks.some((b) => b.type === 'tool' && (b.state === 'running' || b.state === 'call'));
-  const isTurnCompleted = props.turn.status === 'completed' || props.turn.status === 'done' || Boolean((props.turn as any).endedAt);
+  const hasRunningTool = blocks.some(
+    (b) => b.type === 'tool_call' && (b.status === 'running' || b.status === 'pending'),
+  );
+  const isTurnCompleted =
+    props.turn.status === 'complete' ||
+    props.turn.status === 'error' ||
+    props.turn.status === 'aborted' ||
+    props.turn.status === 'interrupted' ||
+    Boolean(turnEndedAt);
   const effectiveWorking = working && !isTurnCompleted && (!hasAssistantText || hasRunningTool);
 
   const assistantMsg = props.turn.assistant.at(-1);

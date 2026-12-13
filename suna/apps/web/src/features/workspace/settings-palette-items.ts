@@ -214,7 +214,12 @@ export function isSettingsTabOfferable(tab: SettingsTab, params: SettingsPalette
   return params.hasProject || PALETTE_ACCOUNT_SCOPED_TABS.includes(tab);
 }
 
-function toPaletteItem(item: RailItem, groupLabel: string): SettingsPaletteItem {
+/** Rail rows with `href` leave the settings overlay; they are not tabs. */
+function isSettingsTabItem(item: RailItem): item is RailItem & { tab: SettingsTab } {
+  return !item.href;
+}
+
+function toPaletteItem(item: RailItem & { tab: SettingsTab }, groupLabel: string): SettingsPaletteItem {
   return {
     id: `settings-tab-${item.tab}`,
     tab: item.tab,
@@ -239,7 +244,9 @@ export function settingsPaletteGroups(
   for (const group of railGroups(...args)) {
     const items: SettingsPaletteItem[] = [];
     for (const item of group.items) {
-      if (isSettingsTabOfferable(item.tab, params)) items.push(toPaletteItem(item, group.label));
+      if (isSettingsTabItem(item) && isSettingsTabOfferable(item.tab, params)) {
+        items.push(toPaletteItem(item, group.label));
+      }
     }
     if (items.length > 0) groups.push({ label: group.label, items });
   }

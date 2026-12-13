@@ -4,17 +4,15 @@
  *   POST /v1/chat/completions   — OpenAI chat completions (stream synthesized)
  *   POST /v1/messages           — Anthropic Messages API translation layer
  *
- * Auth: `Bearer <FLM_MASTER_KEY>` (the Customize → FreeLLMAPI panel's master
- * key, default flm_sk_live_free_gateway_9921) or a Supabase JWT. This is what
- * lets the panel's copy-paste snippets (Claude Code, Python OpenAI SDK,
- * TradingAgents' OpenAI-compatible provider) call the platform directly.
+ * Normalizes `model: "zed"` (or empty) to upstream `"auto"` on Render LLM
+ * (`https://server-llm-1.onrender.com`) and returns `{ model: "zed", resolved_model: "auto", ... }`.
  */
 
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { config } from '../config';
 import { verifySupabaseJwt } from '../shared/jwt-verify';
-import { chatComplete, enabledModels, type FlmMessage } from './freellm';
+import { chatComplete, enabledModels, normalizeModelAlias, type FlmMessage } from './freellm';
 import type { AppEnv } from '../types';
 
 export const tradingGatewayApp = new OpenAPIHono<AppEnv>();
@@ -26,7 +24,9 @@ function bearerToken(c: Context<AppEnv>): string {
 
 async function gatewayAuthorized(c: Context<AppEnv>): Promise<boolean> {
   const token = bearerToken(c);
-  if (!token) return false;
+  if (!token) {
+    return config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development';
+  }
   if (config.FLM_MASTER_KEY && token === config.FLM_MASTER_KEY) return true;
   const verified = await verifySupabaseJwt(token);
   return verified.ok === true;
@@ -71,28 +71,40 @@ tradingGatewayApp.get('/models', async (c: Context<AppEnv>) => {
     data: catalog.map((m) => ({
       id: m.id,
       object: 'model',
-      owned_by: m.provider,
-      freellmapi: { tier: m.tier, keyless: m.keyless, priority: m.priority },
+      owned_by: m.provider === 'remote' ? 'render-freellmapi' : m.provider,
+      freellmapi: {
+        tier: m.tier,
+        keyless: m.keyless,
+        priority: m.priority,
+        resolved_model: m.upstreamId,
+      },
     })),
   });
 });
 
 tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
   if (!(await gatewayAuthorized(c))) return unauthorized(c);
-  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return c.json({ error: { message: 'JSON body required' } }, 400 as const);
   const messages = toFlmMessages(body.messages);
   if (!messages) return c.json({ error: { message: 'messages[] required (string or content-part arrays)' } }, 400 as const);
 
+  const requestedModel = typeof body.model === 'string' ? body.model : 'zed';
+  const alias = normalizeModelAlias(requestedModel);
+
   const result = await chatComplete({
     messages,
-    model: typeof body.model === 'string' ? body.model : undefined,
+    model: alias.publicModel,
     maxTokens: typeof body.max_tokens === 'number' ? body.max_tokens : 700,
     temperature: typeof body.temperature === 'number' ? body.temperature : 0.3,
+    signal: c.req.raw.signal,
   });
 
   if (!result.ok) {
-    return c.json({ error: { message: result.error, type: 'freellmapi_no_route' } }, 503 as const);
+    return c.json(
+      { error: { message: result.error, type: 'freellmapi_upstream_error', attempts: result.attempts } },
+      result.status,
+    );
   }
 
   const created = Math.floor(Date.now() / 1000);
@@ -111,6 +123,7 @@ tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
               object: 'chat.completion.chunk',
               created,
               model: result.model,
+              resolved_model: result.resolvedModel,
               choices: [{ index: 0, delta: { content: piece }, finish_reason: null }],
             });
           }
@@ -119,6 +132,7 @@ tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
             object: 'chat.completion.chunk',
             created,
             model: result.model,
+            resolved_model: result.resolvedModel,
             choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
           });
           controller.enqueue(enc.encode('data: [DONE]\n\n'));
@@ -133,6 +147,7 @@ tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache',
         'x-freellmapi-model': result.model,
+        'x-freellmapi-resolved-model': result.resolvedModel,
         'x-freellmapi-provider': encodeURIComponent(result.providerName),
         'x-freellmapi-latency-ms': String(result.latencyMs),
         'x-freellmapi-attempts': String(result.attempts.length),
@@ -145,12 +160,16 @@ tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
     object: 'chat.completion',
     created,
     model: result.model,
+    resolved_model: result.resolvedModel,
+    provider: result.providerName,
+    reply: result.content,
     choices: [
       { index: 0, message: { role: 'assistant', content: result.content }, finish_reason: 'stop' },
     ],
     usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     freellmapi: {
       provider: result.providerName,
+      resolved_model: result.resolvedModel,
       latency_ms: result.latencyMs,
       attempts: result.attempts,
     },
@@ -159,7 +178,7 @@ tradingGatewayApp.post('/chat/completions', async (c: Context<AppEnv>) => {
 
 tradingGatewayApp.post('/messages', async (c: Context<AppEnv>) => {
   if (!(await gatewayAuthorized(c))) return unauthorized(c);
-  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return c.json({ error: 'JSON body required' }, 400 as const);
   const messages = toFlmMessages(body.messages);
   if (!messages) return c.json({ error: 'messages[] required' }, 400 as const);
@@ -173,14 +192,18 @@ tradingGatewayApp.post('/messages', async (c: Context<AppEnv>) => {
     ? [{ role: 'system', content: systemText }, ...messages]
     : messages;
 
+  const requestedModel = typeof body.model === 'string' ? body.model : 'zed';
+  const alias = normalizeModelAlias(requestedModel);
+
   const result = await chatComplete({
     messages: flmMessages,
-    model: typeof body.model === 'string' ? body.model : undefined,
+    model: alias.publicModel,
     maxTokens: typeof body.max_tokens === 'number' ? body.max_tokens : 700,
     temperature: typeof body.temperature === 'number' ? body.temperature : 0.3,
+    signal: c.req.raw.signal,
   });
   if (!result.ok) {
-    return c.json({ type: 'error', error: { type: 'no_route', message: result.error } }, 503 as const);
+    return c.json({ type: 'error', error: { type: 'upstream_error', message: result.error } }, result.status);
   }
 
   const created = Math.floor(Date.now() / 1000);
@@ -215,6 +238,7 @@ tradingGatewayApp.post('/messages', async (c: Context<AppEnv>) => {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache',
         'x-freellmapi-model': result.model,
+        'x-freellmapi-resolved-model': result.resolvedModel,
         'x-freellmapi-provider': encodeURIComponent(result.providerName),
       },
     });
@@ -225,10 +249,11 @@ tradingGatewayApp.post('/messages', async (c: Context<AppEnv>) => {
     type: 'message',
     role: 'assistant',
     model: result.model,
+    resolved_model: result.resolvedModel,
     content: [{ type: 'text', text: result.content }],
     stop_reason: 'end_turn',
     stop_sequence: null,
     usage: { input_tokens: 0, output_tokens: 0 },
-    freellmapi: { provider: result.providerName, latency_ms: result.latencyMs },
+    freellmapi: { provider: result.providerName, resolved_model: result.resolvedModel, latency_ms: result.latencyMs },
   });
 });

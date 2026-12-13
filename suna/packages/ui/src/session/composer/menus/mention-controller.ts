@@ -102,7 +102,6 @@ export function createMentionSuggestion(
           agents: opts.getAgents(),
           sessions: opts.getSessions(),
           currentSessionId: opts.getCurrentSessionId(),
-        currentAgentName: opts.getCurrentAgentName?.(),
           currentAgentName: opts.getCurrentAgentName?.(),
           // Fixed for the lifetime of this open menu — see
           // `MentionMenuHostProps.now`'s own doc comment.

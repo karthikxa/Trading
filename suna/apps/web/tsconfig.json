@@ -20,7 +20,7 @@
       "@/*": ["./src/*"],
       "@/features/*": ["./src/features/*"],
       "@/.source": ["./.source/server"],
-      "@kortix-components/*": ["../../../components/*"]
+      "@kortix-components/*": ["./src/components/kortix/*"]
     }
   },
   "include": [

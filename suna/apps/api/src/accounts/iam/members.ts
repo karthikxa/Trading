@@ -13,6 +13,7 @@ import { db } from '../../shared/db';
 import { membershipSuperAdminRow } from '../../iam/membership-read';
 import { groupIdsOfUser, groupNamesByIds } from '../../iam/group-read';
 import { logger } from '../../lib/logger';
+import { config } from '../../config';
 import { invalidateIamCacheForUser } from '../../iam/cache-invalidation';
 import {
   ACCOUNT_ACTIONS,
@@ -402,7 +403,7 @@ export function registerIamMembersRoutes(): void {
       },
     }),
     async (c: any) => {
-    if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+    if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
       const action = c.req.query('action') || 'action';
       return c.json({
         allowed: true,
@@ -457,9 +458,13 @@ export function registerIamMembersRoutes(): void {
       },
     }),
     async (c: any) => {
-    if (process.env.KORTIX_LOCAL_DEV === '1' || process.env.NODE_ENV === 'development') {
+    if (config.KORTIX_LOCAL_DEV || config.NODE_ENV === 'development') {
       const body = await readJsonObject(c);
-      const rawProbes = body.probes ?? body.queries ?? [];
+      const rawProbes = Array.isArray(body.probes)
+        ? body.probes
+        : Array.isArray(body.queries)
+          ? body.queries
+          : [];
       const results = rawProbes.map((probe: any) => ({
         allowed: true,
         reason: null,

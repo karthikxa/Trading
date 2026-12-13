@@ -275,7 +275,7 @@ export default function ConnectDhanModal({ open, onOpenChange }: ConnectDhanModa
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        showCloseButton={false}
+        hideCloseButton
         className="max-w-4xl w-[94vw] p-0 overflow-hidden bg-[#070B13] border border-zinc-800/90 text-zinc-100 shadow-2xl rounded-2xl md:rounded-3xl"
       >
         {/* Close Button top-right */}

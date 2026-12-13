@@ -32,8 +32,8 @@ export function AuthLegalFooter({ variant = 'default' }: { variant?: AuthLegalFo
   };
   const terms = (
     <Link
-      href="/legal/terms"
-      onClick={(event) => onLegalClick(event, '/legal/terms')}
+      href="/legal?tab=terms"
+      onClick={(event) => onLegalClick(event, '/legal?tab=terms')}
       className="hover:text-foreground transition-colors"
     >
       {t('termsOfService')}

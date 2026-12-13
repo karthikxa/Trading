@@ -73,12 +73,12 @@ describe('LLM provider modal shell', () => {
    */
   test('its tabs are the page’s quick tabs, by reference not by copy', () => {
     expect(modalSource).toContain('tabs={QUICK_LLM_TABS}');
-    expect(QUICK_LLM_TABS).toEqual(LLM_TABS.slice(0, 4));
-    expect(QUICK_LLM_TABS.map((t) => t.id)).toEqual(['providers', 'models', 'router', 'custom']);
-    expect(QUICK_LLM_TABS.map((t) => t.label)).toEqual(['Providers', 'Models', 'Router', 'Custom']);
+    expect(QUICK_LLM_TABS).toEqual(LLM_TABS.slice(0, 3));
+    expect(QUICK_LLM_TABS.map((t) => t.id)).toEqual(['providers', 'models', 'custom']);
+    expect(QUICK_LLM_TABS.map((t) => t.label)).toEqual(['Providers', 'Models', 'Custom']);
     // Gateway / Routing / Costs / Logs are project administration and stay on
     // the page, which has the width and height for a log table.
-    for (const pageOnly of LLM_TABS.slice(4)) {
+    for (const pageOnly of LLM_TABS.slice(3)) {
       expect(QUICK_LLM_TABS).not.toContainEqual(pageOnly);
     }
   });

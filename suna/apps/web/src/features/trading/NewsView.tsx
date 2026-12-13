@@ -1325,12 +1325,13 @@ export default function NewsView({ projectId }: { projectId: string }) {
       setScanxLoading(true);
       const q = symbolQuery.trim();
       const isTopFeed = TOP_SECTION_CATEGORIES.some((c) => c.id === activeCategory);
-      const url = activeProvider
-        ? `/api/news/providers?provider=${encodeURIComponent(activeProvider)}`
-        : isTopFeed && activeCategory
-          ? `/api/news/providers?provider=${encodeURIComponent(activeCategory)}`
-          : `/api/news/scanx?category=${encodeURIComponent(scanxCategory)}${q ? `&symbol=${encodeURIComponent(q)}` : ''}`;
-      fetch(url)
+      const url = q
+        ? `/api/news/scanx?category=${encodeURIComponent(scanxCategory)}&symbol=${encodeURIComponent(q)}`
+        : activeProvider
+          ? `/api/news/providers?provider=${encodeURIComponent(activeProvider)}`
+          : isTopFeed && activeCategory
+            ? `/api/news/providers?provider=${encodeURIComponent(activeCategory)}`
+            : `/api/news/scanx?category=${encodeURIComponent(scanxCategory)}`;
       fetch(url)
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -1570,7 +1571,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                         value={symbolQuery}
                         onFocus={() => setSymbolSuggestOpen(true)}
                         onBlur={() => window.setTimeout(() => setSymbolSuggestOpen(false), 150)}
-                        onChange={(e) => {
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                           setSymbolQuery(e.target.value);
                           setSymbolSuggestOpen(true);
                         }}
@@ -1613,6 +1614,9 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                   e.preventDefault();
                                   setSymbolQuery(s.symbol);
                                   setSymbolSuggestOpen(false);
+                                  setActiveProvider(null);
+                                  setActiveCategory(null);
+                                  setAffectedViewRow(null);
                                 }}
                                 className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-muted/60 cursor-pointer"
                               >
@@ -1756,7 +1760,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                               <Input
                                 type="text"
                                 value={countrySearch}
-                                onChange={(e) => setCountrySearch(e.target.value)}
+                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCountrySearch(e.target.value)}
                                 placeholder="Search"
                                 aria-label="Search countries"
                                 className="h-8 rounded-xl border-border/70 bg-muted/30 pl-8 pr-2 text-xs shadow-none"
@@ -1845,7 +1849,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                 day_range_middle:
                                   'aria-selected:!bg-muted/80 aria-selected:!text-foreground rounded-none',
                               }}
-                              disabled={(date) => {
+                              disabled={(date: Date) => {
                                 const d = startOfDay(date).getTime();
                                 if (minNewsDate && d < minNewsDate.getTime()) return true;
                                 if (maxNewsDate && d > maxNewsDate.getTime()) return true;
@@ -2454,14 +2458,17 @@ export default function NewsView({ projectId }: { projectId: string }) {
                       }
 
                       let nowLineRendered = false;
-                      return entries.map(([dateLabel, rows], groupIdx) => {
-                        const hasUpcoming = rows.some((r) => r.upcoming);
-                        const showNowDivider = !nowLineRendered && (hasUpcoming || groupIdx === entries.length - 1);
-                        if (showNowDivider && hasUpcoming) nowLineRendered = true;
+                      return entries.map(([dateLabel, rows]) => {
+                        const groupDate = parseCalendarDateLabel(dateLabel);
+                        const isToday = groupDate ? groupDate.getTime() === today.getTime() : false;
+                        const isFutureDay = groupDate ? groupDate.getTime() > today.getTime() : false;
+                        const groupIsUpcoming = isFutureDay || (isToday && rows.some((r) => r.upcoming));
+                        const showNowDivider = !nowLineRendered && (isToday || isFutureDay);
+                        if (showNowDivider) nowLineRendered = true;
 
                         return (
                         <React.Fragment key={dateLabel}>
-                          {showNowDivider && hasUpcoming && (
+                          {showNowDivider && (
                             <TableRow className="border-0 hover:bg-transparent">
                               <TableCell colSpan={7} className="p-0">
                                 <div className="relative flex items-center px-4 py-1">
@@ -2482,7 +2489,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                               <div className="flex items-center justify-between">
                                 <span className="font-semibold text-foreground">{dateLabel}</span>
                                 <span className="text-[11px] font-medium text-muted-foreground">
-                                  {hasUpcoming ? 'Upcoming' : 'Released'}
+                                  {groupIsUpcoming ? 'Upcoming' : 'Released'}
                                 </span>
                               </div>
                             </TableCell>
@@ -2562,7 +2569,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                                           type="button"
                                           variant={hasAlert ? 'secondary' : 'ghost'}
                                           size="xs"
-                                          onClick={(e) => {
+                                          onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
                                             e.stopPropagation();
                                             setPendingAlertRow(row);
                                             setAlertDialogStep(hasAlert ? 'remove' : 'step1');
