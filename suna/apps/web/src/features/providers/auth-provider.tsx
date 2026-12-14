@@ -204,6 +204,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (googleUser) {
           await adoptUser(googleUser.id);
           if (!active) return;
+          setCachedAuthToken('google_session');
+          setBootstrapAuthToken('google_session');
           setSession({
             access_token: 'google_session',
             token_type: 'bearer',
@@ -215,10 +217,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           return;
         }
 
+        setBootstrapAuthToken(MOCK_LOCAL_SESSION.access_token);
+        setCachedAuthToken(MOCK_LOCAL_SESSION.access_token);
         setSession(MOCK_LOCAL_SESSION);
         setUser(MOCK_LOCAL_USER);
       } catch (error) {
         if (!active) return;
+        setBootstrapAuthToken(MOCK_LOCAL_SESSION.access_token);
+        setCachedAuthToken(MOCK_LOCAL_SESSION.access_token);
         setSession(MOCK_LOCAL_SESSION);
         setUser(MOCK_LOCAL_USER);
         setBootstrapError(null);

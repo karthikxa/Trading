@@ -283,6 +283,11 @@ const PROVIDER_ITEMS = [
   { id: 'cnbc-tv18', label: 'CNBC TV18' },
   { id: 'tradingview', label: 'TradingView' },
   { id: 'seeking-alpha', label: 'Seeking Alpha' },
+  { id: 'nse', label: 'NSE' },
+  { id: 'bse', label: 'BSE' },
+  { id: 'rbi', label: 'RBI' },
+  { id: 'sebi', label: 'SEBI' },
+  { id: 'mospi', label: 'MoSPI' },
 ] as const;
 
 const TOP_SECTION_CATEGORIES = [
@@ -1530,6 +1535,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
             type="button"
             variant="outline"
             size="sm"
+            aria-label="Block Trading Settings"
             onClick={() => setBlockDialogOpen(true)}
             className="h-8 gap-1.5 text-xs font-medium cursor-pointer font-sans"
           >
@@ -2458,28 +2464,42 @@ export default function NewsView({ projectId }: { projectId: string }) {
                       }
 
                       let nowLineRendered = false;
+                      const nowMs = nowTime.getTime();
+                      const nowDividerRow = (
+                        <TableRow key="now-time-divider" className="border-0 hover:bg-transparent">
+                          <TableCell colSpan={7} className="p-0">
+                            <div className="relative flex items-center px-4 py-1">
+                              <span className="z-10 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-0.5 text-[11px] font-sans font-semibold tabular-nums text-violet-700 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                                {currentClockStr}
+                              </span>
+                              <div className="h-[1.5px] flex-1 bg-violet-400/70" />
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+
                       return entries.map(([dateLabel, rows]) => {
                         const groupDate = parseCalendarDateLabel(dateLabel);
                         const isToday = groupDate ? groupDate.getTime() === today.getTime() : false;
                         const isFutureDay = groupDate ? groupDate.getTime() > today.getTime() : false;
-                        const groupIsUpcoming = isFutureDay || (isToday && rows.some((r) => r.upcoming));
-                        const showNowDivider = !nowLineRendered && (isToday || isFutureDay);
-                        if (showNowDivider) nowLineRendered = true;
+                        const sortedRows = [...rows].sort((a, b) => (a.timestampMs ?? 0) - (b.timestampMs ?? 0));
+                        const firstUpcomingTodayIdx = isToday
+                          ? sortedRows.findIndex((r) => r.time !== 'NA' && (r.timestampMs ?? 0) > nowMs)
+                          : -1;
+                        const groupIsUpcoming = isFutureDay || firstUpcomingTodayIdx !== -1;
+
+                        const showNowBeforeGroup = !nowLineRendered && isFutureDay;
+                        if (showNowBeforeGroup) nowLineRendered = true;
+
+                        const showNowInsideToday = !nowLineRendered && isToday && firstUpcomingTodayIdx !== -1;
+                        if (showNowInsideToday) nowLineRendered = true;
+
+                        const showNowAfterToday = !nowLineRendered && isToday && firstUpcomingTodayIdx === -1;
+                        if (showNowAfterToday) nowLineRendered = true;
 
                         return (
                         <React.Fragment key={dateLabel}>
-                          {showNowDivider && (
-                            <TableRow className="border-0 hover:bg-transparent">
-                              <TableCell colSpan={7} className="p-0">
-                                <div className="relative flex items-center px-4 py-1">
-                                   <span className="z-10 rounded-full border border-violet-300 bg-violet-50 px-2.5 py-0.5 text-[11px] font-sans font-semibold tabular-nums text-violet-700 dark:border-violet-700 dark:bg-violet-950 dark:text-violet-300">
-                                    {currentClockStr}
-                                  </span>
-                                  <div className="h-[1.5px] flex-1 bg-violet-400/70" />
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          )}
+                          {showNowBeforeGroup && nowDividerRow}
 
                           <TableRow className="border-b border-border/80 bg-transparent hover:bg-transparent">
                             <TableCell
@@ -2495,13 +2515,12 @@ export default function NewsView({ projectId }: { projectId: string }) {
                             </TableCell>
                           </TableRow>
 
-                          {[...rows]
-                            .sort((a, b) => (a.timestampMs ?? 0) - (b.timestampMs ?? 0))
-                            .map((row) => {
+                          {sortedRows.map((row, rowIdx) => {
                             const hasAlert = !!alertIds[row.id];
                             const isExpanded = !!expandedIds[row.id];
                             return (
                               <React.Fragment key={row.id}>
+                                {showNowInsideToday && rowIdx === firstUpcomingTodayIdx && nowDividerRow}
                                 <TableRow
                                   onClick={() => {
                                     const cleanTitle = row.event.replace(/\s*\bRemind\s+me\b\s*/gi, '').trim();
@@ -2752,6 +2771,7 @@ export default function NewsView({ projectId }: { projectId: string }) {
                               </React.Fragment>
                             );
                           })}
+                          {showNowAfterToday && nowDividerRow}
                         </React.Fragment>
                       );
                       });

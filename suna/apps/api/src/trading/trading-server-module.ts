@@ -48,7 +48,7 @@ function ensureDataDir() {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-  } catch {}
+  } catch { }
 }
 
 export interface StoredAgent {
@@ -421,6 +421,7 @@ class TradingDataStore {
   skills: Map<string, StoredSkill> = new Map();
   routines: Map<string, StoredRoutine> = new Map();
   tasks: Map<string, StoredTask> = new Map();
+  installedConnectors: Map<string, any> = new Map();
   memoryHistory: StoredMemoryHistory[] = [];
   memoryPolicy: MemoryPolicy = { retention_days: 365, max_items: 2000, updated_at: new Date().toISOString() };
 
@@ -438,7 +439,7 @@ class TradingDataStore {
           raw.forEach((a) => this.agents.set(a.id, a));
         }
       }
-    } catch {}
+    } catch { }
     if (this.agents.size === 0) {
       CANONICAL_AGENTS.forEach((a) => this.agents.set(a.id, { ...a }));
       this.saveAgents();
@@ -452,7 +453,7 @@ class TradingDataStore {
           raw.forEach((g) => this.groups.set(g.id, g));
         }
       }
-    } catch {}
+    } catch { }
     if (this.groups.size === 0) {
       CANONICAL_GROUPS.forEach((g) => this.groups.set(g.id, { ...g }));
       this.saveGroups();
@@ -466,7 +467,7 @@ class TradingDataStore {
           raw.forEach((app) => this.approvals.set(app.id, app));
         }
       }
-    } catch {}
+    } catch { }
 
     // 4. Messages
     try {
@@ -476,7 +477,7 @@ class TradingDataStore {
           this.messages = raw;
         }
       }
-    } catch {}
+    } catch { }
 
     // 5. Grants
     try {
@@ -486,7 +487,7 @@ class TradingDataStore {
           raw.forEach((g) => this.grants.set(g.grant_id, g));
         }
       }
-    } catch {}
+    } catch { }
 
     // 6. Sessions
     try {
@@ -496,7 +497,7 @@ class TradingDataStore {
           raw.forEach((s) => this.sessions.set(s.session_id, s));
         }
       }
-    } catch {}
+    } catch { }
 
     // 7. Transcripts
     try {
@@ -510,14 +511,14 @@ class TradingDataStore {
           });
         }
       }
-    } catch {}
+    } catch { }
 
     const loadMap = <T extends { id: string }>(file: string, target: Map<string, T>) => {
       try {
         if (!fs.existsSync(file)) return;
         const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
         if (Array.isArray(raw)) raw.forEach((item) => item?.id && target.set(item.id, item));
-      } catch {}
+      } catch { }
     };
     loadMap<StoredMemory>(MEMORY_FILE, this.memories);
     loadMap<StoredSkill>(SKILLS_FILE, this.skills);
@@ -532,7 +533,7 @@ class TradingDataStore {
         const raw = JSON.parse(fs.readFileSync(MEMORY_POLICY_FILE, 'utf8'));
         if (raw && typeof raw === 'object') this.memoryPolicy = { ...this.memoryPolicy, ...raw };
       }
-    } catch {}
+    } catch { }
 
     this.recomputeApprovalCounts();
   }
@@ -540,37 +541,37 @@ class TradingDataStore {
   saveAgents() {
     try {
       fs.writeFileSync(AGENTS_FILE, JSON.stringify(Array.from(this.agents.values()), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveGroups() {
     try {
       fs.writeFileSync(GROUPS_FILE, JSON.stringify(Array.from(this.groups.values()), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveApprovals() {
     try {
       fs.writeFileSync(APPROVALS_FILE, JSON.stringify(Array.from(this.approvals.values()), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveMessages() {
     try {
       fs.writeFileSync(MESSAGES_FILE, JSON.stringify(this.messages.slice(-500), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveGrants() {
     try {
       fs.writeFileSync(GRANTS_FILE, JSON.stringify(Array.from(this.grants.values()), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveSessions() {
     try {
       fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(this.sessions.values()), null, 2));
-    } catch {}
+    } catch { }
   }
 
   saveTranscripts() {
@@ -580,15 +581,15 @@ class TradingDataStore {
         obj[k] = v;
       }
       fs.writeFileSync(TRANSCRIPTS_FILE, JSON.stringify(obj, null, 2));
-    } catch {}
+    } catch { }
   }
 
-  saveMemories() { try { fs.writeFileSync(MEMORY_FILE, JSON.stringify(Array.from(this.memories.values()), null, 2)); } catch {} }
-  saveSkills() { try { fs.writeFileSync(SKILLS_FILE, JSON.stringify(Array.from(this.skills.values()), null, 2)); } catch {} }
-  saveRoutines() { try { fs.writeFileSync(ROUTINES_FILE, JSON.stringify(Array.from(this.routines.values()), null, 2)); } catch {} }
-  saveTasks() { try { fs.writeFileSync(TASKS_FILE, JSON.stringify(Array.from(this.tasks.values()).slice(-500), null, 2)); } catch {} }
-  saveMemoryHistory() { try { fs.writeFileSync(MEMORY_HISTORY_FILE, JSON.stringify(this.memoryHistory.slice(-5000), null, 2)); } catch {} }
-  saveMemoryPolicy() { try { fs.writeFileSync(MEMORY_POLICY_FILE, JSON.stringify(this.memoryPolicy, null, 2)); } catch {} }
+  saveMemories() { try { fs.writeFileSync(MEMORY_FILE, JSON.stringify(Array.from(this.memories.values()), null, 2)); } catch { } }
+  saveSkills() { try { fs.writeFileSync(SKILLS_FILE, JSON.stringify(Array.from(this.skills.values()), null, 2)); } catch { } }
+  saveRoutines() { try { fs.writeFileSync(ROUTINES_FILE, JSON.stringify(Array.from(this.routines.values()), null, 2)); } catch { } }
+  saveTasks() { try { fs.writeFileSync(TASKS_FILE, JSON.stringify(Array.from(this.tasks.values()).slice(-500), null, 2)); } catch { } }
+  saveMemoryHistory() { try { fs.writeFileSync(MEMORY_HISTORY_FILE, JSON.stringify(this.memoryHistory.slice(-5000), null, 2)); } catch { } }
+  saveMemoryPolicy() { try { fs.writeFileSync(MEMORY_POLICY_FILE, JSON.stringify(this.memoryPolicy, null, 2)); } catch { } }
 
   recomputeApprovalCounts() {
     const counts = new Map<string, number>();
@@ -657,12 +658,14 @@ function appendProactiveMessage(sessionId: string, agent: StoredAgent, text: str
   store.saveTranscripts();
   broadcastSessionEvent(sessionId, {
     channel: 'runtime', seq: transcript.length, epoch: 'ep1', type: 'log.message',
-    payload: { rev: timestamp, message: {
-      schema: 'kortix.session/2', v: 1, message_id: messageId, thread_id: 'thread-main', seq: transcript.length - 1,
-      role: 'assistant', agent: agent.id, kind: 'proactive', status: 'complete', in_context: true, model: null, usage: null,
-      finish: 'stop', error: null, created_at: new Date(timestamp).toISOString(), completed_at: new Date(timestamp).toISOString(),
-      producer: { harness: 'kortix', harness_version: '2.0.0', adapter_version: '2.0.0' }, blocks: [{ id: `blk_${messageId}_0`, type: 'text', text }],
-    } },
+    payload: {
+      rev: timestamp, message: {
+        schema: 'kortix.session/2', v: 1, message_id: messageId, thread_id: 'thread-main', seq: transcript.length - 1,
+        role: 'assistant', agent: agent.id, kind: 'proactive', status: 'complete', in_context: true, model: null, usage: null,
+        finish: 'stop', error: null, created_at: new Date(timestamp).toISOString(), completed_at: new Date(timestamp).toISOString(),
+        producer: { harness: 'kortix', harness_version: '2.0.0', adapter_version: '2.0.0' }, blocks: [{ id: `blk_${messageId}_0`, type: 'text', text }],
+      }
+    },
   });
 }
 
@@ -767,6 +770,73 @@ export async function runProactiveScheduler(
 }
 
 // ── HTTP Request Handler ────────────────────────────────────────────────────
+
+export type LlmDispatcher = (
+  modelId: string,
+  messages: { role: string; content: string }[],
+  apiKey?: string,
+  maxTokens?: number,
+  temperature?: number,
+  signal?: AbortSignal,
+) => Promise<{ ok: boolean; content: string; provider: string; model: string; latencyMs: number; error?: string }>;
+
+export function resolveCallerIdFromHeaders(headers?: Headers | Record<string, string | undefined>): string {
+  if (!headers) return 'local';
+  const get = (k: string) =>
+    headers instanceof Headers ? headers.get(k) : headers[k] ?? headers[k.toLowerCase()];
+  return get('x-kortix-user-id') || get('x-user-id') || 'local';
+}
+
+export async function handleHonoTradingRequest(
+  c: { req: { raw: Request; url: string; method: string; header: (name: string) => string | undefined } },
+  dispatchLlmCall: LlmDispatcher,
+): Promise<Response | null> {
+  const urlObj = new URL(c.req.url);
+  const pathname = urlObj.pathname;
+  const rawBody =
+    c.req.method !== 'GET' && c.req.method !== 'HEAD' ? await c.req.raw.clone().text().catch(() => '') : '';
+
+  let statusCode = 200;
+  const respHeaders: Record<string, string> = {};
+  const chunks: Buffer[] = [];
+  let ended = false;
+
+  const fakeReq = {
+    method: c.req.method,
+    url: urlObj.pathname + urlObj.search,
+    headers: Object.fromEntries(c.req.raw.headers.entries()),
+  } as unknown as IncomingMessage;
+
+  const fakeRes = {
+    writeHead(status: number, headers?: Record<string, string>) {
+      statusCode = status;
+      if (headers) Object.assign(respHeaders, headers);
+    },
+    setHeader(k: string, v: string) {
+      respHeaders[k] = String(v);
+    },
+    write(chunk: string | Buffer) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      return true;
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+      ended = true;
+    },
+    on() { },
+  } as unknown as ServerResponse;
+
+  const handled = await handleTradingRequest(
+    fakeReq,
+    fakeRes,
+    pathname,
+    { query: Object.fromEntries(urlObj.searchParams.entries()), pathname } as unknown as UrlWithParsedQuery,
+    rawBody,
+    dispatchLlmCall,
+  );
+  if (!handled && !ended) return null;
+  return new Response(Buffer.concat(chunks), { status: statusCode, headers: respHeaders });
+}
 
 export async function handleTradingRequest(
   req: IncomingMessage,
@@ -887,6 +957,117 @@ export async function handleTradingRequest(
     return true;
   }
 
+  // 1.15b User roles & accounts stubs (parity with workspace-bridge.ts)
+  if ((pathname === '/v1/user-roles' || pathname === '/user-roles') && method === 'GET') {
+    sendJson(200, { isAdmin: false, role: null });
+    return true;
+  }
+
+  if ((pathname === '/v1/accounts' || pathname === '/accounts') && method === 'GET') {
+    sendJson(200, [
+      {
+        id: 'default-trading-account',
+        account_id: 'default-trading-account',
+        name: 'Trading Workspace',
+        slug: 'trading',
+        personal_account: true,
+        account_role: 'owner',
+      },
+    ]);
+    return true;
+  }
+
+  // 1.15c Workspace & project auxiliary endpoints (prevent 404 toast spam locally)
+  if ((pathname === '/v1/tunnel/connections' || pathname === '/tunnel/connections') && method === 'GET') {
+    sendJson(200, []);
+    return true;
+  }
+
+  if ((pathname === '/v1/p/config' || pathname === '/p/config') && method === 'GET') {
+    sendJson(200, { enabled: false, baseUrl: null, mode: 'disabled' });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/sandbox-health$/) && method === 'GET') {
+    sendJson(200, { healthy: true, status: 'ok', sandboxes: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/model-picker$/) && method === 'GET') {
+    sendJson(200, {
+      models: [
+        {
+          id: 'zed',
+          name: 'Zed (Auto)',
+          provider: 'render',
+          enabled: true,
+        },
+      ],
+      providers: [],
+    });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/model-defaults$/) && method === 'GET') {
+    sendJson(200, { default_model: 'zed', project_default: 'zed', agent_defaults: {} });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/triggers$/) && method === 'GET') {
+    sendJson(200, { triggers: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/secrets$/) && method === 'GET') {
+    sendJson(200, { secrets: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/review\/items$/) && method === 'GET') {
+    sendJson(200, { items: [], total: 0 });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/resource-grants$/) && method === 'GET') {
+    sendJson(200, { grants: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/sandboxes$/) && method === 'GET') {
+    sendJson(200, { sandboxes: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/snapshots$/) && method === 'GET') {
+    sendJson(200, { snapshots: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/branches$/) && method === 'GET') {
+    sendJson(200, { branches: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/channels\/bindings$/) && method === 'GET') {
+    sendJson(200, { bindings: [] });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/channels\/[^/]+\/installation$/) && method === 'GET') {
+    sendJson(200, { installed: false, installation: null });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?projects\/[^/]+\/channels\/[^/]+\/mode$/) && method === 'GET') {
+    sendJson(200, { mode: 'disabled' });
+    return true;
+  }
+
+  if (pathname.match(/^\/(?:v1\/)?webhooks\/[^/]+\/[^/]+\/manifest$/) && method === 'GET') {
+    sendJson(200, { manifest: null });
+    return true;
+  }
+
   // 1.16 IAM Effective Permissions
   if (pathname.match(/^\/(?:v1\/)?accounts\/[^/]+\/iam\/members\/[^/]+\/effective$/) && method === 'GET') {
     const action = parsedUrl.query.action as string || 'project.read';
@@ -924,15 +1105,50 @@ export async function handleTradingRequest(
   }
 
   // 1.2 Connectors API (/connectors/projects/:id/connectors)
+  if (pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/connectors\/?$/) && method === 'POST') {
+    const body = parseBody();
+    const slug = String(body?.slug || body?.appName || body?.name || 'connector')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-');
+    const name = String(body?.name || body?.appName || slug).trim();
+    const provider = String(body?.provider || (slug.includes('mcp') ? 'mcp' : 'composio'));
+    const created = {
+      slug,
+      name,
+      provider,
+      iconUrl: body?.iconUrl || `/connector-icons/${slug.replace(/_mcp$/, '').split('-')[0]}.svg`,
+      status: 'needs_auth',
+      state: 'needs_account',
+      credentialMode: body?.credentialMode || 'shared',
+      authorizationStrategy: body?.authorizationStrategy || 'project',
+      sensitive: Boolean(body?.sensitive),
+      secretSet: false,
+      actions: Array.isArray(body?.actions) ? body.actions : [],
+      authSecret: null,
+      credentialSource: 'none',
+    };
+    if (store.installedConnectors.size >= 100) {
+      const oldest = store.installedConnectors.keys().next().value;
+      if (oldest) store.installedConnectors.delete(oldest);
+    }
+    store.installedConnectors.set(slug, created);
+    sendJson(201, {
+      slug: created.slug,
+      existing: false,
+      connector: created,
+      sync: { status: 'synced', errors: [] },
+    });
+    return true;
+  }
+
   if (pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/connectors\/?$/) && method === 'GET') {
     const isConnected = Boolean(process.env.DHAN_ACCESS_TOKEN);
-    const clientId = process.env.DHAN_CLIENT_ID || '1114824544';
-    if (!isConnected) {
-      sendJson(200, { connectors: [] });
-      return true;
-    }
-    sendJson(200, {
-      connectors: [
+    const installedList = Array.from(store.installedConnectors.values()).filter(
+      (c) => c.slug !== 'dhan' && !c.slug?.startsWith('dhan-'),
+    );
+    const dhanEntry = isConnected
+      ? [
         {
           slug: 'dhan',
           name: 'Dhan',
@@ -955,13 +1171,20 @@ export async function handleTradingRequest(
           secretIdentifier: 'dhan_access_token',
           credentialSource: 'stored',
         },
-      ],
-    });
+      ]
+      : [];
+    sendJson(200, { connectors: [...dhanEntry, ...installedList] });
     return true;
   }
 
   if (pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/connectors\/([^/]+)\/?$/) && method === 'DELETE') {
-    delete process.env.DHAN_ACCESS_TOKEN;
+    const slugMatch = pathname.match(/\/connectors\/([^/]+)\/?$/);
+    const slug = decodeURIComponent(slugMatch?.[1] || '');
+    if (slug === 'dhan' || slug.startsWith('dhan-')) {
+      delete process.env.DHAN_ACCESS_TOKEN;
+    } else if (slug) {
+      store.installedConnectors.delete(slug);
+    }
     sendJson(200, { ok: true });
     return true;
   }
@@ -1035,192 +1258,294 @@ export async function handleTradingRequest(
     return true;
   }
 
-  if (pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/connectors\/dhan\/?$/) && method === 'GET') {
-    const isConnected = Boolean(process.env.DHAN_ACCESS_TOKEN);
-    const clientId = process.env.DHAN_CLIENT_ID || '1114824544';
-    sendJson(200, {
-      connector: {
-        slug: 'dhan',
-        name: 'Dhan',
-        provider: 'composio',
-        iconUrl: '/logos/dhan.svg',
-        status: isConnected ? 'active' : 'needs_auth',
-        state: isConnected ? 'connected' : 'needs_account',
-        credentialMode: 'shared',
-        authorizationStrategy: 'project',
-        sensitive: true,
-        secretSet: isConnected,
-        actions: [
-          { name: 'fundlimit', description: 'Real-time Cash balance & Collateral Limit' },
-          { name: 'positions', description: 'Open Positions, Quantities & Unrealized PnL' },
-          { name: 'orders', description: 'Place, Modify & Cancel NSE/BSE Orders' },
-          { name: 'trades', description: 'Execution Book & Statutory Charges Ledger' },
-          { name: 'profile', description: 'User Profile & Market Segment Status' },
-        ],
-        authSecret: null,
-        secretIdentifier: 'dhan_access_token',
-        credentialSource: isConnected ? 'stored' : 'none',
-      },
-    });
+  const singleConnectorMatch = pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/connectors\/([^/]+)\/?$/);
+  if (singleConnectorMatch && method === 'GET') {
+    const slug = decodeURIComponent(singleConnectorMatch[1]);
+    if (slug === 'dhan' || slug.startsWith('dhan-')) {
+      const isConnected = Boolean(process.env.DHAN_ACCESS_TOKEN);
+      sendJson(200, {
+        connector: {
+          slug,
+          name: 'Dhan',
+          provider: 'composio',
+          iconUrl: '/logos/dhan.svg',
+          status: isConnected ? 'active' : 'needs_auth',
+          state: isConnected ? 'connected' : 'needs_account',
+          credentialMode: 'shared',
+          authorizationStrategy: 'project',
+          sensitive: true,
+          secretSet: isConnected,
+          actions: [
+            { name: 'fundlimit', description: 'Real-time Cash balance & Collateral Limit' },
+            { name: 'positions', description: 'Open Positions, Quantities & Unrealized PnL' },
+            { name: 'orders', description: 'Place, Modify & Cancel NSE/BSE Orders' },
+            { name: 'trades', description: 'Execution Book & Statutory Charges Ledger' },
+            { name: 'profile', description: 'User Profile & Market Segment Status' },
+          ],
+          authSecret: null,
+          secretIdentifier: 'dhan_access_token',
+          credentialSource: isConnected ? 'stored' : 'none',
+        },
+      });
+      return true;
+    }
+    const existing = store.installedConnectors.get(slug);
+    if (existing) {
+      sendJson(200, { connector: existing });
+      return true;
+    }
+    const baseSlug = slug.replace(/-[a-z0-9]{4,6}$/i, '');
+    const synth = {
+      slug,
+      name: baseSlug.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      provider: baseSlug.includes('mcp') ? 'mcp' : 'composio',
+      iconUrl: `/connector-icons/${baseSlug.replace(/_mcp$/, '')}.svg`,
+      status: 'needs_auth',
+      state: 'needs_account',
+      credentialMode: 'shared',
+      authorizationStrategy: 'project',
+      sensitive: false,
+      secretSet: false,
+      actions: [],
+      authSecret: null,
+      credentialSource: 'none',
+    };
+    sendJson(200, { connector: synth });
     return true;
   }
 
-  if (pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/discover\/connectors(?:\/dhan)?\/?$/) && method === 'GET') {
-    const dhanItem = {
-      id: 'dhan',
-      kind: 'composio',
-      slug: 'dhan',
-      name: 'Dhan',
-      description: 'Indian Stock Broker for NSE & BSE live trading, order execution and portfolio audit.',
-      url: 'https://dhan.co',
-      icon: '/logos/dhan.svg',
-      domain: 'dhan.co',
-      categories: ['Trading', 'Finance'],
-      feeds: ['popular'],
-      popularity: 1,
-      oneClick: true,
-    };
+  const discoverToolsMatch = pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/discover\/connectors\/(?:([^/]+)\/)?tools\/?$/);
+  if (discoverToolsMatch && method === 'GET') {
+    sendJson(200, { tools: [] });
+    return true;
+  }
 
-    if (pathname.endsWith('/dhan') || pathname.endsWith('/dhan/')) {
-      sendJson(200, { item: dhanItem, variants: [], installed: [] });
+interface DiscoverCatalogItem {
+  id: string;
+  kind: string;
+  slug: string;
+  name: string;
+  description: string;
+  url: string;
+  icon: string;
+  domain: string;
+  categories: string[];
+  feeds: string[];
+  popularity: number;
+  oneClick: boolean;
+}
+
+let cachedDiscoverCatalog: DiscoverCatalogItem[] | null = null;
+
+function resolveConnectorsDataDir(): string | null {
+  const candidates = [
+    path.resolve(process.cwd(), 'suna/apps/web/src/features/connectors/data'),
+    path.resolve(process.cwd(), 'apps/web/src/features/connectors/data'),
+    path.resolve(process.cwd(), '../web/src/features/connectors/data'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(dir)) return dir;
+  }
+  return null;
+}
+
+function getDiscoverCatalogItems(): DiscoverCatalogItem[] {
+  if (cachedDiscoverCatalog) return cachedDiscoverCatalog;
+
+  const dhanItem: DiscoverCatalogItem = {
+    id: 'dhan',
+    kind: 'composio',
+    slug: 'dhan',
+    name: 'Dhan',
+    description: 'Indian Stock Broker for NSE & BSE live trading, order execution and portfolio audit.',
+    url: 'https://dhan.co',
+    icon: '/logos/dhan.svg',
+    domain: 'dhan.co',
+    categories: ['Trading & Finance', 'Trading', 'Finance'],
+    feeds: ['popular'],
+    popularity: 10000,
+    oneClick: true,
+  };
+
+  const popularSlugs = [
+    'dhan', 'gmail', 'googlecalendar', 'slack', 'github_mcp', 'notion_mcp', 'linear_mcp',
+    'googledrive', 'stripe_mcp', 'hubspot', 'jira', 'figma', 'airtable',
+    'salesforce', 'discord', 'shopify', 'zendesk', 'asana', 'trello', 'clickup',
+    'zoom', 'twitter', 'telegram', 'whatsapp', 'supabase', 'postgres', 'mongodb',
+  ];
+
+  const items: DiscoverCatalogItem[] = [dhanItem];
+  const seen = new Set<string>(['dhan']);
+  const dataDir = resolveConnectorsDataDir();
+
+  if (dataDir) {
+    try {
+      const toolkitsPath = path.join(dataDir, 'composio_toolkits_1610.json');
+      if (fs.existsSync(toolkitsPath)) {
+        const raw = JSON.parse(fs.readFileSync(toolkitsPath, 'utf8'));
+        if (Array.isArray(raw)) {
+          for (const t of raw) {
+            const slug = String(t?.slug || '').trim();
+            if (!slug || seen.has(slug.toLowerCase())) continue;
+            seen.add(slug.toLowerCase());
+            const popIdx = popularSlugs.indexOf(slug);
+            const popScore = popIdx !== -1 ? 1000 - popIdx : 50;
+            const cats = Array.isArray(t.categories) && t.categories.length > 0
+              ? t.categories.slice(0, 4).map((c: unknown) => String(c))
+              : ['Productivity & Project Management'];
+            const name = String(t.name || '').trim() || slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
+            const descRaw = String(t.description || t.short_description || `Connect and automate workflows with ${name}.`).trim();
+            const description = descRaw.length > 240 ? `${descRaw.slice(0, 237)}...` : descRaw;
+            const icon = typeof t.logo_url === 'string' && t.logo_url.trim()
+              ? t.logo_url.trim()
+              : `https://logos.composio.dev/api/${slug}`;
+            items.push({
+              id: `composio:${slug}`,
+              kind: 'composio',
+              slug,
+              name,
+              description,
+              url: `https://${slug}.com`,
+              icon,
+              domain: `${slug}.com`,
+              categories: cats,
+              feeds: popIdx !== -1 ? ['popular'] : ['all'],
+              popularity: popScore,
+              oneClick: true,
+            });
+          }
+        }
+      }
+    } catch {
+      // Fallback to dhanItem if catalog JSON cannot be parsed
+    }
+
+    try {
+      const catalogPath = path.join(dataDir, 'catalog-4000.json');
+      if (fs.existsSync(catalogPath)) {
+        const rawCat = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+        if (Array.isArray(rawCat)) {
+          for (const c of rawCat) {
+            if (!c || (c.kind !== 'kortix' && c.provider !== 'kortix')) continue;
+            const slug = String(c.slug || c.id || '').trim();
+            if (!slug || seen.has(slug.toLowerCase())) continue;
+            seen.add(slug.toLowerCase());
+            const cats = Array.isArray(c.categories) && c.categories.length > 0
+              ? c.categories.slice(0, 4).map(String)
+              : [String(c.category || 'Trading & Finance')];
+            const descRaw = String(c.description || `Kortix native integration for ${c.name || slug}.`).trim();
+            items.push({
+              id: String(c.id || slug),
+              kind: String(c.kind || 'kortix'),
+              slug,
+              name: String(c.name || slug),
+              description: descRaw.length > 240 ? `${descRaw.slice(0, 237)}...` : descRaw,
+              url: '',
+              icon: typeof c.icon === 'string' && c.icon ? c.icon : `/connector-icons/${slug}.svg`,
+              domain: typeof c.domain === 'string' ? c.domain : '',
+              categories: cats,
+              feeds: ['popular'],
+              popularity: Number(c.popularity || 100),
+              oneClick: true,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore optional catalog-4000 errors
+    }
+  }
+
+  items.sort((a, b) => b.popularity - a.popularity);
+  cachedDiscoverCatalog = items;
+  return items;
+}
+
+  const discoverMatch = pathname.match(/^\/(?:v1\/)?connectors\/projects\/[^/]+\/discover\/connectors(?:\/([^/]+))?\/?$/);
+  if (discoverMatch && method === 'GET') {
+    const queryId = typeof parsedUrl?.query?.id === 'string' ? parsedUrl.query.id : '';
+    const pathId = discoverMatch[1] ? decodeURIComponent(discoverMatch[1]) : '';
+    const requestedId = pathId === 'detail' ? queryId : pathId || queryId || null;
+    const allItems = getDiscoverCatalogItems();
+
+    if (requestedId) {
+      const normalizedId = requestedId.replace(/^(composio|mcp|pipedream|native):/i, '');
+      const found =
+        allItems.find(
+          (it) =>
+            it.id.toLowerCase() === requestedId.toLowerCase() ||
+            it.id.toLowerCase() === normalizedId.toLowerCase() ||
+            it.slug.toLowerCase() === normalizedId.toLowerCase(),
+        ) || {
+          id: requestedId,
+          kind: normalizedId.includes('mcp') || requestedId.startsWith('mcp:') ? 'mcp' : 'composio',
+          slug: normalizedId,
+          name: normalizedId.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+          description: `${normalizedId} connector integration.`,
+          url: '',
+          icon: `/connector-icons/${normalizedId.replace(/_mcp$/, '')}.svg`,
+          domain: '',
+          categories: ['Productivity'],
+          feeds: ['popular'],
+          popularity: 50,
+          oneClick: true,
+        };
+      const variants =
+        found.id === 'dhan'
+          ? []
+          : [
+            {
+              kind: 'composio',
+              recommended: true,
+              composio: {
+                slug: found.slug,
+                name: found.name,
+                logo: found.icon,
+                description: found.description,
+                categories: found.categories,
+              },
+            },
+          ];
+      sendJson(200, { item: found, variants, installed: [] });
       return true;
     }
 
-    const items = [
-      dhanItem,
-      {
-        id: 'gmail',
-        kind: 'composio',
-        slug: 'gmail',
-        name: 'Gmail',
-        description: 'Read, draft, and send emails.',
-        url: 'https://mail.google.com',
-        icon: '/connector-icons/gmail.svg',
-        domain: 'gmail.com',
-        categories: ['Productivity'],
-        feeds: ['popular'],
-        popularity: 2,
-        oneClick: true,
-      },
-      {
-        id: 'googlecalendar',
-        kind: 'composio',
-        slug: 'googlecalendar',
-        name: 'Google Calendar',
-        description: 'Schedule events and meetings.',
-        url: 'https://calendar.google.com',
-        icon: '/connector-icons/googlecalendar.svg',
-        domain: 'calendar.google.com',
-        categories: ['Productivity'],
-        feeds: ['popular'],
-        popularity: 3,
-        oneClick: true,
-      },
-      {
-        id: 'slack',
-        kind: 'composio',
-        slug: 'slack',
-        name: 'Slack',
-        description: 'Channels and direct messages.',
-        url: 'https://slack.com',
-        icon: '/connector-icons/slack.svg',
-        domain: 'slack.com',
-        categories: ['Communication'],
-        feeds: ['popular'],
-        popularity: 4,
-        oneClick: true,
-      },
-      {
-        id: 'github_mcp',
-        kind: 'mcp',
-        slug: 'github_mcp',
-        name: 'GitHub MCP',
-        description: 'Repository management, issues, PRs.',
-        url: 'https://github.com',
-        icon: '/connector-icons/github.svg',
-        domain: 'github.com',
-        categories: ['Development'],
-        feeds: ['popular'],
-        popularity: 5,
-        oneClick: true,
-      },
-      {
-        id: 'notion_mcp',
-        kind: 'mcp',
-        slug: 'notion_mcp',
-        name: 'Notion MCP',
-        description: 'Pages, databases and documents.',
-        url: 'https://notion.so',
-        icon: '/connector-icons/notion.svg',
-        domain: 'notion.so',
-        categories: ['Productivity'],
-        feeds: ['popular'],
-        popularity: 6,
-        oneClick: true,
-      },
-      {
-        id: 'linear_mcp',
-        kind: 'mcp',
-        slug: 'linear_mcp',
-        name: 'Linear MCP',
-        description: 'Issue tracking and sprint planning.',
-        url: 'https://linear.app',
-        icon: '/connector-icons/linear.svg',
-        domain: 'linear.app',
-        categories: ['Development'],
-        feeds: ['popular'],
-        popularity: 7,
-        oneClick: true,
-      },
-      {
-        id: 'googledrive',
-        kind: 'composio',
-        slug: 'googledrive',
-        name: 'Google Drive',
-        description: 'Cloud files, folders and storage.',
-        url: 'https://drive.google.com',
-        icon: '/connector-icons/googledrive.svg',
-        domain: 'drive.google.com',
-        categories: ['Productivity'],
-        feeds: ['popular'],
-        popularity: 8,
-        oneClick: true,
-      },
-      {
-        id: 'stripe_mcp',
-        kind: 'mcp',
-        slug: 'stripe_mcp',
-        name: 'Stripe MCP',
-        description: 'Billing, payments and invoices.',
-        url: 'https://stripe.com',
-        icon: '/connector-icons/stripe.svg',
-        domain: 'stripe.com',
-        categories: ['Finance'],
-        feeds: ['popular'],
-        popularity: 9,
-        oneClick: true,
-      },
-      {
-        id: 'hubspot',
-        kind: 'composio',
-        slug: 'hubspot',
-        name: 'HubSpot',
-        description: 'CRM contacts, deals and marketing.',
-        url: 'https://hubspot.com',
-        icon: '/connector-icons/hubspot.svg',
-        domain: 'hubspot.com',
-        categories: ['Marketing'],
-        feeds: ['popular'],
-        popularity: 10,
-        oneClick: true,
-      },
-    ];
+    const q = typeof parsedUrl?.query?.q === 'string' ? parsedUrl.query.q.trim().toLowerCase() : '';
+    const category = typeof parsedUrl?.query?.category === 'string' ? parsedUrl.query.category.trim().toLowerCase() : '';
+    const kind = typeof parsedUrl?.query?.kind === 'string' ? parsedUrl.query.kind.trim().toLowerCase() : '';
+    const oneClickOnly = parsedUrl?.query?.one_click === 'true' || parsedUrl?.query?.oneClick === 'true';
+    const limit = Math.min(Math.max(Number(parsedUrl?.query?.limit || 48) || 48, 1), 200);
+    const cursor = Math.max(Number(parsedUrl?.query?.cursor || 0) || 0, 0);
+
+    let filtered = allItems;
+    if (q) {
+      filtered = filtered.filter(
+        (it) =>
+          it.name.toLowerCase().includes(q) ||
+          it.slug.toLowerCase().includes(q) ||
+          it.description.toLowerCase().includes(q) ||
+          it.categories.some((c) => c.toLowerCase().includes(q)),
+      );
+    }
+    if (category && category !== 'all') {
+      filtered = filtered.filter((it) => it.categories.some((c) => c.toLowerCase().includes(category)));
+    }
+    if (kind && kind !== 'all') {
+      filtered = filtered.filter((it) => it.kind.toLowerCase() === kind);
+    }
+    if (oneClickOnly) {
+      filtered = filtered.filter((it) => it.oneClick);
+    }
+
+    const pageItems = filtered.slice(cursor, cursor + limit);
+    const nextOffset = cursor + pageItems.length;
+    const hasMore = nextOffset < filtered.length;
 
     sendJson(200, {
-      items,
-      total: items.length,
-      hasMore: false,
-      nextCursor: null,
+      items: pageItems,
+      total: filtered.length,
+      hasMore,
+      nextCursor: hasMore ? String(nextOffset) : null,
     });
     return true;
   }
@@ -1399,18 +1724,18 @@ export async function handleTradingRequest(
     sendJson(200, {
       accounts: isConnected
         ? [
-            {
-              id: 'dhan_primary_account',
-              name: `DhanHQ Trading (${clientId})`,
-              owner_type: 'project',
-              status: 'active',
-              metadata: {
-                clientId,
-                broker: 'DhanHQ',
-                segments: ['NSE_EQ', 'NSE_FNO', 'BSE_EQ'],
-              },
+          {
+            id: 'dhan_primary_account',
+            name: `DhanHQ Trading (${clientId})`,
+            owner_type: 'project',
+            status: 'active',
+            metadata: {
+              clientId,
+              broker: 'DhanHQ',
+              segments: ['NSE_EQ', 'NSE_FNO', 'BSE_EQ'],
             },
-          ]
+          },
+        ]
         : [],
     });
     return true;
@@ -1689,10 +2014,10 @@ export async function handleTradingRequest(
     const tradingContext = body.tradingContext;
     const history = Array.isArray(body.history)
       ? body.history.slice(-12).flatMap((entry: any) => {
-          const content = typeof entry?.content === 'string' ? entry.content.trim() : '';
-          if (!content) return [];
-          return [{ role: entry.role === 'assistant' || entry.sender === 'agent' ? 'assistant' : 'user', content }];
-        })
+        const content = typeof entry?.content === 'string' ? entry.content.trim() : '';
+        if (!content) return [];
+        return [{ role: entry.role === 'assistant' || entry.sender === 'agent' ? 'assistant' : 'user', content }];
+      })
       : [];
 
     // Guardrail: Server-enforced max 3 hops for group chats
@@ -2532,9 +2857,9 @@ export async function handleTradingRequest(
             const handoffMatch = promptText.match(/\btell\s+(?:the\s+)?(.+?)\s+to\s+(?:message|contact|reply|send)\s+me\b/i);
             const requestedAgent = handoffMatch
               ? Array.from(store.agents.values()).find((candidate) => {
-                  const wanted = handoffMatch[1].trim().toLowerCase();
-                  return candidate.name.toLowerCase() === wanted || candidate.id.toLowerCase() === wanted || candidate.name.toLowerCase().includes(wanted);
-                })
+                const wanted = handoffMatch[1].trim().toLowerCase();
+                return candidate.name.toLowerCase() === wanted || candidate.id.toLowerCase() === wanted || candidate.name.toLowerCase().includes(wanted);
+              })
               : undefined;
             const respondingAgent = requestedAgent || agent;
             const modelPrompt = requestedAgent

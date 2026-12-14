@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
 
     const supabase = getSupabase();
     if (!supabase) {
-      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+      return NextResponse.json({ ok: true, data: [], localOnly: true, message: 'Supabase is not configured' });
     }
     let query = supabase.from('journal_trades').select('*').order('entry_date', { ascending: false });
     if (projectId) {
@@ -46,7 +46,8 @@ export async function GET(req: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      console.warn('[supabase-journal] GET fallback (localOnly):', error.message);
+      return NextResponse.json({ ok: false, data: [], localOnly: true, error: error.message });
     }
 
     const cleaned = (data || [])
@@ -60,7 +61,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ ok: true, data: cleaned });
   } catch (err: any) {
-    return NextResponse.json({ ok: false, error: err?.message }, { status: 500 });
+    console.warn('[supabase-journal] GET exception fallback (localOnly):', err?.message);
+    return NextResponse.json({ ok: false, data: [], localOnly: true, error: err?.message });
   }
 }
 
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
 
     const supabase = getSupabase();
     if (!supabase) {
-      return NextResponse.json({ ok: false, error: 'Supabase is not configured' }, { status: 503 });
+      return NextResponse.json({ ok: false, persisted: false, localOnly: true, error: 'Supabase is not configured' });
     }
 
     // Remove any leftover test fixtures so they never cause count/PnL flicker
@@ -151,8 +153,8 @@ export async function POST(req: NextRequest) {
     const { data, error } = await supabase.from('journal_trades').upsert(rows, { onConflict: 'id' }).select();
 
     if (error) {
-      console.error('[supabase-journal] Error upserting trades:', error.message);
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      console.warn('[supabase-journal] Error upserting trades (localOnly):', error.message);
+      return NextResponse.json({ ok: false, persisted: false, localOnly: true, error: error.message });
     }
 
     return NextResponse.json({
@@ -161,8 +163,8 @@ export async function POST(req: NextRequest) {
       message: `Persisted ${rows.length} trades to Supabase`,
     });
   } catch (err: any) {
-    console.error('[supabase-journal] Server error:', err);
-    return NextResponse.json({ ok: false, error: err?.message }, { status: 500 });
+    console.warn('[supabase-journal] Server error (localOnly):', err?.message);
+    return NextResponse.json({ ok: false, persisted: false, localOnly: true, error: err?.message });
   }
 }
 

@@ -124,7 +124,7 @@ export interface SwarmPhaseLog {
 export interface SwarmVote {
   agentId: string;
   agentName: string;
-  signal: string | null;
+  signal: 'BUY' | 'SELL' | 'HOLD' | null;
   confidence: number | null;
   note: string;
   model: string | null;

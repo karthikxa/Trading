@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useTranslations } from '@/i18n/use-translations';
 import { Badge } from '@kortix-components/badge';
 import { Button } from '@kortix-components/button';
@@ -32,17 +33,20 @@ import TradingViewWidget from '@/features/markets/TradingViewWidget';
 import TvSymbolInfo from '@/features/markets/TvSymbolInfo';
 import TvCompanyProfile from '@/features/markets/TvCompanyProfile';
 import TvSeasonalChart from '@/features/markets/TvSeasonalChart';
-import KortixDhanChart from '@/features/markets/KortixDhanChart';
-import TvTickers from '@/features/markets/TvTickers';
-import TvScreener from '@/features/markets/TvScreener';
-import TvEconomicCalendar from '@/features/markets/TvEconomicCalendar';
-import WatchlistTable from '@/features/markets/WatchlistTable';
-import TvLiveChart from '@/features/markets/TvLiveChart';
+const KortixDhanChart = dynamic(() => import('@/features/markets/KortixDhanChart'), { ssr: false });
+const TvTickers = dynamic(() => import('@/features/markets/TvTickers'), { ssr: false });
+const TvScreener = dynamic(() => import('@/features/markets/TvScreener'), { ssr: false });
+const TvEconomicCalendar = dynamic(() => import('@/features/markets/TvEconomicCalendar'), { ssr: false });
+const WatchlistTable = dynamic(() => import('@/features/markets/WatchlistTable'), { ssr: false });
+const TvLiveChart = dynamic(() => import('@/features/markets/TvLiveChart'), { ssr: false });
 
-import JournalView from '@/features/journal/JournalView';
-import OrdersView from '@/features/trading/OrdersView';
-import NewsView from '@/features/trading/NewsView';
-import { TradingBotsChatView } from '@/features/chat/TradingBotsChatView';
+const JournalView = dynamic(() => import('@/features/journal/JournalView'), { ssr: false });
+const OrdersView = dynamic(() => import('@/features/trading/OrdersView'), { ssr: false });
+const NewsView = dynamic(() => import('@/features/trading/NewsView'), { ssr: false });
+const TradingBotsChatView = dynamic(
+  () => import('@/features/chat/TradingBotsChatView').then((mod) => mod.TradingBotsChatView),
+  { ssr: false },
+);
 import { getLocalTrades } from '@/features/journal/storage';
 import { syncDhanTradesToJournal } from '@/features/journal/dhanSync';
 import { subscribeDhanLive, getDhanLiveSnapshot } from '@/features/markets/dhanLiveStore';
@@ -50,7 +54,7 @@ import type { JournalTrade } from '@/features/journal/types';
 import SearchCommand, { openSearch, SearchButton } from '@/features/markets/SearchCommand';
 import StockSymbolIcon from '@/features/markets/StockSymbolIcon';
 import { resolveTradingViewSymbol } from '@/features/markets/symbol-resolver';
-import TradingViewSymbolPage from '@/features/markets/TradingViewSymbolPage';
+const TradingViewSymbolPage = dynamic(() => import('@/features/markets/TradingViewSymbolPage'), { ssr: false });
 import { WallpaperBackground } from '@/components/ui/wallpaper-background';
 import { MARKETS } from '@/features/markets/markets';
 import { getStoredWatchlist, type WatchlistEntry } from '@/features/markets/watchlist.store';

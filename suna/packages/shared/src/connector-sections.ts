@@ -400,8 +400,8 @@ export function groupIntoSections<T>(
  *
  * Reached through `sectionTitle` for anything no curated section claimed.
  */
-export function humanizeCategory(raw: string): string {
-  const spaced = raw.trim().replace(/[-_]/g, ' ');
+export function humanizeCategory(raw?: string): string {
+  const spaced = (raw ?? '').trim().replace(/[-_]/g, ' ');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 

@@ -14,8 +14,9 @@ import { canCreateInAccount, filterCreatableAccounts } from './new-workspace-for
  */
 export function useCreatableAccounts(accounts: KortixAccount[]): KortixAccount[] {
   const viewerId = useUiViewerId();
+  const safeAccounts = Array.isArray(accounts) ? accounts : [];
   const verdicts = useQueries({
-    queries: accounts.map((account) => ({
+    queries: safeAccounts.map((account) => ({
       queryKey: permissionProbeKey(account.account_id, viewerId, 'project.create'),
       queryFn: () => probeEffectivePermission(account.account_id, viewerId!, { action: 'project.create' }),
       enabled: !!viewerId,
@@ -23,9 +24,9 @@ export function useCreatableAccounts(accounts: KortixAccount[]): KortixAccount[]
     })),
   });
   return filterCreatableAccounts(
-    accounts,
+    safeAccounts,
     Object.fromEntries(
-      accounts.map((account, i) => [account.account_id, canCreateInAccount(account, verdicts[i]?.data?.allowed)]),
+      safeAccounts.map((account, i) => [account.account_id, canCreateInAccount(account, verdicts[i]?.data?.allowed)]),
     ),
   );
 }

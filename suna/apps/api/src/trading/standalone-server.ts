@@ -10,7 +10,17 @@
 import http from 'node:http';
 import url from 'node:url';
 // @ts-expect-error Node --experimental-strip-types requires explicit .ts extension
-import { handleTradingRequest, normalizePublicModel, normalizeUpstreamModel, runProactiveScheduler, type LlmDispatchResult } from './trading-server-module.ts';
+import { handleTradingRequest, runProactiveScheduler, type LlmDispatchResult } from './trading-server-module.ts';
+
+function normalizeUpstreamModel(model?: string): string {
+  const m = (model || '').trim();
+  return !m || m.toLowerCase() === 'zed' ? 'auto' : m;
+}
+
+function normalizePublicModel(model?: string): string {
+  const m = (model || '').trim();
+  return !m || m.toLowerCase() === 'auto' ? 'zed' : m;
+}
 
 function readEnv(key: string): string {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -728,6 +738,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  logLine('warn', `404 Not Found: ${req.method} ${req.url || ''}`);
   res.writeHead(404, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error: `Endpoint not found. Visit http://127.0.0.1:${PORT}/ for status.` }));
 });

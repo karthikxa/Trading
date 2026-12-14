@@ -144,6 +144,17 @@ export const connectStatusQuery = {
  * The browse page's one request. Exported so the Customize prefetch
  * (`use-customize-prefetch.ts`) fills the exact cache entry the landing reads.
  */
+async function fetchFallbackConnectors(q?: string, cursor?: string) {
+  const qs = new URLSearchParams();
+  if (q) qs.set('q', q);
+  if (cursor) qs.set('cursor', cursor);
+  const res = await fetch(`/api/connectors${qs.toString() ? `?${qs.toString()}` : ''}`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`Fallback connectors returned ${res.status}`);
+  return res.json() as Promise<{ items: any[]; total: number; hasMore: boolean; nextCursor?: string }>;
+}
+
 export function catalogSectionsQuery(
   projectId: string,
   /** Just the apps that connect with nothing to set up. */
@@ -153,15 +164,32 @@ export function catalogSectionsQuery(
 ) {
   return {
     queryKey: ['catalog-sections', projectId, 'kortix', ...(oneClick ? ['one-click'] : []), ...kinds] as const,
-    queryFn: async (): Promise<BrowseSectionsPage> =>
-      sectionsPageFromDiscover(
-        await listDiscoverSections(projectId, {
+    queryFn: async (): Promise<BrowseSectionsPage> => {
+      try {
+        const res = await listDiscoverSections(projectId, {
           perCategory: SECTION_CARD_COUNT,
           maxCategories: SECTION_COUNT,
           ...(oneClick ? { oneClick } : {}),
           ...(kinds.length ? { kinds: [...kinds] } : {}),
-        }),
-      ),
+        });
+        const page = sectionsPageFromDiscover(res);
+        if (page.sections.length > 0) return page;
+      } catch {
+        // Fall back to Next.js /api/connectors catalog if /v1 is unavailable
+      }
+      const fallback = await fetchFallbackConnectors();
+      return sectionsPageFromDiscover({
+        popular: fallback.items.slice(0, SECTION_CARD_COUNT),
+        sections: [
+          {
+            key: 'popular',
+            total: fallback.total || fallback.items.length,
+            items: fallback.items.slice(0, SECTION_CARD_COUNT),
+          },
+        ],
+        categories: [],
+      } as any);
+    },
     staleTime: 5 * 60_000,
   };
 }
@@ -226,13 +254,20 @@ export function useCatalog(
 
   const discoverQuery = useInfiniteQuery({
     queryKey: ['discover-connectors', projectId, activeQuery, 'kortix', oneClick, ...kinds],
-    queryFn: ({ pageParam }) =>
-      listDiscoverConnectors(projectId, {
-        q: activeQuery || undefined,
-        cursor: pageParam as string | undefined,
-        ...(oneClick ? { oneClick } : {}),
-        ...(kinds.length ? { kinds } : {}),
-      }),
+    queryFn: async ({ pageParam }) => {
+      try {
+        const res = await listDiscoverConnectors(projectId, {
+          q: activeQuery || undefined,
+          cursor: pageParam as string | undefined,
+          ...(oneClick ? { oneClick } : {}),
+          ...(kinds.length ? { kinds } : {}),
+        });
+        if (res.items.length > 0 || activeQuery) return res;
+      } catch {
+        // Fall back to Next.js /api/connectors if /v1 is unavailable
+      }
+      return (await fetchFallbackConnectors(activeQuery || undefined, pageParam as string | undefined)) as any;
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.hasMore ? last.nextCursor : undefined),
     staleTime: 5 * 60_000,
@@ -248,10 +283,16 @@ export function useCatalog(
   });
 
   const entries = useMemo(() => {
-    const raw = withoutComputerRecord(
+    const mapped = withoutComputerRecord(
       hideComputerRecord,
       (discoverQuery.data?.pages ?? []).flatMap((page) => ((page && page.items) || []).map(catalogEntryFromDiscover)),
     );
+    const seenKeys = new Set<string>();
+    const raw = mapped.filter((entry) => {
+      if (!entry?.key || seenKeys.has(entry.key)) return false;
+      seenKeys.add(entry.key);
+      return true;
+    });
 
     const q = activeQuery.toLowerCase().trim();
     const matchesDhan =
@@ -263,7 +304,7 @@ export function useCatalog(
       'nse'.includes(q) ||
       'bse'.includes(q);
 
-    const hasDhan = raw.some((e) => e.slug === 'dhan');
+    const hasDhan = raw.some((e) => e.slug === 'dhan' || e.key === DHAN_CATALOG_ENTRY.key);
     if (matchesDhan && !hasDhan) {
       return [DHAN_CATALOG_ENTRY, ...raw];
     }

@@ -65,6 +65,31 @@ export const PROVIDER_FEEDS: Record<string, { label: string; url: string; market
     url: 'https://seekingalpha.com/feed.xml',
     marketCap: 'US',
   },
+  nse: {
+    label: 'NSE India',
+    url: 'https://nsearchives.nseindia.com/content/RSS/Online_announcements.xml',
+    marketCap: 'India',
+  },
+  bse: {
+    label: 'BSE India',
+    url: 'https://news.google.com/rss/search?q=site:bseindia.com+OR+%22BSE%22+corporate+announcement&hl=en-IN&gl=IN&ceid=IN:en',
+    marketCap: 'India',
+  },
+  rbi: {
+    label: 'RBI',
+    url: 'https://rbi.org.in/pressreleases_rss.xml',
+    marketCap: 'India Policy',
+  },
+  sebi: {
+    label: 'SEBI',
+    url: 'https://www.sebi.gov.in/sebirss.xml',
+    marketCap: 'India Policy',
+  },
+  mospi: {
+    label: 'MoSPI',
+    url: 'https://news.google.com/rss/search?q=site:mospi.gov.in+OR+%22MoSPI%22+CPI+IIP+GDP&hl=en-IN&gl=IN&ceid=IN:en',
+    marketCap: 'India Macro',
+  },
   overview: {
     label: 'Overview',
     url: 'https://news.google.com/rss/search?q=stock+market+today+India+OR+global&hl=en-IN&gl=IN&ceid=IN:en',
@@ -88,21 +113,21 @@ export const PROVIDER_FEEDS: Record<string, { label: string; url: string; market
 };
 
 export const CATEGORY_PROVIDER_MAP: Record<string, string[]> = {
-  overview: ['reuters', 'marketwatch', 'moneycontrol', 'cnbc-tv18', 'tradingview', 'seeking-alpha'],
-  'corporate-activity': ['businesswire', 'dow-jones', 'sharecast', 'dpa-afx', 'moneycontrol'],
+  overview: ['nse', 'rbi', 'sebi', 'moneycontrol', 'cnbc-tv18', 'reuters', 'marketwatch', 'tradingview'],
+  'corporate-activity': ['nse', 'bse', 'businesswire', 'dow-jones', 'sharecast', 'moneycontrol'],
   crypto: ['crypto', 'tradingview'],
-  economics: ['economics', 'reuters', 'marketwatch', 'cnbc-tv18'],
-  'latest-news': ['moneycontrol', 'cnbc-tv18', 'reuters', 'tradingview', 'marketwatch'],
-  stocks: ['moneycontrol', 'cnbc-tv18', 'tradingview', 'seeking-alpha'],
-  'corporate-actions': ['businesswire', 'moneycontrol', 'cnbc-tv18', 'sharecast'],
-  earnings: ['seeking-alpha', 'businesswire', 'moneycontrol', 'cnbc-tv18', 'dow-jones'],
-  'orders-deals': ['businesswire', 'reuters', 'moneycontrol', 'cnbc-tv18'],
-  markets: ['reuters', 'marketwatch', 'moneycontrol', 'cnbc-tv18', 'tradingview'],
+  economics: ['rbi', 'sebi', 'mospi', 'economics', 'reuters', 'marketwatch', 'cnbc-tv18'],
+  'latest-news': ['nse', 'rbi', 'sebi', 'moneycontrol', 'cnbc-tv18', 'reuters', 'tradingview'],
+  stocks: ['nse', 'bse', 'moneycontrol', 'cnbc-tv18', 'tradingview', 'seeking-alpha'],
+  'corporate-actions': ['nse', 'bse', 'businesswire', 'moneycontrol', 'cnbc-tv18'],
+  earnings: ['nse', 'bse', 'seeking-alpha', 'businesswire', 'moneycontrol', 'cnbc-tv18'],
+  'orders-deals': ['nse', 'bse', 'businesswire', 'reuters', 'moneycontrol', 'cnbc-tv18'],
+  markets: ['nse', 'bse', 'rbi', 'reuters', 'marketwatch', 'moneycontrol', 'cnbc-tv18', 'tradingview'],
   global: ['reuters', 'marketwatch', 'dow-jones', 'sharecast', 'dpa-afx', 'seeking-alpha'],
-  ipo: ['moneycontrol', 'cnbc-tv18', 'businesswire'],
-  'portfolio-news': ['moneycontrol', 'cnbc-tv18', 'tradingview'],
-  'news-feeds': ['reuters', 'moneycontrol', 'cnbc-tv18', 'marketwatch', 'tradingview'],
-  'connect-the-dots': ['reuters', 'seeking-alpha', 'moneycontrol', 'tradingview'],
+  ipo: ['sebi', 'nse', 'bse', 'moneycontrol', 'cnbc-tv18'],
+  'portfolio-news': ['nse', 'bse', 'moneycontrol', 'cnbc-tv18', 'tradingview'],
+  'news-feeds': ['nse', 'rbi', 'sebi', 'mospi', 'reuters', 'moneycontrol', 'cnbc-tv18', 'tradingview'],
+  'connect-the-dots': ['nse', 'rbi', 'sebi', 'reuters', 'seeking-alpha', 'moneycontrol'],
 };
 
 function decodeXml(raw: string): string {
@@ -177,6 +202,7 @@ export async function fetchProviderFeed(providerId: string): Promise<ProviderArt
         Accept: 'application/json, application/xml, text/xml, application/rss+xml, */*',
       },
       next: { revalidate: 180 },
+      signal: AbortSignal.timeout(4500),
     });
     if (!res.ok) return [];
 

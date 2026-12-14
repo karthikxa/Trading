@@ -513,9 +513,34 @@ workspaceBridgeApp.get('/connectors/projects/:projectId/connectors/dhan/accounts
 workspaceBridgeApp.get('/connectors/projects/:projectId/catalog', (c: Context<AppEnv>) => {
   return c.json({ catalog: [] }, 200);
 });
+workspaceBridgeApp.post('/connectors/projects/:projectId/connectors', async (c: Context<AppEnv>) => {
+  const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
+  return resp || c.json({ detail: 'Failed to create connector' }, 400);
+});
+
 workspaceBridgeApp.get('/connectors/projects/:projectId/discover/connectors', async (c: Context<AppEnv>) => {
   const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
   return resp || c.json({ items: [], total: 0, hasMore: false, nextCursor: null }, 200);
+});
+
+workspaceBridgeApp.get('/connectors/projects/:projectId/discover/connectors/detail', async (c: Context<AppEnv>) => {
+  const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
+  return resp || c.json({ detail: 'Connector not found' }, 404);
+});
+
+workspaceBridgeApp.get('/connectors/projects/:projectId/discover/connectors/tools', async (c: Context<AppEnv>) => {
+  const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
+  return resp || c.json({ tools: [] }, 200);
+});
+
+workspaceBridgeApp.get('/connectors/projects/:projectId/discover/connectors/:connectorId', async (c: Context<AppEnv>) => {
+  const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
+  return resp || c.json({ detail: 'Connector not found' }, 404);
+});
+
+workspaceBridgeApp.get('/connectors/projects/:projectId/discover/connectors/:connectorId/tools', async (c: Context<AppEnv>) => {
+  const resp = await handleHonoTradingRequest(c, bridgeLlmDispatcher);
+  return resp || c.json({ tools: [] }, 200);
 });
 workspaceBridgeApp.get('/user-roles', (c: Context<AppEnv>) => {
   return c.json({ isAdmin: false, role: null }, 200);
@@ -524,17 +549,16 @@ workspaceBridgeApp.get('/user-roles', (c: Context<AppEnv>) => {
 workspaceBridgeApp.get('/accounts', (c: Context<AppEnv>) => {
   const callerId = callerIdForContext(c);
   return c.json(
-    {
-      accounts: [
-        {
-          id: callerId,
-          account_id: callerId,
-          name: 'Trading Workspace',
-          slug: 'trading',
-          personal_account: true,
-        },
-      ],
-    },
+    [
+      {
+        id: callerId,
+        account_id: callerId,
+        name: 'Trading Workspace',
+        slug: 'trading',
+        personal_account: true,
+        account_role: 'owner',
+      },
+    ],
     200,
   );
 });

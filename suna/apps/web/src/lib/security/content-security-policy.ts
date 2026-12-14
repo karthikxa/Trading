@@ -67,14 +67,15 @@ function frameAncestorsDirective(): string {
 
 /** The complete `script-src` value, shared by the enforced and report-only headers. */
 function scriptSourceDirective(nonce?: string): string {
+  const isDev = process.env.NODE_ENV === 'development';
   const scriptSrc = [
     "'self'",
-    // Per-request nonce replaces 'unsafe-inline' when middleware supplies one.
-    nonce ? `'nonce-${nonce}'` : "'unsafe-inline'",
+    // Per-request nonce replaces 'unsafe-inline' in production; dev mode keeps 'unsafe-inline' for Next.js HMR/overlay.
+    isDev ? "'unsafe-inline'" : nonce ? `'nonce-${nonce}'` : "'unsafe-inline'",
     // Shiki's regex engine and the file viewers compile WebAssembly.
     "'wasm-unsafe-eval'",
     // React's development call stacks; see the file comment.
-    ...(process.env.NODE_ENV === 'development' ? ["'unsafe-eval'"] : []),
+    ...(isDev ? ["'unsafe-eval'"] : []),
     // Workers created from blob URLs (PDF and editor workers).
     'blob:',
     ...SCRIPT_SRC_HOSTS,
@@ -89,7 +90,7 @@ export function enforcedContentSecurityPolicy(nonce?: string): string {
     [
       scriptSourceDirective(nonce),
       frameAncestorsDirective(),
-      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
+      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",
       "base-uri 'self'",
       `report-uri ${CSP_REPORT_PATH}`,
@@ -113,7 +114,7 @@ export function reportOnlyContentSecurityPolicy(nonce?: string): string {
     [
       scriptSourceDirective(nonce),
       frameAncestorsDirective(),
-      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
+      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",
       "base-uri 'self'",
       `report-uri ${CSP_REPORT_PATH}`,

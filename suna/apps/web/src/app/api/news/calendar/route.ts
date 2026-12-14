@@ -246,7 +246,7 @@ async function fetchZerodhaCalendar(): Promise<CalendarApiEntry[]> {
 export async function GET() {
   try {
     const now = Date.now();
-    const fromIso = new Date(now - 7 * 86400_000).toISOString();
+    const fromIso = new Date(now - 30 * 86400_000).toISOString();
     const toIso = new Date(now + 30 * 86400_000).toISOString();
 
     const [tvIndia, tvGlobal, zerodhaEntries] = await Promise.all([

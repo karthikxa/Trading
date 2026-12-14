@@ -1120,6 +1120,7 @@ export default function KortixDhanChart({
             src={browserStreamUrl}
             title="Dhan TradingView Browser Stream"
             className="w-full h-full border-0"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             allow="clipboard-read; clipboard-write"
           />
         </div>

@@ -509,6 +509,9 @@ const nextConfig = (): NextConfig => ({
   // Enable compression & bound in-memory route/fetch cache for 512 MB containers
   compress: true,
   cacheMaxMemorySize: 8 * 1024 * 1024,
+  compiler: {
+    removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false,
+  },
 
   // Optimize images (disable runtime sharp resizing on Render 512 MB to prevent OOM spikes)
   images: {
@@ -1360,6 +1363,10 @@ const nextConfig = (): NextConfig => ({
                 {
                   key: 'Strict-Transport-Security',
                   value: 'max-age=63072000',
+                },
+                {
+                  key: 'Cross-Origin-Opener-Policy',
+                  value: 'same-origin-allow-popups',
                 },
               ]
             : []),

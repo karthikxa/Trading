@@ -460,7 +460,7 @@ export function ConnectorsPage({
     () => ({
       // `connectors` is `[]` until the list loads, and an install run against
       // that creates a second connector for an app the project already has.
-      ready: connectorsQuery.isSuccess,
+      ready: !connectorsQuery.isLoading,
       canWrite,
       pendingKey,
       onInstall: (entry: CatalogEntry) => installEntry(entry, connectors),
