@@ -49,6 +49,7 @@ import {
   Notebook,
   Receipt,
   Newspaper,
+  ChartBar,
   ChatCircleDots,
   PlugsConnectedIcon,
 } from '@phosphor-icons/react';
@@ -330,6 +331,26 @@ export function ProjectSidebar({
                             <Receipt className="size-4" />
                           </span>
                           <span>Orders</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={currentTab === 'market'}
+                        className="group/menu-button text-sidebar-foreground relative cursor-pointer"
+                      >
+                        <Link
+                          href={`/projects/${projectId}?tab=market`}
+                          onClick={() => {
+                            if (isPortraitMobileViewport()) setOpenMobile(false);
+                          }}
+                        >
+                          <span className="shrink-0">
+                            <ChartBar className="size-4" />
+                          </span>
+                          <span>Market</span>
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>

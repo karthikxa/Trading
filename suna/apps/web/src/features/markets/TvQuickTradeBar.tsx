@@ -1,0 +1,506 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import type { Vela } from '@luxalgo/vela';
+import TvOrderTicket from './TvOrderTicket';
+import TvSymbolIcon from './TvSymbolIcon';
+import { cn } from '@/lib/utils';
+
+const TF_TO_BINANCE: Record<string, string> = {
+  '1': '1m',
+  '3': '3m',
+  '5': '5m',
+  '15': '15m',
+  '30': '30m',
+  '60': '1h',
+  '120': '2h',
+  '240': '4h',
+  D: '1d',
+  '1D': '1d',
+  W: '1w',
+  '1W': '1w',
+};
+
+const SYMBOL_TITLES: Record<string, string> = {
+  PAXGUSDT: 'Gold / TetherUS',
+  BTCUSDT: 'Bitcoin / TetherUS',
+  ETHUSDT: 'Ethereum / TetherUS',
+  SOLUSDT: 'Solana / TetherUS',
+  BNBUSDT: 'BNB / TetherUS',
+  XRPUSDT: 'XRP / TetherUS',
+};
+
+interface OhlcState {
+  t?: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+}
+
+interface ActiveIndItem {
+  id: string;
+  title: string;
+  visible: boolean;
+}
+
+export interface PriceScaleSnap {
+  min: number;
+  max: number;
+  height: number;
+  log: boolean;
+}
+
+export interface TvQuickTradeBarProps {
+  symbol: string;
+  timeframe?: string;
+  getChart?: () => Vela | null;
+  getPriceToY?: () => ((price: number) => number) | null;
+  getPriceScale?: () => PriceScaleSnap | null;
+  getChartBox?: () => HTMLDivElement | null;
+}
+
+export default function TvQuickTradeBar({
+  symbol,
+  timeframe = '15',
+  getChart,
+  getPriceToY,
+  getPriceScale,
+  getChartBox,
+}: TvQuickTradeBarProps) {
+  const [bid, setBid] = useState<number | null>(null);
+  const [ask, setAsk] = useState<number | null>(null);
+  const [ohlc, setOhlc] = useState<OhlcState | null>(null);
+  const [hoverOhlc, setHoverOhlc] = useState<OhlcState | null>(null);
+  const barsRef = useRef<OhlcState[]>([]);
+  const [expanded, setExpanded] = useState(true);
+  const [indList, setIndList] = useState<ActiveIndItem[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const [ticketSide, setTicketSide] = useState<'SELL' | 'BUY'>('SELL');
+
+  useEffect(() => {
+    let active = true;
+    const clean = symbol.trim().toUpperCase();
+    const wsSymbol = clean.toLowerCase();
+    const interval = TF_TO_BINANCE[timeframe] || '15m';
+
+    // Seed initial live bid/ask via Binance REST bookTicker
+    fetch(`https://api.binance.com/api/v3/ticker/bookTicker?symbol=${encodeURIComponent(clean)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        const b = Number(data.bidPrice);
+        const a = Number(data.askPrice);
+        if (Number.isFinite(b) && Number.isFinite(a)) {
+          setBid(b);
+          setAsk(a);
+        }
+      })
+      .catch(() => {});
+
+    // Seed candle history (500 bars) via Binance REST klines so hover OHLC works across the chart
+    fetch(
+      `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(clean)}&interval=${encodeURIComponent(interval)}&limit=500`,
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rows) => {
+        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        const parsed: OhlcState[] = rows.map((k: (string | number)[]) => ({
+          t: Number(k[0]),
+          o: Number(k[1]),
+          h: Number(k[2]),
+          l: Number(k[3]),
+          c: Number(k[4]),
+        }));
+        barsRef.current = parsed;
+        setOhlc(parsed[parsed.length - 1]);
+      })
+      .catch(() => {});
+
+    // Combined stream: live bookTicker + live kline OHLC
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(
+        `wss://stream.binance.com:9443/stream?streams=${wsSymbol}@bookTicker/${wsSymbol}@kline_${interval}`,
+      );
+      ws.onmessage = (evt) => {
+        if (!active) return;
+        try {
+          const payload = JSON.parse(evt.data);
+          const stream: string = payload?.stream || '';
+          const msg = payload?.data;
+          if (!msg) return;
+          if (stream.endsWith('@bookTicker')) {
+            const b = Number(msg.b);
+            const a = Number(msg.a);
+            if (Number.isFinite(b) && Number.isFinite(a)) {
+              setBid(b);
+              setAsk(a);
+            }
+          } else if (stream.includes('@kline_') && msg.k) {
+            const bar: OhlcState = {
+              t: Number(msg.k.t),
+              o: Number(msg.k.o),
+              h: Number(msg.k.h),
+              l: Number(msg.k.l),
+              c: Number(msg.k.c),
+            };
+            const list = barsRef.current;
+            if (list.length > 0 && list[list.length - 1].t === bar.t) {
+              list[list.length - 1] = bar;
+            } else {
+              list.push(bar);
+              if (list.length > 550) list.shift();
+            }
+            setOhlc(bar);
+          }
+        } catch {
+          // Ignore malformed tick
+        }
+      };
+    } catch {
+      // Ignore WS errors
+    }
+
+    return () => {
+      active = false;
+      ws?.close();
+    };
+  }, [symbol, timeframe]);
+
+  // Update O/H/L/C readout dynamically as the cursor hovers over bars
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const box = getChartBox?.()?.getBoundingClientRect();
+      const ch = getChart?.();
+      const bars = barsRef.current;
+      if (!box || !ch || bars.length === 0) return;
+      const plotW = Math.max(1, box.width - 64);
+      const localX = e.clientX - box.left;
+      const localY = e.clientY - box.top;
+      if (localX < 0 || localX > plotW || localY < 0 || localY > box.height - 28) {
+        setHoverOhlc(null);
+        return;
+      }
+      const vr = ch.getVisibleRange();
+      if (!vr || !(vr.to > vr.from)) return;
+      const targetTime = vr.from + (localX / plotW) * (vr.to - vr.from);
+      let lo = 0;
+      let hi = bars.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((bars[mid].t ?? 0) < targetTime) lo = mid + 1;
+        else hi = mid;
+      }
+      const picked = bars[lo];
+      if (picked) setHoverOhlc(picked);
+    };
+    const onLeave = () => setHoverOhlc(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseleave', onLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseleave', onLeave);
+    };
+  }, [getChart, getChartBox]);
+
+  // Sync active indicators list from Vela for the TradingView-style top-left legend
+  useEffect(() => {
+    const syncIndicators = () => {
+      const ch = getChart?.();
+      if (!ch) return;
+      try {
+        const list = ch.indicators() as unknown as Array<{
+          id: string;
+          title?: string;
+          visible?: boolean;
+          isVisible?: () => boolean;
+        }>;
+        setIndList(
+          list.map((h) => ({
+            id: h.id,
+            title: h.title || h.id,
+            visible: typeof h.isVisible === 'function' ? h.isVisible() : h.visible !== false,
+          })),
+        );
+      } catch {
+        // Ignore if chart not ready
+      }
+    };
+    const timer = window.setInterval(syncIndicators, 800);
+    syncIndicators();
+    return () => window.clearInterval(timer);
+  }, [getChart, symbol]);
+
+  const toggleIndicatorVisibility = (id: string) => {
+    const ch = getChart?.();
+    if (!ch) return;
+    try {
+      const h = (ch.indicators() as unknown as Array<{
+        id: string;
+        visible?: boolean;
+        setVisible?: (v: boolean) => void;
+      }>).find((x) => x.id === id);
+      if (h?.setVisible) {
+        const cur = indList.find((x) => x.id === id)?.visible ?? true;
+        h.setVisible(!cur);
+        setIndList((prev) => prev.map((x) => (x.id === id ? { ...x, visible: !cur } : x)));
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const removeIndicator = (id: string) => {
+    const ch = getChart?.();
+    if (!ch) return;
+    try {
+      const h = (ch.indicators() as unknown as Array<{
+        id: string;
+        remove?: () => void;
+      }>).find((x) => x.id === id);
+      h?.remove?.();
+      setIndList((prev) => prev.filter((x) => x.id !== id));
+    } catch {
+      // Ignore
+    }
+  };
+
+  const formatPrice = (val: number | null) => {
+    if (val === null) return '—';
+    const decimals = val >= 1000 ? 2 : val >= 10 ? 3 : 5;
+    return val.toFixed(decimals);
+  };
+
+  const spread =
+    bid !== null && ask !== null
+      ? Math.max(0, ask - bid).toFixed(bid >= 1000 ? 2 : 4)
+      : '—';
+
+  const shownOhlc = hoverOhlc ?? ohlc;
+  const isUp = shownOhlc ? shownOhlc.c >= shownOhlc.o : true;
+  const priceColor = isUp ? 'text-[#089981]' : 'text-[#f23645]';
+  const diff = shownOhlc ? shownOhlc.c - shownOhlc.o : 0;
+  const pct = shownOhlc && shownOhlc.o > 0 ? (diff / shownOhlc.o) * 100 : 0;
+  const sign = diff >= 0 ? '+' : '';
+  const diffText = shownOhlc
+    ? `${sign}${diff.toFixed(shownOhlc.c >= 1000 ? 2 : 4)} (${sign}${pct.toFixed(2)}%)`
+    : '';
+
+  const triggerOrder = (side: 'SELL' | 'BUY', price: number | null) => {
+    if (price === null) return;
+    setTicketSide(side);
+    setTicketOpen(true);
+  };
+
+  const titleName = SYMBOL_TITLES[symbol.toUpperCase()] || symbol;
+  const tfDisplay = timeframe === 'D' ? '1D' : timeframe === 'W' ? '1W' : timeframe;
+
+  return (
+    <div
+      style={{
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        textTransform: 'none',
+        fontVariant: 'normal',
+        fontVariantCaps: 'normal',
+        fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+      }}
+      className="pointer-events-auto absolute left-[12px] top-[8px] z-20 flex flex-col items-start gap-1 select-none"
+    >
+      {/* Line 1: TradingView Symbol Title + Live Green Dot Pill */}
+      <div className="flex items-center gap-2 text-[16px] font-normal leading-normal text-[#000000] dark:text-white">
+        <TvSymbolIcon symbol={symbol} size={18} />
+        <span className="font-normal">
+          {titleName} · {tfDisplay} · BINANCE
+        </span>
+        <span
+          title="Live market"
+          className="inline-flex h-[18px] w-[26px] items-center justify-center rounded-full bg-[#089981]/15"
+        >
+          <span className="h-[8px] w-[8px] rounded-full bg-[#089981]" />
+        </span>
+      </div>
+
+      {/* Line 2: TradingView Black O/H/L/C Labels + Colored Values */}
+      {shownOhlc && (
+        <div className="flex flex-wrap items-center gap-x-2 text-[13px] font-normal leading-tight tabular-nums">
+          <span>
+            <span className="pr-[1px] text-[#000000] dark:text-[#d1d4dc]">O</span>
+            <span className={priceColor}>{formatPrice(shownOhlc.o)}</span>
+          </span>
+          <span>
+            <span className="pr-[1px] text-[#000000] dark:text-[#d1d4dc]">H</span>
+            <span className={priceColor}>{formatPrice(shownOhlc.h)}</span>
+          </span>
+          <span>
+            <span className="pr-[1px] text-[#000000] dark:text-[#d1d4dc]">L</span>
+            <span className={priceColor}>{formatPrice(shownOhlc.l)}</span>
+          </span>
+          <span>
+            <span className="pr-[1px] text-[#000000] dark:text-[#d1d4dc]">C</span>
+            <span className={priceColor}>{formatPrice(shownOhlc.c)}</span>
+          </span>
+          <span className={priceColor}>{diffText}</span>
+        </div>
+      )}
+
+      {/* Quick Trade Buttons: SELL / Spread / BUY */}
+      {expanded && (
+        <div className="mt-0.5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => triggerOrder('SELL', bid)}
+            className="flex h-[34px] min-w-[68px] flex-col items-center justify-center rounded-[6px] bg-[#f23645] hover:bg-[#dc2635] px-[10px] pb-[2px] text-white shadow-xs transition-colors cursor-pointer active:scale-[0.98]"
+          >
+            <span className="text-[12px] font-semibold leading-[16px] tabular-nums">
+              {formatPrice(bid)}
+            </span>
+            <span className="text-[11px] font-normal leading-[12px]">SELL</span>
+          </button>
+
+          <span className="min-w-[20px] text-center text-[10px] font-normal leading-[10px] text-[#000000] dark:text-[#d1d4dc] tabular-nums">
+            {spread}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => triggerOrder('BUY', ask)}
+            className="flex h-[34px] min-w-[68px] flex-col items-center justify-center rounded-[6px] bg-[#2962ff] hover:bg-[#1e53e5] px-[10px] pb-[2px] text-white shadow-xs transition-colors cursor-pointer active:scale-[0.98]"
+          >
+            <span className="text-[12px] font-semibold leading-[16px] tabular-nums">
+              {formatPrice(ask)}
+            </span>
+            <span className="text-[11px] font-normal leading-[12px]">BUY</span>
+          </button>
+        </div>
+      )}
+
+      {/* TradingView-style Indicator Legend Rows */}
+      {indList.length > 0 && (
+        <div className="mt-1 flex flex-col items-start gap-1">
+          {indList.map((ind) => (
+            <div
+              key={ind.id}
+              className={cn(
+                'group flex h-[26px] items-center gap-2 rounded-[6px] border border-transparent px-1.5 text-[13px] font-normal text-[#131722] dark:text-[#d1d4dc] transition-colors',
+                'hover:border-[#e0e3eb] hover:bg-white hover:shadow-2xs dark:hover:border-[#2a2e39] dark:hover:bg-[#1e222d]',
+                !ind.visible && 'opacity-50',
+              )}
+            >
+              <span className="truncate max-w-[220px]">{ind.title}</span>
+              <span className="hidden items-center gap-1 group-hover:flex">
+                <button
+                  type="button"
+                  title={ind.visible ? 'Hide indicator' : 'Show indicator'}
+                  onClick={() => toggleIndicatorVisibility(ind.id)}
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    {ind.visible ? (
+                      <>
+                        <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" />
+                        <circle cx="12" cy="12" r="2.8" />
+                      </>
+                    ) : (
+                      <>
+                        <path d="M3 3l18 18" strokeLinecap="round" />
+                        <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+                        <path d="M9.9 5.2A10.7 10.7 0 0112 5c6.5 0 10 7 10 7a17.6 17.6 0 01-2.5 3.6M6.6 6.6C4 8.2 2 12 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.8" strokeLinecap="round" />
+                      </>
+                    )}
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  title="Indicator settings"
+                  onClick={() => {
+                    const ch = getChart?.();
+                    const h = (ch?.indicators() as unknown as Array<{ id: string; openSettings?: () => void }>)?.find(
+                      (x) => x.id === ind.id,
+                    );
+                    h?.openSettings?.();
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3L12 3z" strokeLinejoin="round" />
+                    <circle cx="12" cy="12" r="2.6" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  title="Remove indicator"
+                  onClick={() => removeIndicator(ind.id)}
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-[#f0f3fa] hover:text-[#f23645] dark:hover:bg-[#2a2e39] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  title="More"
+                  onClick={() => {}}
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="6" cy="12" r="1.5" />
+                    <circle cx="12" cy="12" r="1.5" />
+                    <circle cx="18" cy="12" r="1.5" />
+                  </svg>
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Collapse / Expand Chevron */}
+      <div className="flex items-center gap-2 pt-0.5">
+        <button
+          type="button"
+          title={expanded ? 'Hide buy/sell buttons' : 'Show buy/sell buttons'}
+          onClick={() => setExpanded((e) => !e)}
+          className="flex h-[22px] w-[28px] items-center justify-center rounded-[5px] border border-[#e0e3eb] dark:border-[#363a45] bg-white/95 dark:bg-[#1e222d]/95 text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] shadow-2xs transition-colors cursor-pointer"
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className={cn('transition-transform', !expanded && 'rotate-180')}
+          >
+            <path d="M2.5 4.5L6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+
+        {notice && (
+          <span className="rounded-[6px] bg-[#131722]/90 px-2.5 py-0.5 text-[11px] font-medium text-white shadow-sm">
+            {notice}
+          </span>
+        )}
+      </div>
+
+      <TvOrderTicket
+        open={ticketOpen}
+        side={ticketSide}
+        symbol={symbol}
+        bid={bid}
+        ask={ask}
+        getChart={() => getChart?.() ?? null}
+        getPriceToY={() => getPriceToY?.() ?? null}
+        getPriceScale={() => getPriceScale?.() ?? null}
+        getChartBox={() => getChartBox?.() ?? null}
+        onSideChange={setTicketSide}
+        onClose={() => setTicketOpen(false)}
+        onSubmit={(msg) => {
+          setNotice(msg);
+          window.setTimeout(() => setNotice(null), 2800);
+        }}
+      />
+    </div>
+  );
+}

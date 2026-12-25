@@ -383,10 +383,33 @@ export default function KortixDhanChart({
   });
   const [browserDraftUrl, setBrowserDraftUrl] = useState<string>('');
   const [useBrowserIframe, setUseBrowserIframe] = useState(false);
+  const [tvWebhookUrl, setTvWebhookUrl] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return localStorage.getItem('kortix_dhan_tv_webhook_url') || '';
+  });
+  const [webhookQty, setWebhookQty] = useState<string>('1');
+  const [webhookProduct, setWebhookProduct] = useState<'I' | 'C'>('I');
+  const [webhookCustomJson, setWebhookCustomJson] = useState<string>('');
+  const [webhookSending, setWebhookSending] = useState(false);
+  const [webhookStatus, setWebhookStatus] = useState<string | null>(null);
+  const [streamMode, setStreamMode] = useState<'ws' | 'quote' | 'idle'>('idle');
+  const [symbolDeals, setSymbolDeals] = useState<Array<{
+    id: string;
+    dealDate: string;
+    executionWindow: string;
+    dealType: string;
+    symbol: string;
+    buyerName: string;
+    action: 'Buy' | 'Sell';
+    quantity: number;
+    tradedPrice: number;
+    dealValueCr: number;
+  }>>([]);
 
   const chartHostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<Chart | null>(null);
   const seriesRef = useRef<SeriesApi | null>(null);
+  const latestBarRef = useRef<Bar | null>(null);
   const compareSeriesRef = useRef<SeriesApi | null>(null);
   const drawRef = useRef<DrawingController | null>(null);
 
@@ -560,65 +583,161 @@ export default function KortixDhanChart({
   }, [symbol]);
 
   useEffect(() => {
+    const cleanSym = symbol.replace(/^(NSE|BSE):/i, '').trim().toUpperCase();
+    if (!cleanSym) {
+      setSymbolDeals([]);
+      return;
+    }
+    let active = true;
+    fetch(`/api/markets/institutional-deals?action=all&symbol=${encodeURIComponent(cleanSym)}`, {
+      cache: 'no-store',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !Array.isArray(json?.items)) return;
+        const matched = json.items.filter(
+          (d: { symbol?: string; symbolMapped?: boolean }) =>
+            d.symbolMapped !== false && String(d.symbol || '').toUpperCase() === cleanSym,
+        );
+        setSymbolDeals(matched);
+      })
+      .catch(() => {
+        if (active) setSymbolDeals([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [symbol]);
+
+  useEffect(() => {
     const series = seriesRef.current as any;
     const chart = chartRef.current;
     if (!series || !chart || allBars.length === 0) return;
 
     const visible = replayMode ? allBars.slice(0, Math.max(2, replayIndex)) : allBars;
     series.setData(visible);
-    setHoveredBar(visible[visible.length - 1] || null);
+    if (typeof series.setMarkers === 'function') {
+      if (symbolDeals.length > 0) {
+        const markers = symbolDeals
+          .map((deal) => {
+            const dealSec = Math.floor(new Date(`${deal.dealDate}T15:30:00+05:30`).getTime() / 1000);
+            let targetBar = visible[0];
+            for (const b of visible) {
+              if (Number(b.time) <= dealSec) targetBar = b;
+            }
+            if (!targetBar) return null;
+            const isBuy = deal.action === 'Buy';
+            return {
+              time: targetBar.time,
+              position: isBuy ? 'belowBar' : 'aboveBar',
+              color: isBuy ? '#16a34a' : '#dc2626',
+              shape: isBuy ? 'arrowUp' : 'arrowDown',
+              text: `${isBuy ? 'B' : 'S'} ₹${deal.dealValueCr}Cr`,
+            };
+          })
+          .filter(Boolean)
+          .sort((a: any, b: any) => Number(a.time) - Number(b.time));
+        try {
+          series.setMarkers(markers);
+        } catch {}
+      } else {
+        try {
+          series.setMarkers([]);
+        } catch {}
+      }
+    }
+    latestBarRef.current = visible[visible.length - 1] || null;
+    setHoveredBar(latestBarRef.current);
     if (!replayMode) chart.fitContent();
-  }, [allBars, replayMode, replayIndex, chartType]);
+  }, [allBars, replayMode, replayIndex, chartType, symbolDeals]);
 
-  // Live Dhan WebSocket tick updates on current candle
+  // Live Dhan WebSocket + 3s Live Quote fallback stream for all NSE/BSE symbols
   useEffect(() => {
-    const wl = DEFAULT_WATCHLIST.find((w) => w.symbol === symbol);
-    if (!wl?.securityId || replayMode || allBars.length === 0) return;
+    if (replayMode || allBars.length === 0) {
+      setStreamMode('idle');
+      return;
+    }
 
-    const secIdNum = Number(wl.securityId);
+    const cleanSym = symbol.replace(/^(NSE|BSE|MCX|NFO):/i, '').trim().toUpperCase();
+    const wl = DEFAULT_WATCHLIST.find((w) => w.symbol === cleanSym);
     const stepSec = mapIntervalToDhan(interval).stepSec;
     let active = true;
+    let wsTickReceived = false;
 
-    void dhanMarketFeed.connect().then((ok) => {
-      if (!ok || !active) return;
-      dhanMarketFeed.subscribe([{ ExchangeSegment: wl.segment, SecurityId: wl.securityId }]);
-    });
-
-    const unsub = dhanMarketFeed.onTick(secIdNum, (tick) => {
-      if (!active || !tick?.ltp) return;
+    const applyLiveTick = (ltp: number, tickMs: number, volume?: number) => {
       const series = seriesRef.current as any;
-      if (!series) return;
-      const last = allBars[allBars.length - 1];
-      const tickSec = Math.floor((tick.ltt ? tick.ltt * 1000 : Date.now()) / 1000);
+      if (!series || !ltp || !Number.isFinite(ltp)) return;
+      const last = latestBarRef.current;
+      const tickSec = Math.floor(tickMs / 1000);
       const bucketSec = Math.floor(tickSec / stepSec) * stepSec;
       if (last && bucketSec <= Number(last.time)) {
         const updated: Bar = {
           ...last,
-          high: Math.max(last.high, tick.ltp),
-          low: Math.min(last.low, tick.ltp),
-          close: tick.ltp,
+          high: Math.max(last.high, ltp),
+          low: Math.min(last.low, ltp),
+          close: ltp,
         };
+        latestBarRef.current = updated;
         series.update?.(updated);
         setHoveredBar(updated);
       } else {
         const nextBar: Bar = {
           time: bucketSec as Bar['time'],
-          open: tick.ltp,
-          high: tick.ltp,
-          low: tick.ltp,
-          close: tick.ltp,
-          volume: tick.volume || 0,
+          open: ltp,
+          high: ltp,
+          low: ltp,
+          close: ltp,
+          volume: volume || 0,
         };
+        latestBarRef.current = nextBar;
         series.update?.(nextBar);
         setHoveredBar(nextBar);
       }
-    });
+    };
+
+    let unsub: (() => void) | undefined;
+    if (wl?.securityId) {
+      const secIdNum = Number(wl.securityId);
+      void dhanMarketFeed.connect().then((ok) => {
+        if (!ok || !active) return;
+        setStreamMode('ws');
+        dhanMarketFeed.subscribe([{ ExchangeSegment: wl.segment, SecurityId: wl.securityId }]);
+      });
+      unsub = dhanMarketFeed.onTick(secIdNum, (tick) => {
+        if (!active || !tick?.ltp) return;
+        wsTickReceived = true;
+        setStreamMode('ws');
+        applyLiveTick(tick.ltp, tick.ltt ? tick.ltt * 1000 : Date.now(), tick.volume);
+      });
+    }
+
+    const pollQuote = async () => {
+      if (!active || wsTickReceived) return;
+      try {
+        const res = await fetch(
+          `/api/markets/live-quote?symbol=${encodeURIComponent(cleanSym)}&exchange=${encodeURIComponent(exchange)}`,
+          { cache: 'no-store' },
+        );
+        if (!res.ok || !active || wsTickReceived) return;
+        const q = (await res.json()) as { ok?: boolean; ltp?: number; volume?: number; timestamp?: number };
+        if (q?.ok && q.ltp && q.ltp > 0) {
+          setStreamMode('quote');
+          applyLiveTick(q.ltp, q.timestamp || Date.now(), q.volume);
+        }
+      } catch {}
+    };
+
+    void pollQuote();
+    const quoteTimer = window.setInterval(() => {
+      void pollQuote();
+    }, 3000);
 
     return () => {
       active = false;
+      window.clearInterval(quoteTimer);
       unsub?.();
     };
-  }, [symbol, interval, replayMode, allBars]);
+  }, [symbol, exchange, interval, replayMode, allBars]);
 
   useEffect(() => {
     if (!replayMode || !replayPlaying) return;
@@ -998,6 +1117,211 @@ export default function KortixDhanChart({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {streamMode !== 'idle' && (
+            <Badge
+              variant="secondary"
+              className="h-6 gap-1.5 px-2 text-[10px] font-medium tabular-nums"
+              title={streamMode === 'ws' ? 'DhanHQ WebSocket Stream' : 'Live Quote Stream (3s)'}
+            >
+              <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{streamMode === 'ws' ? 'LIVE WS' : 'LIVE'}</span>
+            </Badge>
+          )}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="outline" size="xs">
+                <span>Webhook</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-80 p-3 space-y-2.5">
+              <div className="text-xs font-semibold">Dhan TradingView Webhook</div>
+              <Input
+                placeholder="https://tv-webhook.dhan.co/tv/alert/..."
+                value={tvWebhookUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTvWebhookUrl(val);
+                  if (typeof window !== 'undefined') {
+                    localStorage.setItem('kortix_dhan_tv_webhook_url', val);
+                  }
+                }}
+                className="h-8 text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  type="number"
+                  min={1}
+                  value={webhookQty}
+                  onChange={(e) => setWebhookQty(e.target.value)}
+                  placeholder="Qty"
+                  className="h-8 text-xs"
+                />
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={webhookProduct === 'I' ? 'secondary' : 'outline'}
+                    className="flex-1"
+                    onClick={() => setWebhookProduct('I')}
+                  >
+                    Intraday
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={webhookProduct === 'C' ? 'secondary' : 'outline'}
+                    className="flex-1"
+                    onClick={() => setWebhookProduct('C')}
+                  >
+                    CNC
+                  </Button>
+                </div>
+              </div>
+              <Input
+                placeholder='Optional: paste Dhan "Generate JSON" payload'
+                value={webhookCustomJson}
+                onChange={(e) => setWebhookCustomJson(e.target.value)}
+                className="h-8 text-xs"
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  disabled={!tvWebhookUrl.trim() || webhookSending}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={async () => {
+                    setWebhookSending(true);
+                    setWebhookStatus(null);
+                    try {
+                      const cleanSym = symbol.replace(/^(NSE|BSE):/i, '').trim().toUpperCase();
+                      const payload = webhookCustomJson.trim()
+                        ? (JSON.parse(webhookCustomJson) as Record<string, unknown>)
+                        : {
+                            secret: tvWebhookUrl.split('/').pop() || '',
+                            alertType: 'multi_leg_order',
+                            order_legs: [
+                              {
+                                transactionType: 'B',
+                                orderType: 'MKT',
+                                quantity: String(Math.max(1, Number(webhookQty) || 1)),
+                                exchange: 'NSE',
+                                symbol: cleanSym,
+                                instrument: 'EQ',
+                                productType: webhookProduct,
+                                sort_order: '1',
+                                price: '0',
+                              },
+                            ],
+                          };
+                      const res = await fetch('/api/dhan/tv-webhook', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ webhookUrl: tvWebhookUrl.trim(), payload }),
+                      });
+                      const json = (await res.json()) as { ok?: boolean; error?: string; status?: number };
+                      setWebhookStatus(
+                        json.ok
+                          ? `Buy sent (${cleanSym})`
+                          : json.error || `Failed (${json.status ?? res.status})`,
+                      );
+                    } catch (err) {
+                      setWebhookStatus(err instanceof Error ? err.message : 'Invalid JSON');
+                    } finally {
+                      setWebhookSending(false);
+                    }
+                  }}
+                >
+                  Buy {symbol.replace(/^(NSE|BSE):/i, '')}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  disabled={!tvWebhookUrl.trim() || webhookSending}
+                  className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                  onClick={async () => {
+                    setWebhookSending(true);
+                    setWebhookStatus(null);
+                    try {
+                      const cleanSym = symbol.replace(/^(NSE|BSE):/i, '').trim().toUpperCase();
+                      const payload = webhookCustomJson.trim()
+                        ? (JSON.parse(webhookCustomJson) as Record<string, unknown>)
+                        : {
+                            secret: tvWebhookUrl.split('/').pop() || '',
+                            alertType: 'multi_leg_order',
+                            order_legs: [
+                              {
+                                transactionType: 'S',
+                                orderType: 'MKT',
+                                quantity: String(Math.max(1, Number(webhookQty) || 1)),
+                                exchange: 'NSE',
+                                symbol: cleanSym,
+                                instrument: 'EQ',
+                                productType: webhookProduct,
+                                sort_order: '1',
+                                price: '0',
+                              },
+                            ],
+                          };
+                      const res = await fetch('/api/dhan/tv-webhook', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ webhookUrl: tvWebhookUrl.trim(), payload }),
+                      });
+                      const json = (await res.json()) as { ok?: boolean; error?: string; status?: number };
+                      setWebhookStatus(
+                        json.ok
+                          ? `Sell sent (${cleanSym})`
+                          : json.error || `Failed (${json.status ?? res.status})`,
+                      );
+                    } catch (err) {
+                      setWebhookStatus(err instanceof Error ? err.message : 'Invalid JSON');
+                    } finally {
+                      setWebhookSending(false);
+                    }
+                  }}
+                >
+                  Sell {symbol.replace(/^(NSE|BSE):/i, '')}
+                </Button>
+              </div>
+              {webhookStatus && (
+                <div className="text-[11px] text-muted-foreground">{webhookStatus}</div>
+              )}
+            </PopoverContent>
+          </Popover>
+          {symbolDeals.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button type="button" variant="outline" size="xs" className="gap-1.5">
+                  <span>Institutional</span>
+                  <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                    {symbolDeals.length}
+                  </Badge>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-3 space-y-2 max-h-72 overflow-y-auto">
+                <div className="text-xs font-semibold">Institutional Deals ({symbol})</div>
+                <div className="space-y-2">
+                  {symbolDeals.slice(0, 12).map((d) => (
+                    <div key={d.id} className="border-b border-border/50 pb-1.5 last:border-b-0 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-foreground truncate">{d.buyerName}</span>
+                        <Badge
+                          variant={d.action === 'Buy' ? 'success' : 'destructive'}
+                          className="h-4 px-1.5 text-[10px] normal-case"
+                        >
+                          {d.action}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-muted-foreground mt-0.5 tabular-nums">
+                        <span>{d.dealDate} • {d.executionWindow}</span>
+                        <span>₹{d.dealValueCr} Cr @ ₹{d.tradedPrice}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           <Popover>
             <PopoverTrigger asChild>
               <Button

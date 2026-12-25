@@ -33,16 +33,16 @@ import TradingViewWidget from '@/features/markets/TradingViewWidget';
 import TvSymbolInfo from '@/features/markets/TvSymbolInfo';
 import TvCompanyProfile from '@/features/markets/TvCompanyProfile';
 import TvSeasonalChart from '@/features/markets/TvSeasonalChart';
-const KortixDhanChart = dynamic(() => import('@/features/markets/KortixDhanChart'), { ssr: false });
 const TvTickers = dynamic(() => import('@/features/markets/TvTickers'), { ssr: false });
 const TvScreener = dynamic(() => import('@/features/markets/TvScreener'), { ssr: false });
 const TvEconomicCalendar = dynamic(() => import('@/features/markets/TvEconomicCalendar'), { ssr: false });
 const WatchlistTable = dynamic(() => import('@/features/markets/WatchlistTable'), { ssr: false });
-const TvLiveChart = dynamic(() => import('@/features/markets/TvLiveChart'), { ssr: false });
+const VelaChartView = dynamic(() => import('@/features/markets/VelaChartView'), { ssr: false });
 
 const JournalView = dynamic(() => import('@/features/journal/JournalView'), { ssr: false });
 const OrdersView = dynamic(() => import('@/features/trading/OrdersView'), { ssr: false });
 const NewsView = dynamic(() => import('@/features/trading/NewsView'), { ssr: false });
+const MarketView = dynamic(() => import('@/features/markets/MarketView'), { ssr: false });
 const TradingBotsChatView = dynamic(
   () => import('@/features/chat/TradingBotsChatView').then((mod) => mod.TradingBotsChatView),
   { ssr: false },
@@ -90,7 +90,8 @@ type WorkspaceView =
   | 'journal'
   | 'chart'
   | 'orders'
-  | 'news';
+  | 'news'
+  | 'market';
 
 function resolveWorkspaceView(tab: string | null, _hasBotTarget: boolean): WorkspaceView {
   if (tab === 'overview' || tab === 'markets') return 'overview';
@@ -98,6 +99,7 @@ function resolveWorkspaceView(tab: string | null, _hasBotTarget: boolean): Works
   if (tab === 'journal') return 'journal';
   if (tab === 'orders') return 'orders';
   if (tab === 'news') return 'news';
+  if (tab === 'market') return 'market';
   if (tab === 'chart') return 'chart';
   if (tab === 'stock') return 'stock';
   return 'chat';
@@ -1050,13 +1052,29 @@ export default function ProjectIndexPage() {
         )}
 
         {/* ========================================================================= */}
+        {/* VIEW: MARKET (NSE MOST ACTIVE EQUITIES)                                   */}
+        {/* ========================================================================= */}
+        {visitedViews.has('market') && (
+          <div className={cn("w-full h-full flex-1 overflow-hidden", activeView !== 'market' && 'hidden')}>
+            <MarketView
+              onSelectSymbol={(sym, name) => {
+                openStockTab(sym, name);
+              }}
+            />
+          </div>
+        )}
+
+        {/* ========================================================================= */}
         {/* VIEW: CHART (FULLSCREEN ADVANCED TRADINGVIEW CHART ALONE)                 */}
         {/* ========================================================================= */}
         {visitedViews.has('chart') && (
           <div className={cn("relative w-full h-full min-h-0 flex-1 flex flex-col overflow-hidden bg-background", activeView !== 'chart' && 'hidden')}>
             <SidebarToggle placement="floating" />
-            <KortixDhanChart
-              initialSymbol={searchParams.get('symbol') || selectedWatchlistStock || 'RELIANCE'}
+            <VelaChartView
+              symbol={searchParams.get('symbol') || 'PAXGUSDT'}
+              height="100%"
+              theme="light"
+              className="w-full h-full flex-1 rounded-none border-0"
               onSymbolChange={(sym) => {
                 setSelectedWatchlistStock(sym);
                 const targetUrl = `${pathname}?tab=chart&symbol=${encodeURIComponent(sym)}`;

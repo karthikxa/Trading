@@ -90,7 +90,7 @@ export function enforcedContentSecurityPolicy(nonce?: string): string {
     [
       scriptSourceDirective(nonce),
       frameAncestorsDirective(),
-      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
+      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://pro.navia.co.in https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",
       "base-uri 'self'",
       `report-uri ${CSP_REPORT_PATH}`,
@@ -114,7 +114,7 @@ export function reportOnlyContentSecurityPolicy(nonce?: string): string {
     [
       scriptSourceDirective(nonce),
       frameAncestorsDirective(),
-      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
+      "frame-src 'self' http://localhost:3005 http://127.0.0.1:3005 https://godseyeview.ai https://pro.navia.co.in https://tv.dhan.co https://*.dhan.co https://*.trycloudflare.com https://s3.tradingview.com https://*.tradingview.com https://*.tradingview-widget.com https://tradingview-widget.com https://*.stripe.com blob:",
       "object-src 'none'",
       "base-uri 'self'",
       `report-uri ${CSP_REPORT_PATH}`,

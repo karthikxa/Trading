@@ -1,0 +1,10 @@
+{
+  "styles": {
+    "background": "rgb(255, 255, 255)",
+    "border": "0px none rgb(0, 0, 0)",
+    "borderRadius": "6px",
+    "boxShadow": "rgb(219, 219, 219) 0px 0px 2px 0px, rgb(235, 235, 235) 0px 3px 9px 0px",
+    "height": "auto"
+  },
+  "buttons": []
+}
