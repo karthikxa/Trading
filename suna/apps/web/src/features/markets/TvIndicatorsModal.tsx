@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Vela } from '@luxalgo/vela';
 import { cn } from '@/lib/utils';
+import TvPineEditor, { loadSavedScripts, saveScripts, type SavedPineScript } from './TvPineEditor';
 
 interface IndicatorItem {
   type: string;
@@ -26,7 +27,47 @@ export default function TvIndicatorsModal({
   onClose,
 }: TvIndicatorsModalProps) {
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<'favorites' | 'active' | 'technicals'>('technicals');
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const dragRef = React.useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+
+  useEffect(() => {
+    if (open) setOffset({ x: 0, y: 0 });
+  }, [open]);
+
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offset.x, oy: offset.y };
+    setDragging(true);
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      setOffset({ x: d.ox + (ev.clientX - d.sx), y: d.oy + (ev.clientY - d.sy) });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      setDragging(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+  const [tab, setTab] = useState<'favorites' | 'myscripts' | 'active' | 'technicals'>('technicals');
+  const [savedScripts, setSavedScripts] = useState<SavedPineScript[]>([]);
+  const [pineOpen, setPineOpen] = useState(false);
+  const [editingScript, setEditingScript] = useState<SavedPineScript | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SavedPineScript | null>(null);
+
+  useEffect(() => {
+    setSavedScripts(loadSavedScripts());
+    const onUpdated = () => setSavedScripts(loadSavedScripts());
+    window.addEventListener('tv-scripts-updated', onUpdated);
+    return () => window.removeEventListener('tv-scripts-updated', onUpdated);
+  }, []);
   const [items, setItems] = useState<IndicatorItem[]>([]);
   const [favs, setFavs] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,14 +150,26 @@ export default function TvIndicatorsModal({
       );
   }, [items, tab, favs, query]);
 
-  if (!open) return null;
+  const openPine = (sc: SavedPineScript | null) => {
+    setEditingScript(sc);
+    setPineOpen(true);
+    onClose();
+  };
+
+  if (!open) {
+    return (
+      <TvPineEditor
+        open={pineOpen}
+        initialScript={editingScript}
+        getChart={getChart}
+        onClose={() => setPineOpen(false)}
+      />
+    );
+  }
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent pointer-events-none pl-[260px] pr-[24px]"
     >
       <div
         role="dialog"
@@ -127,11 +180,16 @@ export default function TvIndicatorsModal({
           fontVariant: 'normal',
           fontVariantCaps: 'normal',
           fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+          transform: `translate(${offset.x}px, ${offset.y}px)`,
         }}
-        className="flex h-[640px] max-h-[88vh] w-[840px] max-w-[94vw] flex-col overflow-hidden rounded-[20px] border border-[#ebebeb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] text-[#131722] dark:text-[#d1d4dc] shadow-[0_12px_40px_rgba(0,0,0,0.12)] select-none"
+        className="pointer-events-auto flex h-[680px] max-h-[88vh] w-[840px] max-w-full flex-col overflow-hidden rounded-[20px] border border-[#ebebeb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] text-[#131722] dark:text-[#d1d4dc] shadow-[0_12px_40px_rgba(0,0,0,0.12)] select-none"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-5 pb-3">
+        {/* Draggable Header */}
+        <div
+          onPointerDown={startDrag}
+          style={{ cursor: dragging ? 'grabbing' : 'grab' }}
+          className="flex items-center justify-between px-6 pt-5 pb-3"
+        >
           <h2 className="text-[20px] font-semibold tracking-tight">
             Indicators, metrics, and strategies
           </h2>
@@ -156,8 +214,8 @@ export default function TvIndicatorsModal({
 
         {/* Search Input */}
         <div className="px-6 pb-3.5 border-b border-[#ebebeb] dark:border-[#2a2e39]">
-          <div className="flex h-10 items-center gap-2.5 rounded-[8px] border border-[#e0e3eb] dark:border-[#363a45] bg-white dark:bg-[#131722] px-3.5 focus-within:border-[#b2b5be]">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-[#787b86] shrink-0">
+          <div className="flex h-11 items-center gap-2.5 rounded-[10px] border border-[#d8dbe2] dark:border-[#363a45] bg-white dark:bg-[#131722] px-3.5 focus-within:border-[#b2b5be]">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="text-[#787b86] shrink-0">
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
             </svg>
@@ -170,7 +228,7 @@ export default function TvIndicatorsModal({
                 if (e.key === 'Escape') onClose();
               }}
               placeholder="Search"
-              className="w-full bg-transparent text-[14px] outline-none placeholder:text-[#8c8f99]"
+              className="w-full border-0 bg-transparent text-[15px] outline-none focus:outline-none focus:ring-0 placeholder:text-[#8c8f99]"
             />
           </div>
         </div>
@@ -178,37 +236,53 @@ export default function TvIndicatorsModal({
         {/* Two-column Body */}
         <div className="flex flex-1 min-h-0">
           {/* Sidebar */}
-          <nav className="w-[220px] shrink-0 border-r border-[#ebebeb] dark:border-[#2a2e39] px-3 py-4 space-y-5 overflow-y-auto">
+          <nav className="w-[240px] shrink-0 border-r border-[#ebebeb] dark:border-[#2a2e39] px-3.5 py-4 space-y-5 overflow-y-auto">
             <div>
-              <div className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
+              <div className="px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
                 Personal
               </div>
               <button
                 type="button"
                 onClick={() => setTab('favorites')}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-[14px] font-medium transition-colors cursor-pointer',
+                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
                   tab === 'favorites'
                     ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
                     : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z" strokeLinejoin="round" />
                 </svg>
                 <span>Favorites</span>
               </button>
               <button
                 type="button"
+                onClick={() => setTab('myscripts')}
+                className={cn(
+                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
+                  tab === 'myscripts'
+                    ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
+                    : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
+                )}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <circle cx="12" cy="8" r="3.6" />
+                  <path d="M5 20c0-3.6 3.2-6 7-6s7 2.4 7 6" strokeLinecap="round" />
+                </svg>
+                <span>My scripts</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab('active')}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-[14px] font-medium transition-colors cursor-pointer',
+                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
                   tab === 'active'
                     ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
                     : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <path d="M4 17l5-5 4 4 7-8" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 <span>On chart</span>
@@ -216,21 +290,22 @@ export default function TvIndicatorsModal({
             </div>
 
             <div>
-              <div className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
+              <div className="px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
                 Built-in
               </div>
               <button
                 type="button"
                 onClick={() => setTab('technicals')}
                 className={cn(
-                  'flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-[14px] font-medium transition-colors cursor-pointer',
+                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
                   tab === 'technicals'
                     ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
                     : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-                  <path d="M3 17h18M6 17V9m4 8V5m4 12v-6m4 6v-4" strokeLinecap="round" />
+                <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 13l4-4 5 4 6-6" />
+                  <path d="M5 21v-2m4 2v-5m4 5v-3m4 3v-6m4 6v-4" />
                 </svg>
                 <span>Technicals</span>
               </button>
@@ -238,6 +313,91 @@ export default function TvIndicatorsModal({
           </nav>
 
           {/* List */}
+          {tab === 'myscripts' ? (
+            <div className="flex-1 overflow-y-auto px-6 py-4">
+              {savedScripts.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center text-center py-12">
+                  <svg width="76" height="64" viewBox="0 0 76 64" fill="none" stroke="#131722" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" className="mb-5">
+                    <path d="M10 52 L38 8 L66 52 Z" />
+                    <path d="M16 42 L31 28 L43 38 L56 26" />
+                  </svg>
+                  <div className="text-[20px] font-semibold text-[#131722]">No personal scripts, yet</div>
+                  <p className="mt-2 max-w-[360px] text-[14px] leading-[21px] text-[#5d606b]">
+                    Start creating your own indicators and strategies with Pine Script®, or remix an existing one to make it yours.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openPine(null)}
+                    className="mt-5 rounded-[8px] bg-[#1f1f1f] px-5 py-2.5 text-[14px] font-medium text-white hover:bg-[#000000] cursor-pointer"
+                  >
+                    Create script
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="mb-2 flex items-center justify-between px-3">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-[#787b86]">Script name</span>
+                    <button
+                      type="button"
+                      onClick={() => openPine(null)}
+                      className="rounded-[6px] bg-[#1f1f1f] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#000000] cursor-pointer"
+                    >
+                      + Create script
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {savedScripts.map((sc) => (
+                      <div key={sc.id} className="group flex items-center justify-between rounded-[8px] px-3 py-2.5 hover:bg-[#f0f3fa]">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ch = getChart() as unknown as { runScript?: (src: string) => Promise<unknown> | unknown } | null;
+                            if (ch?.runScript) {
+                              try {
+                                await ch.runScript(sc.code);
+                                setNotice(`Added ${sc.name}`);
+                                window.setTimeout(() => setNotice(null), 1600);
+                              } catch {
+                                openPine(sc);
+                              }
+                            } else {
+                              openPine(sc);
+                            }
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[14px] font-medium text-[#131722] truncate cursor-pointer"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-[#787b86]">
+                            <path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z" strokeLinejoin="round" />
+                          </svg>
+                          <span className="truncate">{sc.name}</span>
+                        </button>
+                        <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            title="Open in Pine Editor"
+                            onClick={() => openPine(sc)}
+                            className="flex h-7 w-7 items-center justify-center rounded text-[#5d606b] hover:bg-[#e0e3eb] hover:text-[#131722] cursor-pointer"
+                          >
+                            <span className="font-mono text-[13px] font-semibold">{'{}'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete script"
+                            onClick={() => setPendingDelete(sc)}
+                            className="flex h-7 w-7 items-center justify-center rounded text-[#5d606b] hover:bg-[#f23645]/10 hover:text-[#f23645] cursor-pointer"
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="flex-1 overflow-y-auto px-3 py-3">
             <div className="flex items-center justify-between px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
               <span>Name</span>
@@ -303,8 +463,68 @@ export default function TvIndicatorsModal({
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
+      <TvPineEditor
+        open={pineOpen}
+        initialScript={editingScript}
+        getChart={getChart}
+        onClose={() => setPineOpen(false)}
+      />
+
+      {pendingDelete && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPendingDelete(null);
+          }}
+          className="fixed inset-0 z-[260] flex items-center justify-center bg-black/15 p-4"
+        >
+          <div
+            style={{
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              boxShadow: '0 12px 40px rgba(19, 23, 34, 0.2)',
+            }}
+            className="relative w-[420px] max-w-full rounded-[16px] bg-white p-6 text-[#131722]"
+          >
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setPendingDelete(null)}
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M4 4l10 10M14 4L4 14" strokeLinecap="round" />
+              </svg>
+            </button>
+            <h3 className="pr-6 text-[19px] font-semibold text-[#000000]">Delete this script?</h3>
+            <p className="mt-3 text-[14px] leading-[21px] text-[#131722]">
+              Doing this will permanently delete your &ldquo;{pendingDelete.name}&rdquo; script. You will lose access to its source code forever.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="h-[36px] rounded-[8px] border border-[#e0e3eb] px-4 text-[14px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = savedScripts.filter((x) => x.id !== pendingDelete.id);
+                  saveScripts(next);
+                  setSavedScripts(next);
+                  setPendingDelete(null);
+                }}
+                className="h-[36px] rounded-[8px] bg-[#f23645] px-5 text-[14px] font-medium text-white hover:bg-[#d92d3b] cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

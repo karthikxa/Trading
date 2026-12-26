@@ -697,7 +697,16 @@ async function syncDhanTradesToJournalRemote(
             source: r.source || 'auto',
           }));
         if (typeof window !== 'undefined') {
-          localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(hydrated));
+          try {
+            localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(hydrated));
+          } catch {
+            try {
+              const slim = hydrated.map(({ chartHtf: _h, chartMtf: _m, chartLtf: _l, ...rest }) => rest);
+              localStorage.setItem('kortix_trading_journal_trades_v2', JSON.stringify(slim));
+            } catch {
+              // Ignore if storage quota is completely exhausted
+            }
+          }
           window.dispatchEvent(new CustomEvent('trading-journal-updated', { detail: hydrated }));
         }
         return { syncedCount: hydrated.length, trades: hydrated };

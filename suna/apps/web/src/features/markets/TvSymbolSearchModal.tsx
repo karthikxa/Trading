@@ -1,29 +1,301 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import TvSymbolIcon from './TvSymbolIcon';
 import { cn } from '@/lib/utils';
+
+const CATEGORIES = [
+  'All',
+  'Stocks',
+  'Funds',
+  'Futures',
+  'Forex',
+  'Crypto',
+  'Indices',
+  'Bonds',
+  'Economy',
+  'Options',
+] as const;
+
+type Category = (typeof CATEGORIES)[number];
 
 interface SymbolEntry {
   symbol: string;
-  base: string;
-  quote: string;
-  kind: 'Crypto' | 'Gold' | 'Futures';
-  desc?: string;
+  base?: string;
+  desc: string;
+  typeBadge: string;
+  category: Exclude<Category, 'All'>;
+  exchange: string;
+  logo?: string;
+  exchangeLogo?: string;
+  selectableSymbol?: string;
 }
 
+const TV_LOGO = (path: string) => `https://s3-symbol-logo.tradingview.com/${path}`;
+
 const SEED_SYMBOLS: SymbolEntry[] = [
-  { symbol: 'PAXGUSDT', base: 'PAXG', quote: 'USDT', kind: 'Gold' },
-  { symbol: 'BTCUSDT', base: 'BTC', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'ETHUSDT', base: 'ETH', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'SOLUSDT', base: 'SOL', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'BNBUSDT', base: 'BNB', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'XRPUSDT', base: 'XRP', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'DOGEUSDT', base: 'DOGE', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'ADAUSDT', base: 'ADA', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'AVAXUSDT', base: 'AVAX', quote: 'USDT', kind: 'Crypto' },
-  { symbol: 'LINKUSDT', base: 'LINK', quote: 'USDT', kind: 'Crypto' },
+  {
+    symbol: 'RELIANCE',
+    desc: 'Reliance Industries Limited',
+    typeBadge: 'STOCK',
+    category: 'Stocks',
+    exchange: 'NSE',
+    logo: TV_LOGO('reliance-industrial-infrastructure.svg'),
+    exchangeLogo: TV_LOGO('source/NSE.svg'),
+  },
+  {
+    symbol: 'NQ1!',
+    desc: 'E-mini Nasdaq-100 Futures',
+    typeBadge: 'FUTURES',
+    category: 'Futures',
+    exchange: 'CME',
+    logo: TV_LOGO('indices/nasdaq-100.svg'),
+    exchangeLogo: TV_LOGO('source/CME_MINI.svg'),
+  },
+  {
+    symbol: 'BTCUSDT',
+    base: 'BTC',
+    desc: 'Bitcoin / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCBTC.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'BTCUSDH2027',
+    base: 'BTC',
+    desc: 'BTC Futures Contract (Mar 2027)',
+    typeBadge: 'FUTURES CRYPTO',
+    category: 'Futures',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCBTC.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+    selectableSymbol: 'BTCUSDT',
+  },
+  {
+    symbol: 'BTCUSD',
+    base: 'BTC',
+    desc: 'Bitcoin',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'CRYPTO',
+    logo: TV_LOGO('crypto/XTVCBTC.svg'),
+    exchangeLogo: TV_LOGO('source/CRYPTO.svg'),
+    selectableSymbol: 'BTCUSDT',
+  },
+  {
+    symbol: 'MCX',
+    desc: 'Multi Commodity Exchange of India Limited',
+    typeBadge: 'STOCK',
+    category: 'Stocks',
+    exchange: 'NSE',
+    logo: TV_LOGO('multi-commodity-exchange-of-india-limited.svg'),
+    exchangeLogo: TV_LOGO('source/NSE.svg'),
+  },
+  {
+    symbol: 'GOLDM1!',
+    desc: 'Gold Mini Futures',
+    typeBadge: 'FUTURES',
+    category: 'Futures',
+    exchange: 'MCX',
+    logo: TV_LOGO('metal/gold.svg'),
+    exchangeLogo: TV_LOGO('source/MCX.svg'),
+    selectableSymbol: 'PAXGUSDT',
+  },
+  {
+    symbol: 'IOB',
+    desc: 'Indian Overseas Bank',
+    typeBadge: 'STOCK',
+    category: 'Stocks',
+    exchange: 'NSE',
+    logo: TV_LOGO('indian-overseas-bank.svg'),
+    exchangeLogo: TV_LOGO('source/NSE.svg'),
+  },
+  {
+    symbol: 'ETHUSD',
+    base: 'ETH',
+    desc: 'Ethereum',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'CRYPTO',
+    logo: TV_LOGO('crypto/XTVCETH.svg'),
+    exchangeLogo: TV_LOGO('source/CRYPTO.svg'),
+    selectableSymbol: 'ETHUSDT',
+  },
+  {
+    symbol: 'EURUSD',
+    desc: 'EURO / U.S. DOLLAR',
+    typeBadge: 'FOREX',
+    category: 'Forex',
+    exchange: 'FX_IDC',
+    logo: TV_LOGO('country/EU.svg'),
+    exchangeLogo: TV_LOGO('source/FX_IDC.svg'),
+  },
+  {
+    symbol: 'PAXGUSDT',
+    base: 'PAXG',
+    desc: 'Gold / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('metal/gold.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'ETHUSDT',
+    base: 'ETH',
+    desc: 'Ethereum / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCETH.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'SOLUSDT',
+    base: 'SOL',
+    desc: 'Solana / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCSOL.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'BNBUSDT',
+    base: 'BNB',
+    desc: 'BNB / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCBNB.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'XRPUSDT',
+    base: 'XRP',
+    desc: 'XRP / TetherUS',
+    typeBadge: 'SPOT CRYPTO',
+    category: 'Crypto',
+    exchange: 'BINANCE',
+    logo: TV_LOGO('crypto/XTVCXRP.svg'),
+    exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+  },
+  {
+    symbol: 'NIFTY',
+    desc: 'NIFTY 50 Index',
+    typeBadge: 'INDEX',
+    category: 'Indices',
+    exchange: 'NSE',
+    logo: TV_LOGO('indices/nifty-50.svg'),
+    exchangeLogo: TV_LOGO('source/NSE.svg'),
+  },
+  {
+    symbol: 'SPX',
+    desc: 'S&P 500 Index',
+    typeBadge: 'INDEX',
+    category: 'Indices',
+    exchange: 'SP',
+    logo: TV_LOGO('indices/s-and-p-500.svg'),
+    exchangeLogo: TV_LOGO('source/SP.svg'),
+  },
+  {
+    symbol: 'SPY',
+    desc: 'SPDR S&P 500 ETF Trust',
+    typeBadge: 'FUND',
+    category: 'Funds',
+    exchange: 'AMEX',
+    logo: TV_LOGO('spdr-sandp500-etf-tr.svg'),
+    exchangeLogo: TV_LOGO('source/AMEX.svg'),
+  },
+  {
+    symbol: 'US10Y',
+    desc: 'United States 10-Year Yield',
+    typeBadge: 'BOND',
+    category: 'Bonds',
+    exchange: 'TVC',
+    logo: TV_LOGO('country/US.svg'),
+    exchangeLogo: TV_LOGO('source/TVC.svg'),
+  },
+  {
+    symbol: 'USGDP',
+    desc: 'United States GDP',
+    typeBadge: 'ECONOMY',
+    category: 'Economy',
+    exchange: 'ECONOMICS',
+    logo: TV_LOGO('country/US.svg'),
+  },
+  {
+    symbol: 'NIFTY25C',
+    desc: 'NIFTY 50 Call Option',
+    typeBadge: 'OPTION',
+    category: 'Options',
+    exchange: 'NSE',
+    logo: TV_LOGO('indices/nifty-50.svg'),
+    exchangeLogo: TV_LOGO('source/NSE.svg'),
+  },
+  // Added directly from tv-all-symbols.json
+  { symbol: 'HDFCBANK', desc: 'HDFC Bank Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('hdfc-bank.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'NVDA', desc: 'NVIDIA Corporation', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NASDAQ', logo: TV_LOGO('nvidia.svg'), exchangeLogo: TV_LOGO('source/NASDAQ.svg') },
+  { symbol: 'ICICIBANK', desc: 'ICICI Bank Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('icici-bank.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'SBIN', desc: 'State Bank of India', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('state-bank.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'TCS', desc: 'Tata Consultancy Services Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('tata.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'BSE', desc: 'BSE Ltd.', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('bse.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'AXISBANK', desc: 'Axis Bank Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('axis-bank.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'LAURUSLABS', desc: 'Laurus Labs Ltd.', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('laurus-labs.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'ETERNAL', desc: 'Eternal Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('zomato.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'KOTAKBANK', desc: 'Kotak Mahindra Bank Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('kotak-mahindra-ast.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'COFORGE', desc: 'Coforge Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('coforge-limited.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'DIVISLAB', desc: "Divi's Laboratories Limited", typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('divis.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'YESBANK', desc: 'Yes Bank Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('yes-bank.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'JUBLINGREA', desc: 'Jubilant Ingrevia Ltd.', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('jubilant-ingrevia-ltd.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'ZYDUSLIFE', desc: 'Zydus Lifesciences Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('cadila-healthcare.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'WIPRO', desc: 'Wipro Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('wipro.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'PAYTM', desc: 'One 97 Communications Ltd.', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('one-97-communications.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'GLENMARK', desc: 'Glenmark Pharmaceuticals Limited', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('glenmark.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'FINEORG', desc: 'Fine Organic Industries Ltd.', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('fine-organic-ind.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'CENTRALBK', desc: 'Central Bank of India', typeBadge: 'STOCK', category: 'Stocks', exchange: 'NSE', logo: TV_LOGO('central-bank-of-india.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'XAUUSD', desc: 'GOLD / U.S. DOLLAR', typeBadge: 'COMMODITY CFD', category: 'Forex', exchange: 'FX_IDC', logo: TV_LOGO('metal/gold.svg'), exchangeLogo: TV_LOGO('provider/ice.svg') },
+  { symbol: 'USDINR', desc: 'U.S. DOLLAR / INDIAN RUPEE', typeBadge: 'FOREX', category: 'Forex', exchange: 'FX_IDC', logo: TV_LOGO('country/IN.svg'), exchangeLogo: TV_LOGO('country/US.svg') },
+  { symbol: 'AUDUSD', desc: 'AUSTRALIAN DOLLAR / U.S. DOLLAR', typeBadge: 'FOREX', category: 'Forex', exchange: 'FX_IDC', logo: TV_LOGO('country/US.svg'), exchangeLogo: TV_LOGO('country/AU.svg') },
+  { symbol: 'TOP100CASE', desc: 'Zerodha CASE Nifty 100 ETF', typeBadge: 'FUND ETF', category: 'Funds', exchange: 'NSE', logo: TV_LOGO('zerodha-mutual-fd.svg'), exchangeLogo: TV_LOGO('source/NSE.svg') },
+  { symbol: 'DXY', desc: 'U.S. Dollar Currency Index', typeBadge: 'INDEX CFD', category: 'Indices', exchange: 'TVC', logo: TV_LOGO('indices/u-s-dollar-index.svg'), exchangeLogo: TV_LOGO('provider/tvc.svg') },
 ];
+
+const TV_TEXT_STYLE: React.CSSProperties = {
+  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  textTransform: 'none',
+  fontVariant: 'normal',
+  fontVariantCaps: 'normal',
+  fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+};
+
+function FallbackAvatar({ text, size = 34 }: { text: string; size?: number }) {
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className="flex shrink-0 items-center justify-center rounded-full bg-[#131722] text-[13px] font-semibold text-white"
+    >
+      {text.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+function SymbolLogo({ src, symbol, size = 36 }: { src?: string; symbol: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <FallbackAvatar text={symbol} size={size} />;
+  return (
+    <img
+      src={src}
+      alt={symbol}
+      width={size}
+      height={size}
+      onError={() => setFailed(true)}
+      style={{ width: size, height: size }}
+      className="shrink-0 rounded-full object-cover"
+    />
+  );
+}
 
 export interface TvSymbolSearchModalProps {
   open: boolean;
@@ -39,13 +311,18 @@ export default function TvSymbolSearchModal({
   onSelect,
 }: TvSymbolSearchModalProps) {
   const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<'All' | 'Crypto' | 'Gold' | 'Futures'>('All');
+  const [filter, setFilter] = useState<Category>('All');
   const [catalog, setCatalog] = useState<SymbolEntry[]>(SEED_SYMBOLS);
+  const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
-    if (open) setQuery(initialQuery);
+    if (open) {
+      setQuery(initialQuery);
+      setActiveIdx(0);
+    }
   }, [open, initialQuery]);
 
+  // Hydrate live Binance Spot & Perpetual futures pairs
   useEffect(() => {
     if (!open || catalog.length > SEED_SYMBOLS.length) return;
     let active = true;
@@ -58,32 +335,45 @@ export default function TvSymbolSearchModal({
 
     Promise.all([spotReq, futReq]).then(([spotData, futData]) => {
       if (!active) return;
-      const rows: SymbolEntry[] = [];
+      const seen = new Set(SEED_SYMBOLS.map((s) => s.symbol));
+      const extras: SymbolEntry[] = [];
       if (Array.isArray(spotData?.symbols)) {
         for (const s of spotData.symbols as { status?: string; quoteAsset?: string; symbol: string; baseAsset: string }[]) {
-          if (s.status !== 'TRADING') continue;
-          if (!['USDT', 'USDC', 'TRY'].includes(s.quoteAsset || '')) continue;
-          rows.push({
+          if (s.status !== 'TRADING' || !['USDT', 'USDC'].includes(s.quoteAsset || '')) continue;
+          if (seen.has(s.symbol)) continue;
+          seen.add(s.symbol);
+          extras.push({
             symbol: s.symbol,
             base: s.baseAsset,
-            quote: s.quoteAsset || 'USDT',
-            kind: s.baseAsset === 'PAXG' || s.baseAsset === 'XAUT' ? 'Gold' : 'Crypto',
+            desc: `${s.baseAsset} / ${s.quoteAsset || 'USDT'}`,
+            typeBadge: 'SPOT CRYPTO',
+            category: 'Crypto',
+            exchange: 'BINANCE',
+            logo: TV_LOGO(`crypto/XTVC${s.baseAsset}.svg`),
+            exchangeLogo: TV_LOGO('source/BINANCE.svg'),
           });
         }
       }
       if (Array.isArray(futData?.symbols)) {
         for (const s of futData.symbols as { status?: string; contractType?: string; quoteAsset?: string; symbol: string; baseAsset: string }[]) {
           if (s.status !== 'TRADING' || s.contractType !== 'PERPETUAL') continue;
-          rows.push({
-            symbol: `${s.symbol}.P`,
+          const id = `${s.symbol}.P`;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          extras.push({
+            symbol: id,
             base: s.baseAsset,
-            quote: s.quoteAsset || 'USDT',
-            kind: 'Futures',
             desc: `${s.baseAsset} / ${s.quoteAsset || 'USDT'} Perpetual`,
+            typeBadge: 'FUTURES CRYPTO',
+            category: 'Futures',
+            exchange: 'BINANCE',
+            logo: TV_LOGO(`crypto/XTVC${s.baseAsset}.svg`),
+            exchangeLogo: TV_LOGO('source/BINANCE.svg'),
+            selectableSymbol: s.symbol,
           });
         }
       }
-      if (rows.length) setCatalog(rows);
+      if (extras.length) setCatalog([...SEED_SYMBOLS, ...extras]);
     });
     return () => {
       active = false;
@@ -93,16 +383,31 @@ export default function TvSymbolSearchModal({
   const results = useMemo(() => {
     const q = query.trim().toUpperCase();
     return catalog
-      .filter((s) => (filter === 'All' ? true : s.kind === filter))
-      .filter((s) => !q || s.symbol.includes(q) || s.base.includes(q))
-      .slice(0, 60);
+      .filter((s) => (filter === 'All' ? true : s.category === filter))
+      .filter(
+        (s) =>
+          !q ||
+          s.symbol.toUpperCase().includes(q) ||
+          s.desc.toUpperCase().includes(q) ||
+          s.exchange.toUpperCase().includes(q),
+      )
+      .slice(0, 80);
   }, [catalog, filter, query]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query, filter]);
 
   if (!open) return null;
 
+  const pick = (item: SymbolEntry) => {
+    onSelect(item.selectableSymbol || item.symbol);
+    onClose();
+  };
+
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-transparent p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -111,17 +416,14 @@ export default function TvSymbolSearchModal({
         role="dialog"
         aria-label="Symbol Search"
         style={{
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
-          textTransform: 'none',
-          fontVariant: 'normal',
-          fontVariantCaps: 'normal',
-          fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+          ...TV_TEXT_STYLE,
+          boxShadow: '0 12px 48px rgba(19, 23, 34, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.04)',
         }}
-        className="flex h-[620px] max-h-[88vh] w-[820px] max-w-[94vw] flex-col overflow-hidden rounded-[20px] bg-white dark:bg-[#1e222d] text-[#131722] dark:text-[#d1d4dc] shadow-2xl select-none"
+        className="flex h-[680px] max-h-[90vh] w-[840px] max-w-[96vw] flex-col overflow-hidden rounded-[20px] bg-white text-[#131722] select-none"
       >
-        {/* Search Input */}
-        <div className="flex items-center gap-3 border-b border-[#e0e3eb] dark:border-[#2a2e39] px-5 py-3.5">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-[#787b86] shrink-0">
+        {/* Search Bar */}
+        <div className="flex items-center gap-3 px-6 pt-5 pb-3.5">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-[#787b86]">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
           </svg>
@@ -132,14 +434,21 @@ export default function TvSymbolSearchModal({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
-              if (e.key === 'Enter' && results[0]) {
-                onSelect(results[0].symbol);
-                onClose();
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActiveIdx((i) => Math.min(results.length - 1, i + 1));
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActiveIdx((i) => Math.max(0, i - 1));
+              }
+              if (e.key === 'Enter' && results[activeIdx]) {
+                pick(results[activeIdx]);
               }
             }}
-            placeholder="Symbol, ISIN, or CUSIP (e.g. PAXGUSDT, BTCUSDT)"
-            style={{ textTransform: 'none', fontVariant: 'normal', fontFeatureSettings: '"smcp" 0, "c2sc" 0' }}
-            className="flex-1 bg-transparent text-[16px] font-medium outline-none placeholder:text-[#9c9c9c]"
+            placeholder="Symbol, ISIN, or CUSIP"
+            style={TV_TEXT_STYLE}
+            className="flex-1 bg-transparent text-[16px] font-normal leading-[24px] text-[#000000] outline-none placeholder:text-[#9ea2ae]"
           />
           {query && (
             <button
@@ -152,81 +461,74 @@ export default function TvSymbolSearchModal({
           )}
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+            title="Formula mode"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-[#e0e3eb] text-[#131722] hover:bg-[#f2f2f2] cursor-pointer"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <rect x="4" y="3" width="16" height="18" rx="2" />
+              <path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2" strokeLinecap="round" />
             </svg>
           </button>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="flex items-center gap-2 px-5 py-2.5 border-b border-[#f0f3fa] dark:border-[#2a2e39]">
-          {(['All', 'Crypto', 'Gold', 'Futures'] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setFilter(cat)}
-              className={cn(
-                'h-[30px] rounded-full px-4 text-[14px] font-medium transition-colors cursor-pointer',
-                filter === cat
-                  ? 'bg-[#131722] text-white dark:bg-white dark:text-[#131722]'
-                  : 'bg-[#f0f3fa] text-[#131722] hover:bg-[#e3e7f0] dark:bg-[#2a2e39] dark:text-[#d1d4dc]',
-              )}
-            >
-              <span style={{ textTransform: 'none', fontVariant: 'normal', fontFeatureSettings: '"smcp" 0, "c2sc" 0' }}>
+        {/* 10 TradingView Pill Category Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto px-6 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {CATEGORIES.map((cat) => {
+            const active = filter === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFilter(cat)}
+                className={cn(
+                  'inline-flex h-[28px] shrink-0 items-center rounded-[14px] px-3.5 text-[14px] font-normal transition-colors cursor-pointer',
+                  active ? 'bg-[#222222] text-white' : 'bg-[#f2f2f2] text-[#131722] hover:bg-[#e5e5e5]',
+                )}
+              >
                 {cat}
-              </span>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Results List */}
-        <div className="flex-1 overflow-y-auto py-1">
-          {results.map((item) => (
+        {/* Symbol Rows (58px each matching TradingView) */}
+        <div className="flex-1 overflow-y-auto px-3 pb-3">
+          {results.map((item, idx) => (
             <button
               key={item.symbol}
               type="button"
-              onClick={() => {
-                onSelect(item.symbol);
-                onClose();
-              }}
-              className="flex w-full items-center justify-between px-5 py-2.5 hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer text-left"
+              onMouseEnter={() => setActiveIdx(idx)}
+              onClick={() => pick(item)}
+              className={cn(
+                'flex h-[58px] w-full items-center justify-between rounded-[10px] px-3 text-left transition-colors cursor-pointer',
+                activeIdx === idx ? 'bg-[#f0f3fa]' : 'hover:bg-[#f0f3fa]',
+              )}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <TvSymbolIcon symbol={item.symbol} size={32} />
+              <div className="flex min-w-0 items-center gap-3.5">
+                <SymbolLogo src={item.logo} symbol={item.symbol} size={36} />
                 <div className="min-w-0">
-                  <div className="text-[14px] font-semibold text-[#131722] dark:text-white leading-tight">
+                  <div className="truncate text-[14px] font-medium leading-[18px] text-[#000000]">
                     {item.symbol}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[12px] text-[#787b86]">
-                    <span>{item.desc || `${item.base} / ${item.quote}`}</span>
-                    <span className="rounded bg-[#f0f3fa] dark:bg-[#2a2e39] px-1.5 py-0 text-[9px] font-semibold uppercase tracking-wide text-[#5d606b] dark:text-[#b2b5be]">
-                      {item.kind === 'Gold' ? 'SPOT GOLD' : item.kind === 'Futures' ? 'FUTURES' : 'SPOT CRYPTO'}
+                  <div className="mt-0.5 flex items-center gap-2 text-[12.5px] leading-[16px] text-[#787b86]">
+                    <span className="truncate">{item.desc}</span>
+                    <span className="shrink-0 rounded-[4px] bg-[#f2f2f2] px-1.5 py-[1px] text-[9.5px] font-medium uppercase tracking-[0.03em] text-[#5d606b]">
+                      {item.typeBadge}
                     </span>
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  style={{ textTransform: 'none', fontVariant: 'normal', fontFeatureSettings: '"smcp" 0, "c2sc" 0' }}
-                  className="text-[13px] font-normal text-[#131722] dark:text-[#d1d4dc]"
-                >
-                  Binance
+              <div className="ml-4 flex shrink-0 items-center gap-2.5">
+                <span className="text-[12.5px] font-normal uppercase tracking-[0.02em] text-[#131722]">
+                  {item.exchange}
                 </span>
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#f0b90b] text-[#131722]">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 3l3.1 3.1-3.1 3.1-3.1-3.1L12 3zm0 11.8l3.1 3.1L12 21l-3.1-3.1 3.1-3.1zM3 12l3.1-3.1L9.2 12l-3.1 3.1L3 12zm11.8 0l3.1-3.1L21 12l-3.1 3.1-3.1-3.1zM12 10.2l1.8 1.8-1.8 1.8-1.8-1.8 1.8-1.8z" />
-                  </svg>
-                </span>
+                <SymbolLogo src={item.exchangeLogo} symbol={item.exchange} size={22} />
               </div>
             </button>
           ))}
           {results.length === 0 && (
-            <div className="py-12 text-center text-[13px] text-[#787b86]">
-              No matching Binance USDT symbols.
+            <div className="flex h-full items-center justify-center text-[14px] text-[#787b86]">
+              No symbols match your criteria
             </div>
           )}
         </div>

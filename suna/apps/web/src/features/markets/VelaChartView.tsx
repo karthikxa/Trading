@@ -1,15 +1,22 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { BinanceProvider } from '@luxalgo/vela/providers/binance';
+import { YahooProvider, routeVelaSymbol } from './yahooProvider';
+import { PineEngine } from '@luxalgo/vela-pinets';
 import TvDrawingToolbar from './TvDrawingToolbar';
 import TvTopbar from './TvTopbar';
 import TvSettingsModal from './TvSettingsModal';
 import TvQuickTradeBar from './TvQuickTradeBar';
 import TvBottombar from './TvBottombar';
+import TvTradingPanel from './TvTradingPanel';
 import TvWatchlistDrawer from './TvWatchlistDrawer';
+import TvObjectTreeDrawer from './TvObjectTreeDrawer';
 import TvSymbolSearchModal from './TvSymbolSearchModal';
+import TvChartContextMenu from './TvChartContextMenu';
+import TvPriceAxisPlus from './TvPriceAxisPlus';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
 import { Textarea } from '@kortix-components/textarea';
@@ -417,6 +424,23 @@ export default function VelaChartView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rootWrapRef = useRef<HTMLDivElement | null>(null);
   const chartBoxRef = useRef<HTMLDivElement | null>(null);
+  const [cellEls, setCellEls] = useState<HTMLElement[]>([]);
+
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    const sync = () => {
+      const list = Array.from(root.querySelectorAll<HTMLElement>('.vela-cell'));
+      setCellEls((prev) => {
+        if (prev.length === list.length && prev.every((el, i) => el === list[i])) return prev;
+        return list;
+      });
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
   const wsRef = useRef<VelaWorkspace | null>(null);
   const priceToYRef = useRef<((price: number) => number) | null>(null);
   const priceScaleRef = useRef<{ min: number; max: number; height: number; log: boolean } | null>(null);
@@ -430,8 +454,18 @@ export default function VelaChartView({
   const [activeTimeframe, setActiveTimeframe] = useState<string>('15');
   const [chatOpen, setChatOpen] = useState<boolean>(false);
   const [watchlistOpen, setWatchlistOpen] = useState<boolean>(false);
+  const [objectTreeOpen, setObjectTreeOpen] = useState<boolean>(false);
+  useEffect(() => {
+    const open = () => {
+      setWatchlistOpen(false);
+      setObjectTreeOpen(true);
+    };
+    window.addEventListener('tv-open-object-tree', open);
+    return () => window.removeEventListener('tv-open-object-tree', open);
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [symbolSearchOpen, setSymbolSearchOpen] = useState<boolean>(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; price: number | null; indicators: number } | null>(null);
   const [symbolSearchSeed, setSymbolSearchSeed] = useState<string>('');
 
   // Intercept letter typing to open our TradingView Symbol Search instead of Vela's built-in modal
@@ -470,11 +504,12 @@ export default function VelaChartView({
     if (!el) return;
 
     const ws = new VelaWorkspace(el, {
-      layout: false,
-      symbol: initialVelaSymbol,
+      layout: '1',
+      symbol: initialVelaSymbol.includes(':') ? initialVelaSymbol : `binance:${initialVelaSymbol}`,
       timeframe: '15',
       providers: {
         binance: () => new BinanceProvider(),
+        yahoo: () => new YahooProvider(),
       },
       live: true,
       theme,
@@ -506,6 +541,12 @@ export default function VelaChartView({
     });
 
     wsRef.current = ws;
+    try {
+      (ws.chart as unknown as { registerEngine?: (lang: string, engine: unknown) => void }).registerEngine?.(
+        'pine',
+        new PineEngine(),
+      );
+    } catch { /* ignore */ }
 
     // TradingView Lightweight Charts-style candles: matching Body, Borders & Wicks + Kolkata IST
     try {
@@ -609,7 +650,7 @@ export default function VelaChartView({
       const currentSym = ws.chart.market?.symbol;
       const cleanCurrent = currentSym?.includes(':') ? currentSym.split(':')[1] : currentSym;
       if (nextSym && cleanCurrent !== nextSym) {
-        void ws.chart.setMarket({ symbol: nextSym });
+        void ws.chart.setMarket({ symbol: nextSym.includes(':') ? nextSym : `binance:${nextSym}` });
         setActiveSymbol(nextSym);
       }
     } catch {
@@ -1037,19 +1078,20 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
     <div
       ref={rootWrapRef}
       className={cn(
-        'relative flex w-full h-full min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#131722]',
+        'relative flex w-full h-full min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#131722] fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!m-0',
         className,
       )}
       style={{ height: typeof height === 'number' ? `${height}px` : height }}
     >
       {/* Left Column: Full-Width TradingView Topbar + (Left Toolbar | Vela Canvas) */}
-      <div className="flex flex-1 min-w-0 h-full flex-col overflow-hidden">
+      <div className="relative flex flex-1 min-w-0 h-full flex-col overflow-hidden bg-[#f0f3fa] dark:bg-[#131722]">
         <TvTopbar
           symbol={activeSymbol}
           timeframe={activeTimeframe}
           chatOpen={chatOpen}
           aiDrawCount={aiDrawCount}
           getChart={() => wsRef.current?.chart ?? null}
+          getWorkspace={() => wsRef.current}
           getContainer={() => containerRef.current}
           onSymbolSelect={(sym) => {
             setActiveSymbol(sym);
@@ -1062,9 +1104,11 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
           onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
           onToggleFullscreen={() => {
             if (document.fullscreenElement) {
-              void document.exitFullscreen();
+              void document.exitFullscreen().finally(() => window.setTimeout(() => window.dispatchEvent(new Event('resize')), 120));
             } else {
-              void (rootWrapRef.current ?? chartBoxRef.current)?.requestFullscreen?.();
+              void (rootWrapRef.current ?? chartBoxRef.current)
+                ?.requestFullscreen?.()
+                .finally(() => window.setTimeout(() => window.dispatchEvent(new Event('resize')), 120));
             }
           }}
         />
@@ -1076,7 +1120,56 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
               setAiDrawCount(0);
             }}
           />
-          <div ref={chartBoxRef} className="relative flex-1 min-w-0 h-full overflow-hidden">
+          <div className="relative flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden bg-[#f0f3fa] dark:bg-[#131722]">
+          <div
+            ref={chartBoxRef}
+            className="group/nav relative flex-1 min-w-0 min-h-0 overflow-hidden bg-white dark:bg-[#131722] [&_.vela-cell-active]:!outline [&_.vela-cell-active]:!outline-1 [&_.vela-cell-active]:!outline-[#2962ff] [&_.vela-cell-active]:!-outline-offset-1 [&_.vela-cell]:border [&_.vela-cell]:border-[#e0e3eb]"
+            onContextMenuCapture={(e) => {
+              if ((e.target as HTMLElement)?.closest('.vela-dpop, .vela-dsp, .vela-dpop-menu, .vela-dsp-menu, .vela-popover')) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const rect = chartBoxRef.current?.getBoundingClientRect();
+              if (!rect) return;
+              const rx = e.clientX - rect.left;
+              const ry = e.clientY - rect.top;
+              let clickedPrice: number | null = null;
+              const sc = priceScaleRef.current;
+              const p2y = priceToYRef.current;
+              if (sc && sc.height > 0 && Number.isFinite(sc.min) && Number.isFinite(sc.max)) {
+                const clampedY = Math.max(0, Math.min(ry, sc.height));
+                clickedPrice = sc.log && sc.min > 0 && sc.max > 0
+                  ? sc.min * Math.pow(sc.max / sc.min, 1 - clampedY / sc.height)
+                  : sc.max - (clampedY / sc.height) * (sc.max - sc.min);
+              } else if (p2y) {
+                try {
+                  const y0 = p2y(0);
+                  const y1 = p2y(1);
+                  if (Number.isFinite(y0) && Number.isFinite(y1) && y1 !== y0) {
+                    clickedPrice = (ry - y0) / (y1 - y0);
+                  }
+                } catch { /* ignore */ }
+              }
+              if (clickedPrice == null) {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    getVisibleRange?: () => { bars?: Array<{ close?: number }> } | null;
+                  } | undefined;
+                  const bars = ch?.getVisibleRange?.()?.bars;
+                  const last = bars?.[bars.length - 1]?.close;
+                  if (typeof last === 'number' && Number.isFinite(last)) clickedPrice = last;
+                } catch { /* ignore */ }
+              }
+              let indCount = 0;
+              try {
+                const ch = wsRef.current?.chart as unknown as { indicators?: () => unknown[]; listIndicators?: () => unknown[] } | undefined;
+                const list = ch?.listIndicators?.() ?? ch?.indicators?.() ?? [];
+                indCount = Array.isArray(list) ? list.length : 0;
+              } catch {
+                indCount = 0;
+              }
+              setCtxMenu({ x: rx, y: ry, price: clickedPrice, indicators: indCount });
+            }}
+          >
             <div
               ref={containerRef}
               style={{
@@ -1086,16 +1179,300 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
                 fontVariantCaps: 'normal',
                 fontFeatureSettings: '"smcp" 0, "c2sc" 0',
               }}
-              className="w-full h-full [&_.vela-widget-topbar]:!hidden [&_[data-vela-pane-at-top]]:!hidden"
+              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_[data-vela-pane-at-top]]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!hidden [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden"
             />
-            <TvQuickTradeBar
+            {/* Clean white mask softening Vela's horizontal time-axis divider line */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-[22px] z-10 h-[2px] bg-white dark:bg-[#131722]" />
+            {/* TradingView floating bottom-center navigation controls (visible on chart hover) */}
+            <div className="pointer-events-none absolute bottom-[44px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100">
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  title="Zoom out"
+                  onClick={() => {
+                    const ch = wsRef.current?.chart as unknown as {
+                      getVisibleRange?: () => { from: number; to: number } | null;
+                      setVisibleRange?: (r: { from: number; to: number }) => void;
+                    } | null;
+                    const vr = ch?.getVisibleRange?.();
+                    if (vr && ch?.setVisibleRange) {
+                      const span = vr.to - vr.from;
+                      ch.setVisibleRange({ from: vr.from - span * 0.25, to: vr.to });
+                    }
+                  }}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3.5 8h9" /></svg>
+                </button>
+                <button
+                  type="button"
+                  title="Zoom in"
+                  onClick={() => {
+                    const ch = wsRef.current?.chart as unknown as {
+                      getVisibleRange?: () => { from: number; to: number } | null;
+                      setVisibleRange?: (r: { from: number; to: number }) => void;
+                    } | null;
+                    const vr = ch?.getVisibleRange?.();
+                    if (vr && ch?.setVisibleRange) {
+                      const span = vr.to - vr.from;
+                      ch.setVisibleRange({ from: vr.from + span * 0.2, to: vr.to });
+                    }
+                  }}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
+                </button>
+              </div>
+              <button
+                type="button"
+                title="Fullscreen"
+                onClick={() => {
+                  if (document.fullscreenElement) void document.exitFullscreen();
+                  else void rootWrapRef.current?.requestFullscreen?.();
+                }}
+                className="pointer-events-auto flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h5v5M9 20H4v-5" /></svg>
+              </button>
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  title="Scroll left"
+                  onClick={() => {
+                    const ch = wsRef.current?.chart as unknown as {
+                      getVisibleRange?: () => { from: number; to: number } | null;
+                      setVisibleRange?: (r: { from: number; to: number }) => void;
+                    } | null;
+                    const vr = ch?.getVisibleRange?.();
+                    if (vr && ch?.setVisibleRange) {
+                      const shift = (vr.to - vr.from) * 0.25;
+                      ch.setVisibleRange({ from: vr.from - shift, to: vr.to - shift });
+                    }
+                  }}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3.5 5.5 8 10 12.5" /></svg>
+                </button>
+                <button
+                  type="button"
+                  title="Scroll right"
+                  onClick={() => {
+                    const ch = wsRef.current?.chart as unknown as {
+                      getVisibleRange?: () => { from: number; to: number } | null;
+                      setVisibleRange?: (r: { from: number; to: number }) => void;
+                    } | null;
+                    const vr = ch?.getVisibleRange?.();
+                    if (vr && ch?.setVisibleRange) {
+                      const shift = (vr.to - vr.from) * 0.25;
+                      ch.setVisibleRange({ from: vr.from + shift, to: vr.to + shift });
+                    }
+                  }}
+                  className="flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+                </button>
+              </div>
+              <button
+                type="button"
+                title="Reset chart view"
+                onClick={() => {
+                  const ch = wsRef.current?.chart as unknown as {
+                    visibleBars?: () => Array<{ time: number }>;
+                    bars?: () => Array<{ time: number }>;
+                    setVisibleRange?: (r: { from: number; to: number }) => void;
+                    resetView?: () => void;
+                    fit?: () => void;
+                    renderer?: { set?: (k: string, v: unknown) => void };
+                  } | null;
+                  if (!ch) return;
+                  try { ch.renderer?.set?.('autoScale', true); } catch {}
+                  const list = ch.bars?.() ?? ch.visibleBars?.() ?? [];
+                  if (list.length > 2 && ch.setVisibleRange) {
+                    const startIdx = Math.max(0, list.length - 120);
+                    const from = list[startIdx].time;
+                    const last = list[list.length - 1].time;
+                    const span = Math.max(1, last - from);
+                    ch.setVisibleRange({ from, to: last + span * 0.08 });
+                  } else {
+                    ch.resetView?.();
+                    ch.fit?.();
+                  }
+                }}
+                className="pointer-events-auto flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+              </button>
+            </div>
+            {/* Bottom-left Zed wordmark (clean Vela-style flat logo: Z by default, Zed™ on hover) */}
+            <div
+              title="Zed"
+              style={{
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+                textTransform: 'none',
+                fontVariant: 'normal',
+              }}
+              className="group pointer-events-auto absolute bottom-[38px] left-[14px] z-20 inline-flex items-baseline gap-0 text-[#000000] dark:text-white select-none cursor-default"
+            >
+              <span className="text-[28px] font-black leading-none tracking-[-0.04em]">Z</span>
+              <span className="inline-flex items-baseline max-w-0 overflow-hidden opacity-0 transition-all duration-150 group-hover:max-w-[72px] group-hover:opacity-100">
+                <span className="text-[24px] font-extrabold leading-none tracking-[-0.03em]">ed</span>
+                <sup className="ml-[2px] text-[8px] font-semibold leading-none tracking-wide opacity-80">TM</sup>
+              </span>
+            </div>
+            {cellEls.length > 0 ? (
+              cellEls.map((cellEl, idx) =>
+                createPortal(
+                  <TvQuickTradeBar
+                    key={`cell-qtb-${idx}`}
+                    symbol={activeSymbol}
+                    timeframe={activeTimeframe}
+                    getChart={() => wsRef.current?.chart ?? null}
+                    getPriceToY={() => priceToYRef.current}
+                    getPriceScale={() => priceScaleRef.current}
+                    getChartBox={() => cellEl as HTMLDivElement}
+                    onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
+                  />,
+                  cellEl,
+                ),
+              )
+            ) : (
+              <TvQuickTradeBar
+                symbol={activeSymbol}
+                timeframe={activeTimeframe}
+                getChart={() => wsRef.current?.chart ?? null}
+                getPriceToY={() => priceToYRef.current}
+                getPriceScale={() => priceScaleRef.current}
+                getChartBox={() => chartBoxRef.current}
+                onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
+              />
+            )}
+            <TvPriceAxisPlus
               symbol={activeSymbol}
-              timeframe={activeTimeframe}
-              getChart={() => wsRef.current?.chart ?? null}
+              container={chartBoxRef.current}
               getPriceToY={() => priceToYRef.current}
               getPriceScale={() => priceScaleRef.current}
-              getChartBox={() => chartBoxRef.current}
+              getLastPrice={() => {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    visibleBars?: () => Array<{ close: number; time: number }>;
+                    bars?: () => Array<{ close: number; time: number }>;
+                  } | undefined;
+                  const bars = ch?.visibleBars?.() ?? ch?.bars?.() ?? [];
+                  return bars.length > 0 ? bars[bars.length - 1].close : null;
+                } catch {
+                  return null;
+                }
+              }}
+              getIndicators={() => {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    listIndicators?: () => Array<{ name?: string; title?: string }>;
+                    indicators?: () => Array<{ name?: string; title?: string }>;
+                  } | undefined;
+                  return ch?.listIndicators?.() ?? ch?.indicators?.() ?? [];
+                } catch {
+                  return [];
+                }
+              }}
+              onAddAlert={(price, indicator) => {
+                window.dispatchEvent(new CustomEvent('tv-open-alert-modal', { detail: { price, indicator } }));
+              }}
+              onQuickOrder={(side) => {
+                document.querySelector<HTMLElement>(`[data-tv-quick-trade="${side}"]`)?.click();
+              }}
+              onOpenOrderTicket={() => {
+                document.querySelector<HTMLElement>('[data-tv-quick-trade="buy"]')?.click();
+              }}
+              onDrawHLine={(price) => {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    visibleBars?: () => Array<{ close: number; time: number }>;
+                    addDrawing?: (d: Record<string, unknown>) => void;
+                    setDrawingTool?: (tool: string) => void;
+                  } | undefined;
+                  const bars = ch?.visibleBars?.() ?? [];
+                  const last = bars[bars.length - 1];
+                  if (ch?.addDrawing) {
+                    ch.addDrawing({
+                      type: 'hline',
+                      anchors: [{ time: last?.time ?? Date.now(), price }],
+                      style: { lineColor: '#131722', lineWidth: 1, lineStyle: 'solid' },
+                    });
+                  } else {
+                    ch?.setDrawingTool?.('hline');
+                  }
+                } catch { /* ignore */ }
+              }}
             />
+            {ctxMenu && (
+              <TvChartContextMenu
+                x={ctxMenu.x}
+                y={ctxMenu.y}
+                symbol={activeSymbol}
+                price={ctxMenu.price}
+                indicatorCount={ctxMenu.indicators}
+                container={chartBoxRef.current}
+                onClose={() => setCtxMenu(null)}
+                onResetView={() => {
+                  try {
+                    const ch = wsRef.current?.chart as unknown as {
+                      visibleBars?: () => Array<{ time: number }>;
+                      bars?: () => Array<{ time: number }>;
+                      setVisibleRange?: (r: { from: number; to: number }) => void;
+                      resetView?: () => void;
+                      fit?: () => void;
+                      renderer?: { set?: (k: string, v: unknown) => void };
+                    } | undefined;
+                    if (!ch) return;
+                    try { ch.renderer?.set?.('autoScale', true); } catch {}
+                    const list = ch.bars?.() ?? ch.visibleBars?.() ?? [];
+                    if (list.length > 2 && ch.setVisibleRange) {
+                      const startIdx = Math.max(0, list.length - 120);
+                      const from = list[startIdx].time;
+                      const last = list[list.length - 1].time;
+                      const span = Math.max(1, last - from);
+                      ch.setVisibleRange({ from, to: last + span * 0.08 });
+                    } else {
+                      ch.resetView?.();
+                      ch.fit?.();
+                    }
+                  } catch { /* ignore */ }
+                }}
+                onPaste={() => {
+                  void navigator.clipboard?.readText?.().catch(() => {});
+                }}
+                onAddAlert={() => {
+                  const btn = (containerRef.current?.closest('.vela-widget') ?? document).querySelector('.vela-widget-alerts') as HTMLElement | null;
+                  btn?.click();
+                }}
+                onQuickOrder={(side) => {
+                  const btn = document.querySelector<HTMLElement>(`[data-tv-quick-trade="${side}"]`);
+                  btn?.click();
+                }}
+                onRemoveIndicators={() => {
+                  try {
+                    const ch = wsRef.current?.chart as unknown as {
+                      indicators?: () => Array<{ id?: string }>;
+                      listIndicators?: () => Array<{ id?: string }>;
+                      removeIndicator?: (id: string) => void;
+                      removeNativeIndicator?: (id: string) => void;
+                    } | undefined;
+                    const list = ch?.listIndicators?.() ?? ch?.indicators?.() ?? [];
+                    for (const ind of list) {
+                      if (ind?.id) {
+                        ch?.removeNativeIndicator?.(ind.id);
+                        ch?.removeIndicator?.(ind.id);
+                      }
+                    }
+                  } catch { /* ignore */ }
+                }}
+                onOpenObjectTree={() => {
+                  setWatchlistOpen(false);
+                  setObjectTreeOpen(true);
+                }}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+            )}
 
             {/* Glowing Cyan AI Arrow that glides across the chart and drops markings */}
             {cursor.visible && (
@@ -1137,12 +1514,18 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
             )}
 
           </div>
+          <TvBottombar
+            getChart={() => wsRef.current?.chart ?? null}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onRangeSelect={(tf) => setActiveTimeframe(tf)}
+          />
+          <TvTradingPanel
+            symbol={activeSymbol}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenBrokers={() => window.dispatchEvent(new CustomEvent('tv-open-brokers-modal'))}
+          />
+          </div>
         </div>
-        <TvBottombar
-          getChart={() => wsRef.current?.chart ?? null}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onRangeSelect={(tf) => setActiveTimeframe(tf)}
-        />
       </div>
 
       {/* Right: TradingView Watchlist Drawer */}
@@ -1151,11 +1534,19 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
         activeSymbol={activeSymbol}
         onSelectSymbol={(sym) => {
           const ch = wsRef.current?.chart;
-          if (ch) void ch.setMarket({ symbol: sym });
+          if (ch) void ch.setMarket({ symbol: sym.includes(':') ? sym : `binance:${sym}` });
           setActiveSymbol(sym);
           onSymbolChange?.(sym);
         }}
         onClose={() => setWatchlistOpen(false)}
+      />
+
+      <TvObjectTreeDrawer
+        open={objectTreeOpen}
+        symbol={activeSymbol}
+        timeframe={activeTimeframe}
+        getChart={() => wsRef.current?.chart ?? null}
+        onClose={() => setObjectTreeOpen(false)}
       />
 
       {/* Right: Kortix SSE Chat Interface & Composer (collapsed until user clicks Sparkle rail button) */}
@@ -1315,7 +1706,8 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
         }}
         onSelect={(sym) => {
           const ch = wsRef.current?.chart;
-          if (ch) void ch.setMarket({ symbol: sym });
+          const routed = routeVelaSymbol(sym);
+          if (ch) void ch.setMarket({ symbol: routed });
           setActiveSymbol(sym);
           onSymbolChange?.(sym);
         }}

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { Vela } from '@luxalgo/vela';
 import { TV_FLYOUT_ICONS, TV_TOOLBAR_ICONS } from './tvToolbarIcons';
+import TvEmojiPicker from './TvEmojiPicker';
 import { cn } from '@/lib/utils';
 
 interface ToolItem {
@@ -25,6 +26,20 @@ const TOOL_GROUPS: ToolGroup[] = [
     iconKey: 'cross',
     title: 'Cross',
     defaultTool: null,
+    sections: [
+      {
+        header: '',
+        items: [
+          { id: 'cross', label: 'Cross' },
+          { id: 'hcursor', label: 'Horizontal cursor' },
+          { id: 'vcursor', label: 'Vertical cursor' },
+          { id: 'dot', label: 'Dot' },
+          { id: 'pointer', label: 'Arrow' },
+          { id: 'demo', label: 'Demonstration' },
+          { id: 'eraser', label: 'Eraser' },
+        ],
+      },
+    ],
   },
   {
     key: 'lines',
@@ -126,7 +141,8 @@ const TOOL_GROUPS: ToolGroup[] = [
       {
         header: 'PROJECTION',
         items: [
-          { id: 'position', label: 'Long / Short Position' },
+          { id: 'position', label: 'Long Position' },
+          { id: 'shortposition', label: 'Short Position' },
           { id: 'datepricerange', label: 'Date & Price Range' },
         ],
       },
@@ -197,7 +213,8 @@ const FLYOUT_ICON_ALIASES: Record<string, string> = {
   'Liquidity': 'Horizontal ray',
   'Elliott Impulse Wave': 'Elliott impulse wave (1·2·3·4·5)',
   'Head and Shoulders': 'Head and shoulders',
-  'Long / Short Position': 'Long position',
+  'Long Position': 'Long position',
+  'Short Position': 'Short position',
   'Date & Price Range': 'Date and price range',
   'Rectangle': 'Rectangle + R',
   'Arrow Mark Up': 'Arrow mark up',
@@ -250,16 +267,10 @@ function TvHoverChevron({
       type="button"
       aria-label={ariaLabel}
       onClick={onClick}
-      className="absolute -right-[2px] top-1/2 -translate-y-1/2 flex h-7 w-[11px] items-center justify-center rounded-r text-[#131722] dark:text-[#d1d4dc] opacity-0 group-hover:opacity-100 hover:bg-[#e0e3eb]/70 dark:hover:bg-[#2a2e39] transition-opacity cursor-pointer"
+      className="absolute right-0 top-1/2 -translate-y-1/2 flex h-[34px] w-[11px] items-center justify-center rounded-l-[4px] bg-[#f0f3fa]/90 text-[#000000] dark:text-[#d1d4dc] opacity-0 group-hover:opacity-100 hover:bg-[#e0e3eb] dark:hover:bg-[#2a2e39] transition-opacity cursor-pointer"
     >
-      <svg width="7" height="10" viewBox="0 0 7 10" fill="none" aria-hidden="true">
-        <path
-          d="M1.5 1.5L5 5L1.5 8.5"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 16" width="4" height="7" fill="currentColor" aria-hidden="true">
+        <path d="M.6 1.4l1.4-1.4 8 8-8 8-1.4-1.4 6.389-6.532-6.389-6.668z" />
       </svg>
     </button>
   );
@@ -279,6 +290,13 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
   const [hiddenAll, setHiddenAll] = useState(false);
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [magnetMode, setMagnetMode] = useState<'off' | 'weak' | 'strong'>('off');
+  const [snapIndicators, setSnapIndicators] = useState(false);
+  const [alwaysRemoveLocked, setAlwaysRemoveLocked] = useState(false);
+  const [dontAskLocked, setDontAskLocked] = useState(false);
+  const [confirmLockedOpen, setConfirmLockedOpen] = useState(false);
+  const [counts, setCounts] = useState({ drawings: 0, indicators: 0 });
+  const [openUtilMenu, setOpenUtilMenu] = useState<'magnet' | 'lock' | 'hide' | 'remove' | null>(null);
   const [selectedByGroup, setSelectedByGroup] = useState<Record<string, string>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -308,6 +326,50 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
         }),
         chart.on('drawing:stay', ({ on }: { on: boolean }) => {
           setStayOn(on);
+        }),
+        chart.on('drawing:created', (ev: { id?: string; drawing?: { id?: string; type?: string; entryPrice?: number; stopPrice?: number; targetPrice?: number; direction?: string } }) => {
+          const w = window as unknown as { __tvPositionDir?: 'long' | 'short'; __tvPendingEmoji?: string };
+          const id = ev?.id ?? ev?.drawing?.id;
+          if (!id) return;
+          const drApi = chart.drawings as unknown as {
+            get?: (x: string) => { id?: string; type?: string; props?: Record<string, unknown>; entryPrice?: number; stopPrice?: number; targetPrice?: number; direction?: string } | null;
+            list?: () => Array<{ id?: string; type?: string; props?: Record<string, unknown>; entryPrice?: number; stopPrice?: number; targetPrice?: number; direction?: string }>;
+            export?: () => { drawings?: Array<{ id?: string; type?: string; props?: Record<string, unknown>; entryPrice?: number; stopPrice?: number; targetPrice?: number; direction?: string }> };
+          };
+          const d =
+            ev?.drawing ??
+            drApi.get?.(id) ??
+            drApi.list?.().find((x) => x.id === id) ??
+            drApi.export?.().drawings?.find((x) => x.id === id);
+          if (w.__tvPendingEmoji) {
+            const emoji = w.__tvPendingEmoji;
+            w.__tvPendingEmoji = undefined;
+            if (!d || d.type === 'iconstamp' || d.type === 'flagmark') {
+              chart.drawings.update(id, { props: { glyph: emoji, size: 'huge' } } as never);
+              return;
+            }
+            if (d.type === 'text') {
+              chart.drawings.update(id, { 'text.value': emoji, 'text.size': 'huge' } as never);
+              return;
+            }
+          }
+          const dir = w.__tvPositionDir;
+          if (dir === 'short' && d?.type === 'position' && d.direction !== 'short') {
+            const props = (d.props ?? {}) as { direction?: string; entryPrice?: number; stopPrice?: number; targetPrice?: number };
+            const ep = props.entryPrice ?? d.entryPrice ?? 0;
+            const sp = props.stopPrice ?? d.stopPrice ?? 0;
+            const tp = props.targetPrice ?? d.targetPrice ?? 0;
+            if (ep > 0) {
+              chart.drawings.update(id, {
+                props: {
+                  ...props,
+                  direction: 'short',
+                  stopPrice: ep + Math.abs(ep - sp),
+                  targetPrice: ep - Math.abs(tp - ep),
+                },
+              } as never);
+            }
+          }
         }),
       );
     };
@@ -347,7 +409,10 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
     if (!chart) return;
     setMeasureOn(false);
     chart.drawings.setMode(null);
-    chart.drawings.setTool(toolId as never);
+    const isShortPos = toolId === 'shortposition';
+    const actualTool = isShortPos ? 'position' : toolId;
+    (window as unknown as { __tvPositionDir?: 'long' | 'short' }).__tvPositionDir = isShortPos ? 'short' : 'long';
+    chart.drawings.setTool(actualTool as never);
     setActiveTool(toolId);
     if (groupKey && toolId) {
       setSelectedByGroup((prev) => ({ ...prev, [groupKey]: toolId }));
@@ -404,16 +469,86 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
     }
   };
 
-  const clearAll = () => {
+  const refreshCounts = () => {
     const chart = getChart();
     if (!chart) return;
-    chart.drawings.clear();
-    onClearAi?.();
+    const dCount = chart.drawings.all().length;
+    let iCount = 0;
+    try {
+      const ch = chart as unknown as { listIndicators?: () => unknown[]; indicators?: () => unknown[] };
+      const list = ch.listIndicators?.() ?? ch.indicators?.() ?? [];
+      iCount = Array.isArray(list) ? list.length : 0;
+    } catch { iCount = 0; }
+    setCounts({ drawings: dCount, indicators: iCount });
+  };
+
+  const applyMagnet = (mode: 'off' | 'weak' | 'strong') => {
+    const chart = getChart();
+    if (!chart) return;
+    setMagnetMode(mode);
+    setMagnetOn(mode !== 'off');
+    chart.drawings.setSnapMode(mode as never);
+    setOpenUtilMenu(null);
+  };
+
+  const removeDrawings = (includeLocked: boolean) => {
+    const chart = getChart();
+    if (!chart) return;
+    if (includeLocked) {
+      chart.drawings.clear();
+      onClearAi?.();
+    } else {
+      const all = chart.drawings.all();
+      const locked = all.filter((d) => d.locked);
+      if (locked.length > 0 && !alwaysRemoveLocked && !dontAskLocked) {
+        setConfirmLockedOpen(true);
+        return;
+      }
+      for (const d of all) {
+        if (!d.locked || alwaysRemoveLocked) chart.drawings.remove(d.id);
+      }
+      if (all.length === all.filter((d) => !d.locked || alwaysRemoveLocked).length) onClearAi?.();
+    }
+    refreshCounts();
+    setOpenUtilMenu(null);
+  };
+
+  const removeIndicators = () => {
+    const chart = getChart();
+    if (!chart) return;
+    try {
+      const ch = chart as unknown as {
+        listIndicators?: () => Array<{ id?: string }>;
+        indicators?: () => Array<{ id?: string }>;
+        removeNativeIndicator?: (id: string) => void;
+        removeIndicator?: (id: string) => void;
+      };
+      const list = ch.listIndicators?.() ?? ch.indicators?.() ?? [];
+      for (const ind of list) {
+        if (ind?.id) {
+          ch.removeNativeIndicator?.(ind.id);
+          ch.removeIndicator?.(ind.id);
+        }
+      }
+    } catch { /* ignore */ }
+    refreshCounts();
+    setOpenUtilMenu(null);
+  };
+
+  const clearAll = () => {
+    removeDrawings(false);
   };
 
   return (
     <div
       ref={rootRef}
+      style={{
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        textTransform: 'none',
+        fontVariant: 'normal',
+        fontVariantCaps: 'normal',
+        fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+      }}
       className="relative z-30 flex w-[52px] shrink-0 flex-col items-center border-r-[4px] border-[#f0f3fa] dark:border-[#1e222d] bg-white dark:bg-[#131722] py-1.5 select-none"
     >
       {/* Primary Drawing Groups */}
@@ -472,7 +607,49 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
               />
 
               {/* TradingView-style Flyout Menu */}
-              {openMenuKey === group.key && group.sections && (
+              {openMenuKey === group.key && group.key === 'icons' && (
+                <div className="absolute left-[calc(100%+6px)] top-[-260px] z-[90]">
+                  <TvEmojiPicker
+                    onPickEmoji={(char) => {
+                      const ch = getChart();
+                      if (ch) {
+                        try {
+                          const anyCh = ch as unknown as {
+                            visibleBars?: () => Array<{ time: number; high: number; low: number; close: number }>;
+                            drawings?: {
+                              add?: (spec: Record<string, unknown>) => unknown;
+                              list?: () => Array<{ id?: string }>;
+                            };
+                          };
+                          const bars = anyCh.visibleBars?.() ?? [];
+                          const mid = bars[Math.floor(bars.length * 0.5)] ?? bars[bars.length - 1];
+                          const time = mid?.time ?? Date.now();
+                          const price = mid ? (mid.high + mid.low) / 2 : 0;
+                          if (anyCh.drawings?.add && price > 0) {
+                            const created = (anyCh.drawings.add as unknown as (t: string, init: Record<string, unknown>) => { id?: string } | null)(
+                              'iconstamp',
+                              {
+                                anchors: [{ time, price }],
+                                props: { glyph: char, size: 'huge' },
+                              },
+                            );
+                            if (created?.id) {
+                              chart.drawings.update(created.id, { props: { glyph: char, size: 'huge' } } as never);
+                            }
+                            setOpenMenuKey(null);
+                            return;
+                          }
+                        } catch { /* fall through to interactive placement */ }
+                      }
+                      (window as unknown as { __tvPendingEmoji?: string }).__tvPendingEmoji = char;
+                      selectTool('iconstamp', group.key);
+                    }}
+                    onPickMarker={(id) => selectTool(id, group.key)}
+                  />
+                </div>
+              )}
+
+              {openMenuKey === group.key && group.key !== 'icons' && group.sections && (
                 <div className="absolute left-[50px] top-0 z-50 min-w-[232px] max-h-[72vh] overflow-y-auto rounded-lg border border-[#e0e3eb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] py-1.5 shadow-xl">
                   {group.sections.map((section, sIdx) => (
                     <div key={section.header}>
@@ -518,6 +695,29 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
                       })}
                     </div>
                   ))}
+                  {group.key === 'icons' && (
+                    <div className="mt-1 border-t border-[#e0e3eb] pt-2 px-2 pb-1">
+                      <div className="px-1 pb-1.5 text-[10px] font-semibold tracking-wider text-[#787b86] uppercase">
+                        EMOJIS
+                      </div>
+                      <div className="grid grid-cols-6 gap-1">
+                        {['😀','😂','🤣','😍','😎','🤔','😭','🔥','🚀','📈','📉','💰','🎯','✅','❌','⚠️','⚡','💎','🏆','⭐','👍','👎','👀','❤️','🎉','🤯','😇','😤','🤩','🙌'].map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              (window as unknown as { __tvPendingEmoji?: string }).__tvPendingEmoji = emoji;
+                              selectTool('text', group.key);
+                            }}
+                            className="flex h-[32px] w-[32px] items-center justify-center rounded-[6px] text-[18px] hover:bg-[#f0f3fa] cursor-pointer"
+                            title={emoji}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -549,7 +749,7 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
         ].map((btn) => (
           <div
             key={btn.key}
-            className="relative flex items-center w-full justify-center"
+            className="group relative flex items-center w-full justify-center"
             onMouseEnter={() => setHoveredKey(btn.key)}
             onMouseLeave={() => setHoveredKey((k) => (k === btn.key ? null : k))}
           >
@@ -560,13 +760,20 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
               className={cn(
                 'flex h-[38px] w-[38px] items-center justify-center rounded-[4px] transition-colors cursor-pointer',
                 btn.active
-                  ? 'bg-[#131722] text-white dark:bg-white dark:text-[#131722]'
+                  ? 'bg-[#1f1f1f] text-white dark:bg-white dark:text-[#131722]'
                   : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
               )}
             >
               <span
                 className="flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
-                dangerouslySetInnerHTML={{ __html: TV_TOOLBAR_ICONS[btn.icon] || '' }}
+                dangerouslySetInnerHTML={{
+                  __html:
+                    btn.key === 'magnet' && magnetMode === 'strong'
+                      ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor"><path fill-rule="evenodd" d="M14 9a2 2 0 0 0-2 2v8H7v-8c0-3.866 3.134-7 7-7s7 3.134 7 7v8h-5v-8a2 2 0 0 0-2-2Zm-3 2a3 3 0 0 1 6 0v7h3v-7c0-3.314-2.686-6-6-6s-6 2.686-6 6v7h3v-7ZM7.5 14h3.5v1H7.5v-1Zm9.5 0h3.5v1H17v-1Z"/><path d="M9.8 20.2 8.2 23h1.6l-.8 2.8 2.2-3.3H9.5l1.1-2.3H9.8Zm8.4 0-1.6 2.8h1.6l-.8 2.8 2.2-3.3h-1.7l1.1-2.3h-.8Z"/></svg>'
+                      : btn.key === 'hide' && !hiddenAll
+                        ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11.5s3.2-4.8 8.2-4.8 8.2 4.8 8.2 4.8-3.2 4.8-8.2 4.8S5 11.5 5 11.5Z"/><circle cx="13.2" cy="11.5" r="2.3"/><path d="M21 17.3l2.1-2.1M17.2 21.8c0-1.1.8-1.9 1.9-1.9.8 0 1.3.4 1.3 1.1 0 1.2-1.4 2.1-3.2 2.1v-1.3Z"/></svg>'
+                        : TV_TOOLBAR_ICONS[btn.icon] || '',
+                }}
               />
             </button>
             <TvTooltip label={btn.label} show={hoveredKey === btn.key} />
@@ -614,7 +821,7 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
         ].map((btn) => (
           <div
             key={btn.key}
-            className="relative flex items-center w-full justify-center"
+            className="group relative flex items-center w-full justify-center"
             onMouseEnter={() => setHoveredKey(btn.key)}
             onMouseLeave={() => setHoveredKey((k) => (k === btn.key ? null : k))}
           >
@@ -625,16 +832,121 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
               className={cn(
                 'flex h-[38px] w-[38px] items-center justify-center rounded-[4px] transition-colors cursor-pointer',
                 btn.active
-                  ? 'bg-[#131722] text-white dark:bg-white dark:text-[#131722]'
+                  ? 'bg-[#1f1f1f] text-white dark:bg-white dark:text-[#131722]'
                   : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
               )}
             >
               <span
                 className="flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
-                dangerouslySetInnerHTML={{ __html: TV_TOOLBAR_ICONS[btn.icon] || '' }}
+                dangerouslySetInnerHTML={{
+                  __html:
+                    btn.key === 'magnet' && magnetMode === 'strong'
+                      ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor"><path fill-rule="evenodd" d="M14 9a2 2 0 0 0-2 2v8H7v-8c0-3.866 3.134-7 7-7s7 3.134 7 7v8h-5v-8a2 2 0 0 0-2-2Zm-3 2a3 3 0 0 1 6 0v7h3v-7c0-3.314-2.686-6-6-6s-6 2.686-6 6v7h3v-7ZM7.5 14h3.5v1H7.5v-1Zm9.5 0h3.5v1H17v-1Z"/><path d="M9.8 20.2 8.2 23h1.6l-.8 2.8 2.2-3.3H9.5l1.1-2.3H9.8Zm8.4 0-1.6 2.8h1.6l-.8 2.8 2.2-3.3h-1.7l1.1-2.3h-.8Z"/></svg>'
+                      : btn.key === 'hide' && !hiddenAll
+                        ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11.5s3.2-4.8 8.2-4.8 8.2 4.8 8.2 4.8-3.2 4.8-8.2 4.8S5 11.5 5 11.5Z"/><circle cx="13.2" cy="11.5" r="2.3"/><path d="M21 17.3l2.1-2.1M17.2 21.8c0-1.1.8-1.9 1.9-1.9.8 0 1.3.4 1.3 1.1 0 1.2-1.4 2.1-3.2 2.1v-1.3Z"/></svg>'
+                        : TV_TOOLBAR_ICONS[btn.icon] || '',
+                }}
               />
             </button>
-            <TvTooltip label={btn.label} show={hoveredKey === btn.key} />
+            {(btn.key === 'magnet' || btn.key === 'lock' || btn.key === 'hide') && (
+              <TvHoverChevron
+                ariaLabel={`${btn.label} options`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  refreshCounts();
+                  setOpenUtilMenu((cur) => (cur === btn.key ? null : (btn.key as 'magnet' | 'lock' | 'hide')));
+                }}
+              />
+            )}
+            <TvTooltip label={btn.label} show={hoveredKey === btn.key && openUtilMenu !== btn.key} />
+
+            {/* Magnet flyout */}
+            {btn.key === 'magnet' && openUtilMenu === 'magnet' && (
+              <div className="absolute left-[50px] top-0 z-50 min-w-[232px] rounded-[8px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.12)]">
+                {(['weak', 'strong'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => applyMagnet(magnetMode === m ? 'off' : m)}
+                    className={cn(
+                      'flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] cursor-pointer text-left',
+                      magnetMode === m ? 'bg-[#1f1f1f] text-white font-medium' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                    )}
+                  >
+                    {m === 'weak' ? (
+                      <span className="flex size-6 shrink-0 items-center justify-center [&_svg]:w-6 [&_svg]:h-6" dangerouslySetInnerHTML={{ __html: TV_TOOLBAR_ICONS.magnet || '' }} />
+                    ) : (
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="24" height="24" fill="currentColor" className="shrink-0">
+                        <path fillRule="evenodd" d="M14 9a2 2 0 0 0-2 2v8H7v-8c0-3.866 3.134-7 7-7s7 3.134 7 7v8h-5v-8a2 2 0 0 0-2-2Zm-3 2a3 3 0 0 1 6 0v7h3v-7c0-3.314-2.686-6-6-6s-6 2.686-6 6v7h3v-7ZM7.5 14h3.5v1H7.5v-1Zm9.5 0h3.5v1H17v-1Z" />
+                        <path d="M9.8 20.2 8.2 23h1.6l-.8 2.8 2.2-3.3H9.5l1.1-2.3H9.8Zm8.4 0-1.6 2.8h1.6l-.8 2.8 2.2-3.3h-1.7l1.1-2.3h-.8Z" />
+                      </svg>
+                    )}
+                    <span>{m === 'weak' ? 'Weak magnet' : 'Strong magnet'}</span>
+                  </button>
+                ))}
+                <div className="my-1.5 h-px bg-[#ebebeb]" />
+                <label className={cn('flex items-center justify-between px-3 py-1.5 text-[14px]', magnetMode === 'off' ? 'text-[#b2b5be] cursor-not-allowed' : 'text-[#131722] cursor-pointer')}>
+                  <span>Snap to indicators</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    disabled={magnetMode === 'off'}
+                    aria-checked={snapIndicators}
+                    onClick={() => { if (magnetMode !== 'off') setSnapIndicators((v) => !v); }}
+                    className={cn('relative h-5 w-9 rounded-full transition-colors', magnetMode === 'off' ? 'bg-[#d1d4dc]' : snapIndicators ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}
+                  >
+                    <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', snapIndicators && magnetMode !== 'off' ? 'left-4.5' : 'left-0.5')} />
+                  </button>
+                </label>
+              </div>
+            )}
+
+            {/* Lock flyout */}
+            {btn.key === 'lock' && openUtilMenu === 'lock' && (
+              <div className="absolute left-[50px] top-0 z-50 min-w-[200px] rounded-[8px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.12)]">
+                {[
+                  { label: 'Lock drawings', active: lockedAll, onClick: () => { toggleLockAll(); setOpenUtilMenu(null); } },
+                  { label: 'Lock indicators', active: false, onClick: () => setOpenUtilMenu(null) },
+                  { label: 'Lock all', active: false, onClick: () => { toggleLockAll(); setOpenUtilMenu(null); } },
+                ].map((it) => (
+                  <button
+                    key={it.label}
+                    type="button"
+                    onClick={it.onClick}
+                    className={cn(
+                      'flex w-full items-center rounded-[6px] px-3 py-2 text-[14px] cursor-pointer text-left',
+                      it.active ? 'bg-[#1f1f1f] text-white font-medium' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                    )}
+                  >
+                    {it.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Hide flyout */}
+            {btn.key === 'hide' && openUtilMenu === 'hide' && (
+              <div className="absolute left-[50px] top-0 z-50 min-w-[220px] rounded-[8px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.12)]">
+                {[
+                  { label: hiddenAll ? 'Show drawings' : 'Hide drawings', active: hiddenAll, onClick: () => { toggleHideAll(); setOpenUtilMenu(null); } },
+                  { label: 'Hide indicators', active: false, onClick: () => setOpenUtilMenu(null) },
+                  { label: 'Hide positions and orders', active: false, onClick: () => setOpenUtilMenu(null) },
+                  { label: hiddenAll ? 'Show all' : 'Hide all', active: hiddenAll, onClick: () => { toggleHideAll(); setOpenUtilMenu(null); } },
+                ].map((it) => (
+                  <button
+                    key={it.label}
+                    type="button"
+                    onClick={it.onClick}
+                    className={cn(
+                      'flex w-full items-center rounded-[6px] px-3 py-2 text-[14px] cursor-pointer text-left',
+                      it.active ? 'bg-[#1f1f1f] text-white font-medium' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                    )}
+                  >
+                    {it.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -643,7 +955,7 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
 
       {/* Remove Objects */}
       <div
-        className="relative flex items-center w-full justify-center px-1"
+        className="group relative flex items-center w-full justify-center px-1"
         onMouseEnter={() => setHoveredKey('remove')}
         onMouseLeave={() => setHoveredKey((k) => (k === 'remove' ? null : k))}
       >
@@ -658,8 +970,78 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
             dangerouslySetInnerHTML={{ __html: TV_TOOLBAR_ICONS.remove || '' }}
           />
         </button>
-        <TvTooltip label="Remove Objects" show={hoveredKey === 'remove'} />
+        <TvHoverChevron
+          ariaLabel="Remove options"
+          onClick={(e) => {
+            e.stopPropagation();
+            refreshCounts();
+            setOpenUtilMenu((cur) => (cur === 'remove' ? null : 'remove'));
+          }}
+        />
+        <TvTooltip label="Remove Objects" show={hoveredKey === 'remove' && openUtilMenu !== 'remove'} />
+
+        {openUtilMenu === 'remove' && (
+          <div className="absolute left-[50px] bottom-0 z-50 min-w-[276px] rounded-[8px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.12)]">
+            <button type="button" onClick={() => removeDrawings(false)} className="flex w-full items-center rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer text-left">
+              Remove {counts.drawings} drawing{counts.drawings === 1 ? '' : 's'}
+            </button>
+            <button type="button" onClick={removeIndicators} className="flex w-full items-center rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer text-left">
+              Remove {counts.indicators} indicator{counts.indicators === 1 ? '' : 's'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { removeDrawings(false); removeIndicators(); }}
+              className="flex w-full items-center rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer text-left"
+            >
+              Remove {counts.drawings} drawing{counts.drawings === 1 ? '' : 's'} &amp; {counts.indicators} indicator{counts.indicators === 1 ? '' : 's'}
+            </button>
+            <div className="my-1.5 h-px bg-[#ebebeb]" />
+            <label className="flex items-center justify-between px-3 py-1.5 text-[14px] text-[#131722] cursor-pointer">
+              <span>Always remove locked drawings</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={alwaysRemoveLocked}
+                onClick={() => setAlwaysRemoveLocked((v) => !v)}
+                className={cn('relative h-5 w-9 rounded-full transition-colors', alwaysRemoveLocked ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}
+              >
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', alwaysRemoveLocked ? 'left-4.5' : 'left-0.5')} />
+              </button>
+            </label>
+          </div>
+        )}
       </div>
+
+      {/* Confirm to remove locked drawings modal */}
+      {confirmLockedOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/15" onClick={() => setConfirmLockedOpen(false)}>
+          <div className="w-[460px] max-w-[92vw] rounded-[16px] border border-[#e0e3eb] bg-white p-6 shadow-[0_12px_32px_rgba(0,0,0,0.16)]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between">
+              <h3 className="text-[20px] font-semibold text-[#131722]">Confirm to remove locked drawings</h3>
+              <button type="button" onClick={() => setConfirmLockedOpen(false)} className="text-[#787b86] hover:text-[#131722] text-xl leading-none cursor-pointer">×</button>
+            </div>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#131722]">
+              You have locked drawings on this symbol. Do you want to remove the locked drawings too?
+            </p>
+            <label className="mt-4 flex items-center gap-2.5 text-[14px] text-[#131722] cursor-pointer">
+              <input type="checkbox" checked={dontAskLocked} onChange={(e) => setDontAskLocked(e.target.checked)} className="size-4 accent-[#131722]" />
+              <span>Don&apos;t show again</span>
+            </label>
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button type="button" onClick={() => setConfirmLockedOpen(false)} className="h-[38px] rounded-[8px] border border-[#d1d4dc] bg-white px-4 text-[14px] font-medium text-[#131722] hover:bg-[#f5f5f5] cursor-pointer">
+                No, keep them
+              </button>
+              <button
+                type="button"
+                onClick={() => { setConfirmLockedOpen(false); removeDrawings(true); }}
+                className="h-[38px] rounded-[8px] bg-[#f23645] px-4 text-[14px] font-medium text-white hover:bg-[#dc2635] cursor-pointer"
+              >
+                Yes, remove them
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

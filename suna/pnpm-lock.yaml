@@ -1038,6 +1038,9 @@ importers:
       '@luxalgo/vela':
         specifier: file:..\..\..\vela
         version: file:../vela
+      '@luxalgo/vela-pinets':
+        specifier: ^0.3.8
+        version: 0.3.8(@luxalgo/vela@0.11.5)(pinets@0.13.2)
       '@next/third-parties':
         specifier: 16.4.2
         version: 16.4.2(next@16.4.6)(react@19.3.0)
@@ -1130,7 +1133,7 @@ importers:
         version: 5.103.0(react@19.3.0)
       '@tanstack/react-query-devtools':
         specifier: ^5.75.2
-        version: 5.103.0(@tanstack/react-query@5.103.0)(@types/react@19.2.18)(csstype@3.2.3)(react@19.3.0)
+        version: 5.103.0(@tanstack/react-query@5.103.0)(@types/react@19.2.18)(csstype@3.2.4)(react@19.3.0)
       '@tanstack/react-virtual':
         specifier: ^3.13.12
         version: 3.14.13(react-dom@19.3.0)(react@19.3.0)
@@ -1229,7 +1232,7 @@ importers:
         version: 35.3.1(react-dom@19.3.0)(react@19.3.0)
       blume:
         specifier: 1.5.3
-        version: 1.5.3(patch_hash=e2lihfsjc4kvtdhxezjuaintza)(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@20.19.43)(@types/react-dom@19.2.3)(@types/react@19.2.18)(csstype@3.2.3)(next@16.4.6)(preact@10.29.8)(prettier@3.9.7)(svelte@5.57.2)(vite@8.3.4)(vue@3.5.44)(yaml@2.9.1)
+        version: 1.5.3(patch_hash=e2lihfsjc4kvtdhxezjuaintza)(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@20.19.43)(@types/react-dom@19.2.3)(@types/react@19.2.18)(csstype@3.2.4)(next@16.4.6)(preact@10.29.8)(prettier@3.9.7)(svelte@5.57.2)(vite@8.3.4)(vue@3.5.44)(yaml@2.9.1)
       cannon-es:
         specifier: ^0.20.0
         version: 0.20.0
@@ -8037,6 +8040,16 @@ packages:
 
   /@lottiefiles/dotlottie-web@0.44.0:
     resolution: {integrity: sha512-IUWKVciDJI/BMWDWnh7j0Ngd0N8q9ySRAwm84aDqIE07qpmdZ7x1rkIpBaU1yHSNqNYHeh1Rxsl+LC3CY4f0KA==}
+    dev: false
+
+  /@luxalgo/vela-pinets@0.3.8(@luxalgo/vela@0.11.5)(pinets@0.13.2):
+    resolution: {integrity: sha512-bX+WmTOc7eYEUY9g73XkGmEEopG4Oi7+r1TxEglXPuGPAUI+2R/S6eXNv4sJ0Lh9Mo0aKwc+7gdXyWiTRpOW+g==}
+    peerDependencies:
+      '@luxalgo/vela': ^0.7.7 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
+      pinets: '>=0.13.0'
+    dependencies:
+      '@luxalgo/vela': file:../vela
+      pinets: 0.13.2
     dev: false
 
   /@luxalgo/vela-ui@0.4.7:
@@ -15277,7 +15290,7 @@ packages:
     dev: false
     optional: true
 
-  /@takumi-rs/core@2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0):
+  /@takumi-rs/core@2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0):
     resolution: {integrity: sha512-PGgLdS+A1xaxPhJtYy/d+k5GYw9MOcwcLMs2zT4RGNkw28FxN+WWHvR1+nnn34rdyD6sG6K2W+50oQZtQV1h/g==}
     engines: {node: '>=18'}
     peerDependencies:
@@ -15287,7 +15300,7 @@ packages:
         optional: true
     dependencies:
       '@takumi-rs/helpers': 2.14.0(preact@10.29.8)(react@19.3.0)
-      csstype: 3.2.3
+      csstype: 3.2.4
     optionalDependencies:
       '@takumi-rs/core-darwin-arm64': 2.14.0
       '@takumi-rs/core-darwin-x64': 2.14.0
@@ -15318,7 +15331,7 @@ packages:
       react: 19.3.0
     dev: false
 
-  /@takumi-rs/wasm@2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0):
+  /@takumi-rs/wasm@2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0):
     resolution: {integrity: sha512-ncaNPVl9CL47g5eOyQp1kMPzc0GsUDbQdxRURvNBzMpUC2u6ImeMwJN6ZXiu3tqfSVgYZP1aU0Ntkg+q1S2d4g==}
     engines: {node: '>=20.19'}
     peerDependencies:
@@ -15328,7 +15341,7 @@ packages:
         optional: true
     dependencies:
       '@takumi-rs/helpers': 2.14.0(preact@10.29.8)(react@19.3.0)
-      csstype: 3.2.3
+      csstype: 3.2.4
     transitivePeerDependencies:
       - preact
       - react
@@ -15344,7 +15357,7 @@ packages:
   /@tanstack/query-core@5.103.0:
     resolution: {integrity: sha512-PfafnHQHEu7mZDsSalxSW/EBxPgF77k3atIJeQbqbb1Z7DmK2mH6YLJyqrvbbDk5M6Ua/egs7LLEs04a8robxA==}
 
-  /@tanstack/query-devtools@5.103.0(csstype@3.2.3):
+  /@tanstack/query-devtools@5.103.0(csstype@3.2.4):
     resolution: {integrity: sha512-hY7rtU2MhElJ276fOgpgbXmTw6RHgdhRnW9NzhkiBRW0qZVystD4zlQjwavDeawtRUMPLAkuZVMHOpd33RZP5w==}
     dependencies:
       '@kobalte/core': 0.13.14(solid-js@1.9.15)
@@ -15354,7 +15367,7 @@ packages:
       '@tanstack/match-sorter-utils': 8.19.4
       '@tanstack/query-core': 5.103.0
       clsx: 2.1.1
-      goober: 2.1.19(csstype@3.2.3)
+      goober: 2.1.19(csstype@3.2.4)
       solid-js: 1.9.15
       solid-transition-group: 0.2.3(solid-js@1.9.15)
       superjson: 2.2.6
@@ -15362,14 +15375,14 @@ packages:
       - csstype
     dev: false
 
-  /@tanstack/react-query-devtools@5.103.0(@tanstack/react-query@5.103.0)(@types/react@19.2.18)(csstype@3.2.3)(react@19.3.0):
+  /@tanstack/react-query-devtools@5.103.0(@tanstack/react-query@5.103.0)(@types/react@19.2.18)(csstype@3.2.4)(react@19.3.0):
     resolution: {integrity: sha512-cLYjpCIGnEZw85cYoJxncoBLAHcvCcI83h1RE0wDpiXnW1kwtwKyl8UIvu6fxMIqW8/q8sCUdCvPoKqxCjrA0w==}
     peerDependencies:
       '@tanstack/react-query': ^5.103.0
       '@types/react': 19.2.18
       react: ^18 || ^19
     dependencies:
-      '@tanstack/query-devtools': 5.103.0(csstype@3.2.3)
+      '@tanstack/query-devtools': 5.103.0(csstype@3.2.4)
       '@tanstack/react-query': 5.103.0(react@19.3.0)
       '@types/react': 19.2.18
       react: 19.3.0
@@ -17256,7 +17269,7 @@ packages:
       '@vue/reactivity': 3.5.44
       '@vue/runtime-core': 3.5.44
       '@vue/shared': 3.5.44
-      csstype: 3.2.3
+      csstype: 3.2.4
     dev: false
 
   /@vue/server-renderer@3.5.44:
@@ -17852,6 +17865,13 @@ packages:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
     dependencies:
       acorn: 8.18.0
+
+  /acorn-walk@8.3.5:
+    resolution: {integrity: sha512-HEHNfbars9v4pgpW6SO1KSPkfoS0xVOM/9UzkJltjlsHZmJasxg8aXkuZa7SMf8vKGIBhpUsPluQSqhJFCqebw==}
+    engines: {node: '>=0.4.0'}
+    dependencies:
+      acorn: 8.19.0
+    dev: false
 
   /acorn@8.18.0:
     resolution: {integrity: sha512-lGq+9yr1/GuAWaVYIHRjvvySG5/4VfKIvC8EWxStPdcDh/Ka7FG3twP6v4d5BkravUilhIAsG4Qj83t02LWUPQ==}
@@ -18822,7 +18842,7 @@ packages:
     resolution: {integrity: sha512-XpNj6GDQzdfW+r2Wnn7xiSAd7TM3jzkxGXBGTtWKuSXv1xUV+azxAm8jdWZN06QTQk+2N2XB9jRDkvbmQmcRtg==}
     dev: true
 
-  /blume@1.5.3(patch_hash=e2lihfsjc4kvtdhxezjuaintza)(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@20.19.43)(@types/react-dom@19.2.3)(@types/react@19.2.18)(csstype@3.2.3)(next@16.4.6)(preact@10.29.8)(prettier@3.9.7)(svelte@5.57.2)(vite@8.3.4)(vue@3.5.44)(yaml@2.9.1):
+  /blume@1.5.3(patch_hash=e2lihfsjc4kvtdhxezjuaintza)(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@20.19.43)(@types/react-dom@19.2.3)(@types/react@19.2.18)(csstype@3.2.4)(next@16.4.6)(preact@10.29.8)(prettier@3.9.7)(svelte@5.57.2)(vite@8.3.4)(vue@3.5.44)(yaml@2.9.1):
     resolution: {integrity: sha512-8oaUwDtMcEWdCxnUmnPnw6SJol93EAavUq7ihFcr6ur2mCPcdkMjMzphM5Y3qIAexwy2J/bsQKRzAWKqHqIUSw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
@@ -18939,7 +18959,7 @@ packages:
       simple-icons: 13.21.0
       string-width: 8.2.2
       tailwindcss: 4.3.3
-      takumi-js: 2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0)
+      takumi-js: 2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0)
       tinyglobby: 0.2.17
       twoslash: 0.3.9(typescript@6.0.3)
       typescript: 6.0.3
@@ -23509,12 +23529,12 @@ packages:
       slash: 3.0.0
     dev: true
 
-  /goober@2.1.19(csstype@3.2.3):
+  /goober@2.1.19(csstype@3.2.4):
     resolution: {integrity: sha512-U7veizMqxyKlM58+Z5j2ngJBH/r9siDmxpvNxSw0PylF6WQvrASJEZrxh1hidRBJc2jqoBVSyOban5u8m+6Rxg==}
     peerDependencies:
       csstype: ^3.0.10
     dependencies:
-      csstype: 3.2.3
+      csstype: 3.2.4
     dev: false
 
   /good-listener@1.2.2:
@@ -28377,6 +28397,14 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  /pinets@0.13.2:
+    resolution: {integrity: sha512-DWaPZ7Hibg0kx2vJi5tpQq+F8P9Xi0yAJ1RzFkg/GcBUe9aCUL0z69eJyphJUHQyzxsaqoHUhG/bzxwXwoMfrA==}
+    dependencies:
+      acorn: 8.19.0
+      acorn-walk: 8.3.5
+      astring: 1.9.0
+    dev: false
+
   /pirates@4.0.7:
     resolution: {integrity: sha512-TfySrs/5nm8fQJDcBDuUng3VOUKsd7S+zqvbOTiGXHfxX4wK31ard+hoNuvkicM/2YFzlpDgABOevKSsB4G/FA==}
     engines: {node: '>= 6'}
@@ -32024,13 +32052,13 @@ packages:
   /tailwindcss@4.3.3:
     resolution: {integrity: sha512-gOhV3P7ufE62QDGg1zVaTgCR+EtPv92k2nIhVcVKcLmxT1sUBsQGhnZj175j+MqRt4zLF7ic+sCYjfhxMxj7YQ==}
 
-  /takumi-js@2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0):
+  /takumi-js@2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0):
     resolution: {integrity: sha512-dZHMrK9KI2T8uKjFa+tid3KK5HOlk8Nb08Uoq321Y6ISkUkZRFQ69acQUdFGeQjEinenzt1qAkXP/62AjmL7hg==}
     engines: {node: '>=20.19'}
     dependencies:
-      '@takumi-rs/core': 2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0)
+      '@takumi-rs/core': 2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0)
       '@takumi-rs/helpers': 2.14.0(preact@10.29.8)(react@19.3.0)
-      '@takumi-rs/wasm': 2.14.0(csstype@3.2.3)(preact@10.29.8)(react@19.3.0)
+      '@takumi-rs/wasm': 2.14.0(csstype@3.2.4)(preact@10.29.8)(react@19.3.0)
     transitivePeerDependencies:
       - csstype
       - preact

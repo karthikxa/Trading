@@ -1,10 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import type { Vela } from '@luxalgo/vela';
 import { TV_TOPBAR_ICONS } from './tvTopbarIcons';
 import { TV_STYLE_ICONS } from './tvStyleIcons';
 import TvIndicatorsModal from './TvIndicatorsModal';
+import TvCreateAlertModal from './TvCreateAlertModal';
+import TvReplayBar from './TvReplayBar';
+import TvBrokersModal from './TvBrokersModal';
+import { TV_LAYOUT_ROWS } from './tvLayoutIcons';
 import { cn } from '@/lib/utils';
 
 const TIMEFRAMES = [
@@ -78,6 +83,7 @@ export interface TvTopbarProps {
   chatOpen?: boolean;
   aiDrawCount?: number;
   getChart: () => Vela | null;
+  getWorkspace?: () => unknown;
   getContainer?: () => HTMLElement | null;
   onSymbolSelect: (sym: string) => void;
   onTimeframeSelect: (tf: string) => void;
@@ -94,6 +100,7 @@ export default function TvTopbar({
   chatOpen = true,
   aiDrawCount = 0,
   getChart,
+  getWorkspace,
   getContainer,
   onSymbolSelect,
   onTimeframeSelect,
@@ -103,7 +110,75 @@ export default function TvTopbar({
   onOpenSettings,
   onOpenSymbolSearch,
 }: TvTopbarProps) {
-  const [openMenu, setOpenMenu] = useState<'symbol' | 'tf' | 'style' | 'layout' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'symbol' | 'tf' | 'style' | 'layout' | 'grid' | 'alert' | 'replayScope' | 'trade' | null>(null);
+  const [brokersOpen, setBrokersOpen] = useState(false);
+  const [syncOpts, setSyncOpts] = useState({ Symbol: false, Interval: false, Crosshair: true, Time: false, 'Date range': false });
+  const [selectedGrid, setSelectedGrid] = useState('1-0');
+  const [replayScope, setReplayScope] = useState<'single' | 'all'>('single');
+  const [tfEditMode, setTfEditMode] = useState(false);
+  const [enabledTfs, setEnabledTfs] = useState<string[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem('tv_enabled_timeframes_v1') : null;
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggleTfEnabled = (id: string) => {
+    setEnabledTfs((prev) => {
+      const allIds = TF_GROUPS.flatMap((g) => g.items.map((x) => x.id));
+      const base = prev.length > 0 ? prev : allIds;
+      const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+      try {
+        window.localStorage.setItem('tv_enabled_timeframes_v1', JSON.stringify(next));
+      } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [alertPrompt, setAlertPrompt] = useState('');
+  const [dhanConnected, setDhanConnected] = useState(false);
+  const [dhanClientId, setDhanClientId] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const syncDhan = () => {
+      fetch('/api/dhan/auth/status', { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => {
+          if (!active) return;
+          setDhanConnected(Boolean(d?.connected));
+          setDhanClientId(d?.clientId || null);
+        })
+        .catch(() => {});
+    };
+    syncDhan();
+    window.addEventListener('dhan-token-updated', syncDhan);
+    return () => {
+      active = false;
+      window.removeEventListener('dhan-token-updated', syncDhan);
+    };
+  }, []);
+  useEffect(() => {
+    const open = () => {
+      setOpenMenu(null);
+      setAlertModalOpen(true);
+    };
+    const openBrokers = () => {
+      setOpenMenu(null);
+      setBrokersOpen(true);
+    };
+    window.addEventListener('tv-open-alert-modal', open);
+    window.addEventListener('tv-open-brokers-modal', openBrokers);
+    return () => {
+      window.removeEventListener('tv-open-alert-modal', open);
+      window.removeEventListener('tv-open-brokers-modal', openBrokers);
+    };
+  }, []);
+  const [autosave, setAutosave] = useState(true);
+  const [shareLayout, setShareLayout] = useState(false);
+  const [layoutName, setLayoutName] = useState('Unnamed');
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('Unnamed');
   const [searchText, setSearchText] = useState('');
   const [replayOn, setReplayOn] = useState(false);
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
@@ -192,12 +267,22 @@ export default function TvTopbar({
 
   const handleUndo = () => {
     const ch = getChart();
-    if (ch?.drawings.canUndo()) ch.drawings.undo();
+    if (!ch) return;
+    try {
+      if (ch.drawings.canUndo()) ch.drawings.undo();
+      setCanUndo(ch.drawings.canUndo());
+      setCanRedo(ch.drawings.canRedo());
+    } catch { /* ignore */ }
   };
 
   const handleRedo = () => {
     const ch = getChart();
-    if (ch?.drawings.canRedo()) ch.drawings.redo();
+    if (!ch) return;
+    try {
+      if (ch.drawings.canRedo()) ch.drawings.redo();
+      setCanUndo(ch.drawings.canUndo());
+      setCanRedo(ch.drawings.canRedo());
+    } catch { /* ignore */ }
   };
 
   const handleReplay = () => {
@@ -343,14 +428,31 @@ export default function TvTopbar({
           <span style={TV_TEXT_STYLE}>{tfLabel(timeframe)}</span>
         </button>
         {openMenu === 'tf' && (
-          <div className="absolute left-0 top-[42px] z-50 w-[332px] rounded-[16px] border border-[#e0e3eb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] p-4 shadow-2xl">
+          <div style={TV_TEXT_STYLE} className="absolute left-0 top-[42px] z-50 w-[332px] max-h-[calc(100vh-80px)] overflow-y-auto rounded-[16px] border border-[#e0e3eb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] p-4 shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[15px] font-semibold text-[#131722] dark:text-white">
-                Chart interval
+                {tfEditMode ? 'Edit list' : 'Chart interval'}
               </span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="text-[#787b86]">
-                <path d="M12 20h9M16.5 3.5a2.1 2.1 0 113 3L7 19l-4 1 1-4 12.5-12.5z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+              {tfEditMode ? (
+                <button
+                  type="button"
+                  onClick={() => setTfEditMode(false)}
+                  className="rounded-[8px] border border-[#2962ff] px-3 py-1 text-[13px] font-medium text-[#2962ff] hover:bg-[#2962ff]/5 cursor-pointer"
+                >
+                  Done
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  title="Edit list"
+                  onClick={() => setTfEditMode(true)}
+                  className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#787b86] hover:bg-[#f0f3fa] hover:text-[#131722] cursor-pointer"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 113 3L7 19l-4 1 1-4 12.5-12.5z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
             </div>
             <input
               autoFocus
@@ -372,40 +474,74 @@ export default function TvTopbar({
               }}
               placeholder="Search or add: 5m, 2h, 1D"
               style={TV_TEXT_STYLE}
-              className="mb-3.5 h-9 w-full rounded-[8px] border border-[#e0e3eb] dark:border-[#363a45] bg-[#f8f9fd] dark:bg-[#131722] px-3 text-[13px] outline-none placeholder:text-[#9c9c9c] focus:border-[#131722]"
+              className="mb-3.5 h-9 w-full rounded-[8px] border border-[#e0e3eb] dark:border-[#363a45] bg-[#f8f9fd] dark:bg-[#131722] px-3 text-[13px] outline-none placeholder:text-[#9c9c9c] focus:border-[#b2b5be]"
             />
             <div className="space-y-3.5">
               {TF_GROUPS.map((group) => {
                 const list = group.items.filter(
-                  (t) => !tfSearch.trim() || t.label.toLowerCase().includes(tfSearch.trim().toLowerCase()),
+                  (t) =>
+                    (!tfSearch.trim() || t.label.toLowerCase().includes(tfSearch.trim().toLowerCase())) &&
+                    (tfEditMode || enabledTfs.length === 0 || enabledTfs.includes(t.id)),
                 );
                 if (list.length === 0) return null;
                 return (
                   <div key={group.label}>
-                    <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
+                    <div className="mb-2 text-[11px] font-normal uppercase tracking-[0.04em] text-[#787b86]">
                       {group.label}
                     </div>
-                    <div className="grid grid-cols-4 gap-2">
-                      {list.map((tf) => (
-                        <button
-                          key={tf.id}
-                          type="button"
-                          style={TV_TEXT_STYLE}
-                          onClick={() => {
-                            handleTfPick(tf.id);
-                            setTfSearch('');
-                          }}
-                          className={cn(
-                            'flex h-[32px] items-center justify-center rounded-[8px] border text-[13px] font-medium transition-colors cursor-pointer',
-                            timeframe === tf.id
-                              ? 'border-[#131722] bg-[#131722] text-white dark:border-white dark:bg-white dark:text-[#131722]'
-                              : 'border-[#e0e3eb] dark:border-[#363a45] bg-white dark:bg-[#131722] text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
-                          )}
-                        >
-                          {tf.label}
-                        </button>
-                      ))}
-                    </div>
+                    {tfEditMode ? (
+                      <div className="flex flex-col gap-1">
+                        {list.map((tf) => {
+                          const checked = enabledTfs.length === 0 || enabledTfs.includes(tf.id);
+                          return (
+                            <button
+                              key={tf.id}
+                              type="button"
+                              onClick={() => toggleTfEnabled(tf.id)}
+                              className="flex w-full items-center gap-3 rounded-[6px] px-1 py-1.5 text-left text-[14px] font-normal text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                            >
+                              <span
+                                className={cn(
+                                  'flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border transition-colors',
+                                  checked
+                                    ? 'border-[#1f1f1f] bg-[#1f1f1f] text-white'
+                                    : 'border-[#b2b5be] bg-white',
+                                )}
+                              >
+                                {checked && (
+                                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M2.5 6.2 5 8.5l4.5-5" />
+                                  </svg>
+                                )}
+                              </span>
+                              <span>{tf.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-4 gap-2">
+                        {list.map((tf) => (
+                          <button
+                            key={tf.id}
+                            type="button"
+                            style={TV_TEXT_STYLE}
+                            onClick={() => {
+                              handleTfPick(tf.id);
+                              setTfSearch('');
+                            }}
+                            className={cn(
+                              'flex h-[34px] items-center justify-center rounded-[8px] border text-[13.5px] font-normal transition-colors cursor-pointer',
+                              timeframe === tf.id
+                                ? 'border-[#131722] bg-[#131722] text-white dark:border-white dark:bg-white dark:text-[#131722]'
+                                : 'border-[#e0e3eb] dark:border-[#363a45] bg-white dark:bg-[#131722] text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
+                            )}
+                          >
+                            {tf.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -519,13 +655,16 @@ export default function TvTopbar({
       <div className="mx-1 shrink-0" />
 
       {/* Group 5: Alert & Replay */}
-      <div className="flex items-center gap-1.5">
+      <div className="relative flex items-center gap-1.5">
         <button
           type="button"
           title="Create Alert"
           style={TV_TEXT_STYLE}
-          onClick={onToggleChat}
-          className="flex h-[38px] items-center gap-1 rounded-[4px] px-2 text-[14px] font-medium hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer whitespace-nowrap"
+          onClick={() => setOpenMenu((m) => (m === 'alert' ? null : 'alert'))}
+          className={cn(
+            'flex h-[38px] items-center gap-1 rounded-[4px] px-2 text-[14px] font-medium hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer whitespace-nowrap',
+            openMenu === 'alert' && 'bg-[#f0f3fa]',
+          )}
         >
           <span
             className="flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
@@ -534,24 +673,126 @@ export default function TvTopbar({
           <span style={TV_TEXT_STYLE}>Alert</span>
         </button>
 
-        <button
-          type="button"
-          title="Bar Replay"
-          style={TV_TEXT_STYLE}
-          onClick={handleReplay}
-          className={cn(
-            'my-auto flex h-[30px] items-center gap-1 rounded-[6px] px-2.5 text-[14px] font-medium transition-colors cursor-pointer whitespace-nowrap',
-            replayOn
-              ? 'bg-[#1f1f1f] text-white dark:bg-white dark:text-[#131722]'
-              : 'h-[38px] rounded-[4px] px-2 hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
+        {openMenu === 'alert' && (
+          <div
+            style={TV_TEXT_STYLE}
+            className="absolute left-0 top-[44px] z-50 w-[360px] rounded-[14px] border border-[#e0e3eb] bg-white p-4 shadow-[0_8px_28px_rgba(19,23,34,0.14)]"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#ebebeb]">
+              <div className="flex items-center gap-2 text-[15px] font-semibold text-[#131722]">
+                <span>AI alerts</span>
+                <span className="rounded bg-[#f0f3fa] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#787b86]">BETA</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setOpenMenu(null); setAlertModalOpen(true); }}
+                className="flex items-center gap-1 text-[14px] font-medium text-[#131722] hover:text-[#2962ff] cursor-pointer"
+              >
+                <span>Create manually</span>
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m6 3.5 4.5 4.5L6 12.5" />
+                </svg>
+              </button>
+            </div>
+            <div className="py-2.5 flex flex-col gap-1">
+              {['Alert on Trendline', 'Alert on Fib retracement', 'RSI crosses 30'].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => { setOpenMenu(null); setAlertModalOpen(true); }}
+                  className="flex w-full items-center gap-3 rounded-[8px] px-2.5 py-2.5 text-[14.5px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer text-left"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" className="shrink-0 text-[#131722]">
+                    <path d="M12 3l1.6 5.2L19 10l-5.4 1.8L12 17l-1.6-5.2L5 10l5.4-1.8L12 3z" />
+                    <path d="M19 15l.7 2.3L22 18l-2.3.7L19 21l-.7-2.3L16 18l2.3-.7L19 15z" />
+                  </svg>
+                  <span>{preset}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-1 flex items-center gap-2 rounded-[10px] border border-[#d1d4dc] px-3.5 py-2.5 focus-within:border-[#b2b5be]">
+              <input
+                type="text"
+                value={alertPrompt}
+                onChange={(e) => setAlertPrompt(e.target.value)}
+                placeholder="Alert me when..."
+                className="flex-1 bg-transparent text-[14px] text-[#131722] placeholder:text-[#9ea2ae] outline-none"
+                onKeyDown={(e) => { if (e.key === 'Enter') { setOpenMenu(null); setAlertModalOpen(true); } }}
+              />
+              <button
+                type="button"
+                onClick={() => { setOpenMenu(null); setAlertModalOpen(true); }}
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors cursor-pointer',
+                  alertPrompt.trim()
+                    ? 'bg-[#1f1f1f] text-white hover:bg-[#000000]'
+                    : 'bg-[#f0f3fa] text-[#787b86] hover:bg-[#e0e3eb]',
+                )}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 8h10M9 4l4 4-4 4" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="relative flex items-center">
+          <button
+            type="button"
+            title="Bar Replay"
+            style={TV_TEXT_STYLE}
+            onClick={handleReplay}
+            className={cn(
+              'my-auto flex items-center gap-1 font-medium transition-colors cursor-pointer whitespace-nowrap',
+              replayOn
+                ? 'h-[32px] rounded-l-[6px] bg-[#1f1f1f] px-2.5 text-[14px] text-white dark:bg-white dark:text-[#131722]'
+                : 'h-[38px] rounded-[4px] px-2 text-[14px] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39]',
+            )}
+          >
+            <span
+              className="flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
+              dangerouslySetInnerHTML={{ __html: TV_TOPBAR_ICONS.replay || '' }}
+            />
+            <span style={TV_TEXT_STYLE}>Replay</span>
+          </button>
+          {replayOn && (
+            <button
+              type="button"
+              title="Replay scope"
+              onClick={() => setOpenMenu((m) => (m === 'replayScope' ? null : 'replayScope'))}
+              className="my-auto flex h-[32px] w-[24px] items-center justify-center rounded-r-[6px] bg-[#f0f0f0] text-[#131722] hover:bg-[#e5e5e5] cursor-pointer"
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className={openMenu === 'replayScope' ? 'rotate-180 transition-transform' : 'transition-transform'}>
+                <path d="M2.5 4.5L6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           )}
-        >
-          <span
-            className="flex items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
-            dangerouslySetInnerHTML={{ __html: TV_TOPBAR_ICONS.replay || '' }}
-          />
-          <span style={TV_TEXT_STYLE}>Replay</span>
-        </button>
+          {openMenu === 'replayScope' && (
+            <div style={TV_TEXT_STYLE} className="absolute right-0 top-[42px] z-50 min-w-[160px] overflow-hidden rounded-[10px] border border-[#e0e3eb] bg-white py-1.5 shadow-[0_6px_24px_rgba(19,23,34,0.14)]">
+              <button
+                type="button"
+                onClick={() => { setReplayScope('single'); setOpenMenu(null); }}
+                className={cn(
+                  'flex w-full px-4 py-2 text-[14px] cursor-pointer',
+                  replayScope === 'single' ? 'bg-[#1f1f1f] text-white' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                )}
+              >
+                Single chart
+              </button>
+              <button
+                type="button"
+                onClick={() => { setReplayScope('all'); setOpenMenu(null); }}
+                className={cn(
+                  'flex w-full px-4 py-2 text-[14px] cursor-pointer',
+                  replayScope === 'all' ? 'bg-[#1f1f1f] text-white' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                )}
+              >
+                All charts
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="mx-1 shrink-0" />
@@ -592,47 +833,288 @@ export default function TvTopbar({
       <div className="relative flex items-center gap-1">
         <button
           type="button"
-          title="Layout"
-          style={TV_TEXT_STYLE}
-          onClick={() => setOpenMenu((m) => (m === 'layout' ? null : 'layout'))}
-          className="flex h-[38px] items-center gap-1.5 rounded-[4px] px-2 text-[14px] font-medium hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer"
+          title="Select layout"
+          onClick={() => setOpenMenu((m) => (m === 'grid' ? null : 'grid'))}
+          className={cn(
+            'flex h-[38px] w-[34px] items-center justify-center rounded-[4px] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer',
+            openMenu === 'grid' && 'bg-[#f0f0f0]',
+          )}
         >
           <span
             className="flex items-center justify-center [&_svg]:w-[20px] [&_svg]:h-[20px]"
             dangerouslySetInnerHTML={{ __html: TV_TOPBAR_ICONS.layout || '' }}
           />
-          <span style={TV_TEXT_STYLE}>Unnamed</span>
+        </button>
+        <button
+          type="button"
+          title="Layout"
+          style={TV_TEXT_STYLE}
+          onClick={() => setOpenMenu((m) => (m === 'layout' ? null : 'layout'))}
+          className="flex h-[38px] items-center gap-1 rounded-[4px] px-1.5 text-[14px] font-medium hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer"
+        >
+          <span style={TV_TEXT_STYLE}>{layoutName}</span>
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" className="opacity-85">
             <path d="M3 4.5l3 3 3-3" />
           </svg>
         </button>
 
-        {openMenu === 'layout' && (
-          <div className="absolute right-[120px] top-[40px] z-50 min-w-[170px] rounded-lg border border-[#e0e3eb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] py-1 shadow-xl">
+        {openMenu === 'grid' && (
+          <div
+            style={TV_TEXT_STYLE}
+            className="fixed right-2 top-[48px] z-[120] w-[392px] max-h-[calc(100vh-56px)] overflow-y-auto rounded-[12px] border border-[#e0e3eb] bg-white px-3.5 py-2.5 shadow-[0_8px_28px_rgba(19,23,34,0.14)]"
+          >
+            <div className="divide-y divide-[#f0f0f0] border-b border-[#ebebeb]">
+              {TV_LAYOUT_ROWS.map((row) => (
+                <div key={row.n} className="flex items-center gap-2 py-1.5">
+                  <span className="w-5 shrink-0 text-[12px] text-[#787b86] tabular-nums">{row.n}</span>
+                  <div className="flex items-center gap-1">
+                    {row.svgs.map((svg, idx) => {
+                      const id = `${row.n}-${idx}`;
+                      const active = selectedGrid === id;
+                      const applyLayout = () => {
+                        setSelectedGrid(id);
+                        setOpenMenu(null);
+                        const ws = getWorkspace?.() as {
+                          setLayout?: (def: Record<string, unknown>) => void;
+                        } | null;
+                        if (!ws?.setLayout) return;
+                        const n = row.n;
+                        const makeCells = (count: number) =>
+                          Array.from({ length: count }, (_, i) => ({ id: `c${i + 1}` }));
+                        const makeGrid = (r: number, c: number) => ({
+                          id: `${r}x${c}`,
+                          label: `${n} charts`,
+                          cols: Array(c).fill(1),
+                          rows: Array(r).fill(1),
+                          cells: makeCells(r * c),
+                        });
+                        const presets: Record<string, Record<string, unknown>> = {
+                          '1-0': { id: '1', label: '1 chart', cols: [1], rows: [1], cells: makeCells(1) },
+                          '2-0': makeGrid(1, 2),
+                          '2-1': makeGrid(2, 1),
+                          '3-0': makeGrid(1, 3),
+                          '3-1': makeGrid(3, 1),
+                          '3-2': { id: '3-l', label: '3 charts', cols: [1, 1], rows: [1, 1], areas: ['c1 c2', 'c1 c3'], cells: [{ id: 'c1', area: 'c1' }, { id: 'c2', area: 'c2' }, { id: 'c3', area: 'c3' }] },
+                          '3-3': { id: '3-r', label: '3 charts', cols: [1, 1], rows: [1, 1], areas: ['c1 c3', 'c2 c3'], cells: [{ id: 'c1', area: 'c1' }, { id: 'c2', area: 'c2' }, { id: 'c3', area: 'c3' }] },
+                          '3-4': { id: '3-t', label: '3 charts', cols: [1, 1], rows: [1, 1], areas: ['c1 c1', 'c2 c3'], cells: [{ id: 'c1', area: 'c1' }, { id: 'c2', area: 'c2' }, { id: 'c3', area: 'c3' }] },
+                          '3-5': { id: '3-b', label: '3 charts', cols: [1, 1], rows: [1, 1], areas: ['c1 c2', 'c3 c3'], cells: [{ id: 'c1', area: 'c1' }, { id: 'c2', area: 'c2' }, { id: 'c3', area: 'c3' }] },
+                          '4-0': makeGrid(2, 2),
+                          '4-1': makeGrid(4, 1),
+                          '4-2': makeGrid(1, 4),
+                          '5-1': makeGrid(1, 5),
+                          '5-2': makeGrid(5, 1),
+                          '6-0': makeGrid(2, 3),
+                          '6-1': makeGrid(1, 6),
+                          '6-2': makeGrid(6, 1),
+                          '6-3': makeGrid(3, 2),
+                          '8-0': makeGrid(2, 4),
+                          '8-1': makeGrid(4, 2),
+                          '8-2': makeGrid(1, 8),
+                          '8-3': makeGrid(8, 1),
+                          '9-0': makeGrid(3, 3),
+                          '10-0': makeGrid(2, 5),
+                          '12-0': makeGrid(2, 6),
+                          '12-1': makeGrid(3, 4),
+                          '14-0': makeGrid(2, 7),
+                          '16-0': makeGrid(2, 8),
+                          '16-1': makeGrid(4, 4),
+                        };
+                        const cols = Math.ceil(Math.sqrt(n));
+                        const rows = Math.ceil(n / cols);
+                        try {
+                          ws.setLayout(presets[id] ?? makeGrid(rows, cols));
+                        } catch { /* ignore */ }
+                      };
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={applyLayout}
+                          className={cn(
+                            'flex h-[26px] w-[28px] shrink-0 items-center justify-center rounded-[5px] transition-colors cursor-pointer [&_svg]:h-[19px] [&_svg]:w-[21px]',
+                            active ? 'bg-[#1f1f1f] text-white' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                          )}
+                          dangerouslySetInnerHTML={{ __html: svg }}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="pt-2.5">
+              <div className="px-1 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
+                Sync in layout
+              </div>
+              <div className="space-y-1.5">
+                {(['Symbol', 'Interval', 'Crosshair', 'Time', 'Date range'] as const).map((lbl) => {
+                  const on = syncOpts[lbl];
+                  return (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => setSyncOpts((prev) => ({ ...prev, [lbl]: !prev[lbl] }))}
+                      className="flex w-full items-center justify-between px-1 py-1 text-[13.5px] text-[#131722] cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span>{lbl}</span>
+                        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#b2b5be]/60 text-[10px] font-bold text-white">i</span>
+                      </span>
+                      <span className={cn('inline-flex h-5 w-9 items-center rounded-full p-0.5 transition-colors', on ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}>
+                        <span className={cn('h-4 w-4 rounded-full bg-white transition-transform', on ? 'translate-x-4' : '')} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Trade ⌄ split pill button */}
+        <div className="relative mx-1 flex items-center">
+          <div className="flex h-[32px] items-center overflow-hidden rounded-full border border-[#e0e3eb] bg-white">
             <button
               type="button"
-              style={TV_TEXT_STYLE}
-              onClick={() => {
-                onClearAi?.();
-                setOpenMenu(null);
-              }}
-              className="flex w-full items-center justify-between px-3 py-1.5 text-[13px] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+              onClick={() => document.querySelector<HTMLElement>('[data-tv-quick-trade="buy"]')?.click()}
+              className="flex h-full items-center gap-1.5 px-2.5 text-[13.5px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
             >
-              <span style={TV_TEXT_STYLE}>Clear AI Drawings</span>
-              {aiDrawCount > 0 && <span className="text-[11px] text-[#787b86]">{aiDrawCount}</span>}
+              <img
+                src={dhanConnected ? '/logos/dhan.svg' : '/favicon.svg'}
+                alt={dhanConnected ? 'Dhan' : 'Zed'}
+                title={dhanConnected ? (dhanClientId ? `Dhan connected (${dhanClientId})` : 'Dhan connected') : 'Trade'}
+                className="h-5 w-5 rounded-full object-contain shrink-0"
+              />
+              <span>Trade</span>
             </button>
             <button
               type="button"
+              title="Trading options"
+              onClick={() => setOpenMenu((m) => (m === 'trade' ? null : 'trade'))}
+              className={cn(
+                'flex h-full w-[26px] items-center justify-center border-l border-[#ebebeb] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer',
+                openMenu === 'trade' && 'bg-[#f0f0f0]',
+              )}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" className={openMenu === 'trade' ? 'rotate-180 transition-transform' : 'transition-transform'}>
+                <path d="M2.5 4.5L6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+
+          {openMenu === 'trade' && (
+            <div
               style={TV_TEXT_STYLE}
+              className="fixed right-2 top-[48px] z-[120] min-w-[290px] overflow-hidden rounded-[12px] border border-[#e0e3eb] bg-white py-2 shadow-[0_8px_28px_rgba(19,23,34,0.14)]"
+            >
+              <button
+                type="button"
+                onClick={() => { setOpenMenu(null); onOpenSettings?.(); }}
+                className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-2 text-[14px] font-normal leading-[18px] text-[#000000] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor" className="shrink-0">
+                  <path fillRule="evenodd" d="M18 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                  <path fillRule="evenodd" d="M8.5 5h11l5 9-5 9h-11l-5-9 5-9Zm-3.86 9L9.1 6h9.82l4.45 8-4.45 8H9.1l-4.45-8Z" />
+                </svg>
+                <span>Trading settings…</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setOpenMenu(null); setBrokersOpen(true); }}
+                className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-2 text-[14px] font-normal leading-[18px] text-[#000000] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor" className="shrink-0">
+                  <path d="M5 7.5C5 6.67 5.67 6 6.5 6h4.2l2 2h8.8c.83 0 1.5.67 1.5 1.5v10c0 .83-.67 1.5-1.5 1.5h-15A1.5 1.5 0 0 1 5 19.5v-12ZM6.5 7a.5.5 0 0 0-.5.5V11h16V9.5a.5.5 0 0 0-.5-.5h-9.2l-2-2H6.5ZM22 12H6v7.5c0 .28.22.5.5.5h15a.5.5 0 0 0 .5-.5V12Z" />
+                </svg>
+                <span>Connect another broker…</span>
+              </button>
+              <div className="my-1 h-px bg-[#f0f0f0]" />
+              <Link
+                href="/projects/trading/admin/connectors"
+                onClick={() => setOpenMenu(null)}
+                className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-2 text-[14px] font-normal leading-[18px] text-[#000000] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0">
+                  <path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5.03" strokeLinecap="round" />
+                  <path d="M14 11a5 5 0 0 0-7.07 0L4.81 13.1a5 5 0 1 0 7.07 7.07l1.22-1.22" strokeLinecap="round" />
+                </svg>
+                <span>Dhan</span>
+                <span
+                  className={cn(
+                    'ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium',
+                    dhanConnected ? 'bg-[#089981]/12 text-[#089981]' : 'bg-[#f0f3fa] text-[#787b86]',
+                  )}
+                >
+                  {dhanConnected ? 'Connected' : 'Connect'}
+                </span>
+              </Link>
+              <Link
+                href="/projects/trading/admin/connectors"
+                onClick={() => setOpenMenu(null)}
+                className="flex w-full items-center gap-3 whitespace-nowrap px-4 py-2 text-[14px] font-normal leading-[18px] text-[#000000] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 ml-1">
+                  <path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5.03" strokeLinecap="round" />
+                  <path d="M14 11a5 5 0 0 0-7.07 0L4.81 13.1a5 5 0 1 0 7.07 7.07l1.22-1.22" strokeLinecap="round" />
+                </svg>
+                <span>Manage connectors…</span>
+              </Link>
+            </div>
+          )}
+        </div>
+
+        {openMenu === 'layout' && (
+          <div
+            style={TV_TEXT_STYLE}
+            className="absolute right-[44px] top-[42px] z-50 w-[264px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
+          >
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#9ea2ae] hover:bg-[#f0f3fa] cursor-pointer">
+              <span>Save layout</span>
+              <span className="text-[12px]">Ctrl + S</span>
+            </button>
+            <div className="flex items-center justify-between px-3 py-2 text-[14px] text-[#131722]">
+              <span>Autosave</span>
+              <button type="button" onClick={() => setAutosave((v) => !v)} className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', autosave ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', autosave ? 'left-4.5' : 'left-0.5')} />
+              </button>
+            </div>
+            <div className="flex items-center justify-between px-3 py-2 text-[14px] text-[#131722]">
+              <span>Share layout</span>
+              <button type="button" onClick={() => setShareLayout((v) => !v)} className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', shareLayout ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}>
+                <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', shareLayout ? 'left-4.5' : 'left-0.5')} />
+              </button>
+            </div>
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+              <span>Make a copy...</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
-                const ch = getChart();
-                ch?.drawings.clear();
-                onClearAi?.();
+                setRenameDraft(layoutName);
+                setRenameOpen(true);
                 setOpenMenu(null);
               }}
-              className="flex w-full items-center px-3 py-1.5 text-[13px] text-rose-600 hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+              className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
             >
-              <span style={TV_TEXT_STYLE}>Remove All Drawings</span>
+              <span>Rename...</span>
+            </button>
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+              <span>Download chart data...</span>
+            </button>
+            <div className="my-1 h-px bg-[#ebebeb]" />
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+              <span>+ Create new layout...</span>
+            </button>
+            <div className="my-1 h-px bg-[#ebebeb]" />
+            <div className="px-3 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-[#787b86]">RECENTLY USED</div>
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full flex-col rounded-[8px] bg-[#1f1f1f] px-3 py-2 text-left text-white cursor-pointer">
+              <span className="text-[14px] font-semibold">{layoutName}</span>
+              <span className="text-[12px] text-white/75">{symbol}, {timeframe}</span>
+            </button>
+            <div className="my-1 h-px bg-[#ebebeb]" />
+            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+              <span>Open layout...</span>
+              <span className="text-[12px] text-[#787b86]">Dot</span>
             </button>
           </div>
         )}
@@ -652,12 +1134,13 @@ export default function TvTopbar({
         {onToggleFullscreen && (
           <button
             type="button"
-            title="Fullscreen"
+            title="Full screen mode (Shift+F)"
+            aria-label="Full screen mode"
             onClick={onToggleFullscreen}
             className="flex h-[38px] w-[38px] items-center justify-center rounded-[4px] hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] transition-colors cursor-pointer"
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3" />
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28">
+              <path fill="currentColor" d="M4 4h6v1H5v5H4V4zm10 0h6v6h-1V5h-5V4zM4 14h1v5h5v1H4v-6zm16 0h1v6h-6v-1h5v-5z" />
             </svg>
           </button>
         )}
@@ -684,6 +1167,98 @@ export default function TvTopbar({
         getChart={getChart}
         onClose={() => setIndicatorsOpen(false)}
       />
+      <TvCreateAlertModal
+        open={alertModalOpen}
+        symbol={symbol}
+        onClose={() => setAlertModalOpen(false)}
+      />
+      <TvReplayBar
+        open={replayOn}
+        timeframeLabel={tfLabel(timeframe)}
+        getChart={getChart}
+        onClose={() => setReplayOn(false)}
+      />
+      <TvBrokersModal
+        open={brokersOpen}
+        onClose={() => setBrokersOpen(false)}
+        onSelectPaper={() => document.querySelector<HTMLElement>('[data-tv-quick-trade="buy"]')?.click()}
+        onSelectReplay={() => handleReplay()}
+        onConnectBroker={() => {
+          window.location.href = '/projects/trading/admin/connectors';
+        }}
+      />
+
+      {renameOpen && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setRenameOpen(false);
+          }}
+          className="fixed inset-0 z-[280] flex items-center justify-center bg-transparent p-4"
+        >
+          <div
+            style={{
+              ...TV_TEXT_STYLE,
+              boxShadow: '0 12px 40px rgba(19, 23, 34, 0.18), 0 0 0 1px rgba(0,0,0,0.04)',
+            }}
+            className="relative w-[460px] max-w-full rounded-[20px] bg-white p-6 text-[#131722]"
+          >
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setRenameOpen(false)}
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                <path d="M4 4l10 10M14 4L4 14" strokeLinecap="round" />
+              </svg>
+            </button>
+            <h3 className="text-[20px] font-semibold text-[#000000]">Rename chart layout</h3>
+            <label className="mt-4 block text-[13px] text-[#787b86]">New layout name</label>
+            <div className="mt-1.5 flex h-[40px] items-center gap-2 rounded-[8px] border border-[#2962ff] px-3 ring-1 ring-[#2962ff]">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-[#434651]">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M8.5 14.5c1 1.5 2.2 2 3.5 2s2.5-.5 3.5-2" strokeLinecap="round" />
+                <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
+                <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              <input
+                autoFocus
+                type="text"
+                value={renameDraft}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setRenameOpen(false);
+                  if (e.key === 'Enter' && renameDraft.trim()) {
+                    setLayoutName(renameDraft.trim());
+                    setRenameOpen(false);
+                  }
+                }}
+                className="flex-1 bg-transparent text-[14.5px] text-[#000000] outline-none"
+              />
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRenameOpen(false)}
+                className="h-[36px] rounded-[8px] border border-[#e0e3eb] px-4 text-[14px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (renameDraft.trim()) setLayoutName(renameDraft.trim());
+                  setRenameOpen(false);
+                }}
+                className="h-[36px] rounded-[8px] bg-[#1f1f1f] px-5 text-[14px] font-medium text-white hover:bg-[#000000] cursor-pointer"
+              >
+                Rename
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
