@@ -9,6 +9,8 @@ node_modules/
 .next/
 out/
 dist/
+!vendor/vela/dist/
+!vendor/vela/dist/**
 build/
 *.tsbuildinfo
 

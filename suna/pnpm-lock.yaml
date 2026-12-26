@@ -1036,8 +1036,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0(next@16.4.6)(react@19.3.0)
       '@luxalgo/vela':
-        specifier: file:..\..\..\vela
-        version: file:../vela
+        specifier: file:../../vendor/vela
+        version: file:vendor/vela
       '@luxalgo/vela-pinets':
         specifier: ^0.3.8
         version: 0.3.8(@luxalgo/vela@0.11.5)(pinets@0.13.2)
@@ -8048,7 +8048,7 @@ packages:
       '@luxalgo/vela': ^0.7.7 || ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0
       pinets: '>=0.13.0'
     dependencies:
-      '@luxalgo/vela': file:../vela
+      '@luxalgo/vela': file:vendor/vela
       pinets: 0.13.2
     dev: false
 
@@ -34217,8 +34217,8 @@ packages:
   /zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
-  file:../vela:
-    resolution: {directory: ../vela, type: directory}
+  file:vendor/vela:
+    resolution: {directory: vendor/vela, type: directory}
     name: '@luxalgo/vela'
     dependencies:
       '@luxalgo/vela-ui': 0.4.7

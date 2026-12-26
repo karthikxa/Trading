@@ -53,7 +53,7 @@
     "@kortix/ui": "workspace:*",
     "@lezer/highlight": "1.2.3",
     "@logtail/next": "^0.4.0",
-    "@luxalgo/vela": "file:..\\..\\..\\vela",
+    "@luxalgo/vela": "file:../../vendor/vela",
     "@luxalgo/vela-pinets": "^0.3.8",
     "@next/third-parties": "16.4.2",
     "@openuidev/lang-core": "0.3.1",
