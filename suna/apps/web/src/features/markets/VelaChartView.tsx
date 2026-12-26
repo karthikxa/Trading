@@ -17,6 +17,7 @@ import TvObjectTreeDrawer from './TvObjectTreeDrawer';
 import TvSymbolSearchModal from './TvSymbolSearchModal';
 import TvChartContextMenu from './TvChartContextMenu';
 import TvPriceAxisPlus from './TvPriceAxisPlus';
+import TvPositionLines from './TvPositionLines';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
 import { Textarea } from '@kortix-components/textarea';
@@ -541,6 +542,21 @@ export default function VelaChartView({
     });
 
     wsRef.current = ws;
+    // Remove legacy static order hline drawings created before TvPositionLines.
+    window.setTimeout(() => {
+      try {
+        const dw = ws.chart.drawings as unknown as {
+          all?: () => Array<{ id?: string; type?: string; text?: { value?: string } }>;
+          remove?: (id: string) => void;
+        };
+        const legacyRe = /^(BUY|SELL)\s+[\d.,]+\s+(Market|Limit|Stop)$|^(TP|SL)\s+[+-][\d.,]+\s+USD$/;
+        for (const item of dw.all?.() ?? []) {
+          if (item.id && item.type === 'hline' && legacyRe.test((item.text?.value ?? '').trim())) {
+            dw.remove?.(item.id);
+          }
+        }
+      } catch { /* ignore */ }
+    }, 600);
     try {
       (ws.chart as unknown as { registerEngine?: (lang: string, engine: unknown) => void }).registerEngine?.(
         'pine',
@@ -1346,6 +1362,24 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
                 onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
               />
             )}
+            <TvPositionLines
+              symbol={activeSymbol}
+              container={chartBoxRef.current}
+              getPriceToY={() => priceToYRef.current}
+              getPriceScale={() => priceScaleRef.current}
+              getLastPrice={() => {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    visibleBars?: () => Array<{ close: number; time: number }>;
+                    bars?: () => Array<{ close: number; time: number }>;
+                  } | undefined;
+                  const bars = ch?.visibleBars?.() ?? ch?.bars?.() ?? [];
+                  return bars.length > 0 ? bars[bars.length - 1].close : null;
+                } catch {
+                  return null;
+                }
+              }}
+            />
             <TvPriceAxisPlus
               symbol={activeSymbol}
               container={chartBoxRef.current}

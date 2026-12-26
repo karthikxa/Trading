@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Vela } from '@luxalgo/vela';
 import type { PriceScaleSnap } from './TvQuickTradeBar';
 import TvSymbolIcon from './TvSymbolIcon';
+import { addPaperPosition } from './TvPositionLines';
 import { cn } from '@/lib/utils';
 
 const PAPER_BALANCE = 100_000;
@@ -353,54 +354,17 @@ export default function TvOrderTicket({
   };
 
   const handlePlaceOrder = () => {
-    const ch = getChart();
-    if (ch && effectiveEntry !== null) {
-      ch.drawings.add('hline', {
-        anchors: [{ time: Date.now(), price: effectiveEntry }],
-        style: { lineColor: accentColor, lineWidth: 1, lineStyle: 'dashed', priceLabels: true },
-        text: {
-          value: `${side} ${qtyText} ${orderType}`,
-          color: accentColor,
-          size: 'small',
-          hAlign: 'right',
-          vAlign: 'center',
-          bold: true,
-          place: 'end',
-          side: 'above',
-        },
+    if (effectiveEntry !== null && units > 0) {
+      addPaperPosition({
+        symbol,
+        side,
+        qty: units,
+        entryPrice: effectiveEntry,
+        slPrice: slOn && slTargetPrice !== null ? slTargetPrice : null,
+        tpPrice: tpOn && tpTargetPrice !== null ? tpTargetPrice : null,
+        orderType,
+        currency: 'USD',
       });
-      if (tpOn && tpTargetPrice !== null) {
-        ch.drawings.add('hline', {
-          anchors: [{ time: Date.now(), price: tpTargetPrice }],
-          style: { lineColor: '#089981', lineWidth: 1, lineStyle: 'dashed', priceLabels: true },
-          text: {
-            value: `TP +${tpUsd.toFixed(2)} USD`,
-            color: '#089981',
-            size: 'small',
-            hAlign: 'right',
-            vAlign: 'center',
-            bold: true,
-            place: 'end',
-            side: 'above',
-          },
-        });
-      }
-      if (slOn && slTargetPrice !== null) {
-        ch.drawings.add('hline', {
-          anchors: [{ time: Date.now(), price: slTargetPrice }],
-          style: { lineColor: '#f23645', lineWidth: 1, lineStyle: 'dashed', priceLabels: true },
-          text: {
-            value: `SL -${slUsd.toFixed(2)} USD`,
-            color: '#f23645',
-            size: 'small',
-            hAlign: 'right',
-            vAlign: 'center',
-            bold: true,
-            place: 'end',
-            side: 'above',
-          },
-        });
-      }
     }
     onSubmit?.(`${side} ${qtyText} ${symbol} ${orderType} @ ${fmt(effectiveEntry)}`);
     onClose();
