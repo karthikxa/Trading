@@ -121,18 +121,6 @@ Visit `http://localhost:3000` to open the terminal.
 
 ---
 
-## 🔄 FreeLLMAPI Server Keep-Alive Cron
-
-The upstream LLM server is deployed at `https://server-llm-1.onrender.com`. On Render's free tier, web services spin down after 15 minutes of inactivity.
-
-- **Keep-Alive Ping Endpoint**:
-  ```http
-  GET https://server-llm-1.onrender.com/health
-  ```
-- **Recommended Cron Schedule**: Ping every **10 to 14 minutes** via [cron-job.org](https://cron-job.org) or UptimeRobot to keep the model router always warm.
-
----
-
 ## 📝 License
 
 Distributed under the MIT License. See [LICENSE](./LICENSE) for details.
