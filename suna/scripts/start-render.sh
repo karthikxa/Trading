@@ -20,7 +20,7 @@ export PORT="${PORT:-10000}"
 export HOSTNAME=0.0.0.0
 export MALLOC_ARENA_MAX=2
 export UV_THREADPOOL_SIZE=2
-export NODE_OPTIONS="--max-old-space-size=256 --optimize-for-size"
+export NODE_OPTIONS="--max-old-space-size=256"
 
 # Start Next.js immediately so Render's port scan detects $PORT right away.
-exec node "$STANDALONE_SERVER"
+exec node --optimize-for-size "$STANDALONE_SERVER"
