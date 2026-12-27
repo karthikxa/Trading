@@ -7,6 +7,46 @@ import TvOrderTicket from './TvOrderTicket';
 import TvSymbolIcon from './TvSymbolIcon';
 import { cn } from '@/lib/utils';
 
+function isMarketOpen(exchange: string): boolean {
+  const ex = exchange.toUpperCase();
+  if (ex === 'BINANCE' || ex === 'CRYPTO' || ex === 'COINBASE' || ex === 'BYBIT' || ex === 'OKX') {
+    return true;
+  }
+  const now = new Date();
+  const partsIn = (tz: string) => {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const get = (t: string) => fmt.find((p) => p.type === t)?.value ?? '';
+    return {
+      day: get('weekday'),
+      mins: Number(get('hour')) * 60 + Number(get('minute')),
+    };
+  };
+  if (ex === 'NSE' || ex === 'BSE') {
+    const { day, mins } = partsIn('Asia/Kolkata');
+    return !['Sat', 'Sun'].includes(day) && mins >= 9 * 60 + 15 && mins < 15 * 60 + 30;
+  }
+  if (ex === 'MCX') {
+    const { day, mins } = partsIn('Asia/Kolkata');
+    return !['Sat', 'Sun'].includes(day) && mins >= 9 * 60 && mins < 23 * 60 + 30;
+  }
+  if (ex === 'FX_IDC' || ex === 'FX' || ex === 'OANDA' || ex === 'FOREXCOM') {
+    const { day, mins } = partsIn('America/New_York');
+    if (day === 'Sat') return false;
+    if (day === 'Sun') return mins >= 17 * 60;
+    if (day === 'Fri') return mins < 17 * 60;
+    return true;
+  }
+  // US / default equities & indices (regular session 09:30–16:00 ET)
+  const { day, mins } = partsIn('America/New_York');
+  return !['Sat', 'Sun'].includes(day) && mins >= 9 * 60 + 30 && mins < 16 * 60;
+}
+
 const TF_TO_BINANCE: Record<string, string> = {
   '1': '1m',
   '3': '3m',
@@ -74,6 +114,7 @@ export default function TvQuickTradeBar({
 }: TvQuickTradeBarProps) {
   const [bid, setBid] = useState<number | null>(null);
   const [ask, setAsk] = useState<number | null>(null);
+  const [resolvedExch, setResolvedExch] = useState<string | null>(null);
   const [ohlc, setOhlc] = useState<OhlcState | null>(null);
   const [hoverOhlc, setHoverOhlc] = useState<OhlcState | null>(null);
   const barsRef = useRef<OhlcState[]>([]);
@@ -107,9 +148,71 @@ export default function TvQuickTradeBar({
 
   useEffect(() => {
     let active = true;
-    const clean = symbol.trim().toUpperCase();
+    const rawUp = symbol.trim().toUpperCase();
+    const isBinance =
+      !rawUp.includes('.NS') &&
+      !rawUp.includes('.BO') &&
+      !rawUp.includes('=X') &&
+      !rawUp.startsWith('^') &&
+      (rawUp.endsWith('USDT') || rawUp.endsWith('USDC') || rawUp.startsWith('BINANCE:'));
+    const clean = rawUp.replace(/^.*:/, '');
     const wsSymbol = clean.toLowerCase();
     const interval = TF_TO_BINANCE[timeframe] || '15m';
+
+    if (!isBinance) {
+      // Non-Binance symbol (NSE/BSE/US stocks, Forex, Indices, Futures): pull real Yahoo Finance OHLCV!
+      const loadYahoo = () => {
+        fetch(
+          `/api/markets/yahoo?symbol=${encodeURIComponent(rawUp)}&interval=${encodeURIComponent(timeframe)}&range=max`,
+          { cache: 'no-store' },
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!active || !data?.ok || !Array.isArray(data.bars) || data.bars.length === 0) return;
+            const rs = String(data.symbol || '').toUpperCase();
+            if (rs.endsWith('.NS') || rs === '^NSEI' || rs === '^NSEBANK' || rs === '^CNXIT' || rs === '^INDIAVIX') {
+              setResolvedExch('NSE');
+            } else if (rs.endsWith('.BO') || rs === '^BSESN') {
+              setResolvedExch('BSE');
+            } else if (rs.endsWith('=X')) {
+              setResolvedExch('FX_IDC');
+            } else if (rs.endsWith('-USD')) {
+              setResolvedExch('CRYPTO');
+            } else if (rs.endsWith('=F')) {
+              setResolvedExch('COMEX');
+            } else {
+              setResolvedExch('YAHOO');
+            }
+            const parsed: OhlcState[] = (data.bars as Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>).map((b) => ({
+              t: Number(b.time),
+              o: Number(b.open),
+              h: Number(b.high),
+              l: Number(b.low),
+              c: Number(b.close),
+              v: Number(b.volume ?? 0),
+            }));
+            barsRef.current = parsed;
+            (window as unknown as { __tvLastBars?: Array<{ t?: number }> }).__tvLastBars = parsed;
+            const last = parsed[parsed.length - 1];
+            setOhlc(last);
+            setHoverOhlc(null);
+            if (Number.isFinite(last.c) && last.c > 0) {
+              setBid(last.c);
+              setAsk(last.c);
+              window.dispatchEvent(
+                new CustomEvent('tv-paper-price', { detail: { symbol: clean, price: last.c } }),
+              );
+            }
+          })
+          .catch(() => {});
+      };
+      loadYahoo();
+      const pollId = window.setInterval(loadYahoo, 15000);
+      return () => {
+        active = false;
+        window.clearInterval(pollId);
+      };
+    }
 
     // Seed initial live bid/ask via Binance REST bookTicker
     fetch(`https://api.binance.com/api/v3/ticker/bookTicker?symbol=${encodeURIComponent(clean)}`)
@@ -141,6 +244,7 @@ export default function TvQuickTradeBar({
           v: Number(k[5]),
         }));
         barsRef.current = parsed;
+        (window as unknown as { __tvLastBars?: Array<{ t?: number }> }).__tvLastBars = parsed;
         setOhlc(parsed[parsed.length - 1]);
       })
       .catch(() => {});
@@ -164,6 +268,12 @@ export default function TvQuickTradeBar({
             if (Number.isFinite(b) && Number.isFinite(a)) {
               setBid(b);
               setAsk(a);
+              const mid = (b + a) / 2;
+              if (mid > 0) {
+                window.dispatchEvent(
+                  new CustomEvent('tv-paper-price', { detail: { symbol: clean, price: mid } }),
+                );
+              }
             }
           } else if (stream.includes('@kline_') && msg.k) {
             const bar: OhlcState = {
@@ -182,6 +292,11 @@ export default function TvQuickTradeBar({
               if (list.length > 550) list.shift();
             }
             setOhlc(bar);
+            if (Number.isFinite(bar.c) && bar.c > 0) {
+              window.dispatchEvent(
+                new CustomEvent('tv-paper-price', { detail: { symbol: clean, price: bar.c } }),
+              );
+            }
           }
         } catch {
           // Ignore malformed tick
@@ -322,7 +437,17 @@ export default function TvQuickTradeBar({
     setTicketOpen(true);
   };
 
-  const titleName = SYMBOL_TITLES[symbol.toUpperCase()] || symbol;
+  const rawUpSym = symbol.trim().toUpperCase();
+  const displayExchange = (() => {
+    if (rawUpSym.includes(':')) return rawUpSym.split(':')[0];
+    if (rawUpSym.endsWith('.NS')) return 'NSE';
+    if (rawUpSym.endsWith('.BO')) return 'BSE';
+    if (rawUpSym.endsWith('=X')) return 'FX_IDC';
+    if (rawUpSym.endsWith('USDT') || rawUpSym.endsWith('USDC')) return 'BINANCE';
+    return resolvedExch || 'NSE';
+  })();
+  const cleanSym = rawUpSym.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '').replace(/=X$/, '');
+  const titleName = SYMBOL_TITLES[cleanSym] || cleanSym;
   const tfDisplay = timeframe === 'D' ? '1D' : timeframe === 'W' ? '1W' : timeframe;
 
   return (
@@ -346,15 +471,28 @@ export default function TvQuickTradeBar({
         >
           <TvSymbolIcon symbol={symbol} size={18} />
           <span className="font-normal">
-            {titleName} · {tfDisplay} · BINANCE
+            {titleName} · {tfDisplay} · {displayExchange}
           </span>
         </button>
-        <span
-          title="Live market"
-          className="inline-flex h-[18px] w-[26px] items-center justify-center rounded-full bg-[#089981]/15"
-        >
-          <span className="h-[8px] w-[8px] rounded-full bg-[#089981]" />
-        </span>
+        {(() => {
+          const openNow = isMarketOpen(displayExchange);
+          return (
+            <span
+              title={openNow ? 'Market open' : 'Market closed'}
+              className={cn(
+                'inline-flex h-[18px] w-[26px] items-center justify-center rounded-full',
+                openNow ? 'bg-[#089981]/15' : 'bg-[#f23645]/15',
+              )}
+            >
+              <span
+                className={cn(
+                  'h-[8px] w-[8px] rounded-full',
+                  openNow ? 'bg-[#089981]' : 'bg-[#f23645]',
+                )}
+              />
+            </span>
+          );
+        })()}
       </div>
 
       {/* Line 2: TradingView Black O/H/L/C Labels + Colored Values */}

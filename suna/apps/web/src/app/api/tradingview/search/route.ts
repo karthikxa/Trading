@@ -60,8 +60,15 @@ export async function GET(req: NextRequest) {
           symbol: String(item.symbol || '').replace(/<[^>]+>/g, ''),
           description: String(item.description || item.symbol || '').replace(/<[^>]+>/g, ''),
           type: String(item.type || 'stock'),
+          typespecs: Array.isArray(item.typespecs) ? item.typespecs.map(String) : undefined,
           exchange: String(item.exchange || ''),
+          prefix: typeof item.prefix === 'string' ? item.prefix : undefined,
           country: typeof item.country === 'string' ? item.country : undefined,
+          logoid: typeof item.logoid === 'string' ? item.logoid : undefined,
+          baseCurrencyLogoid:
+            typeof item['base-currency-logoid'] === 'string' ? item['base-currency-logoid'] : undefined,
+          currencyLogoid:
+            typeof item['currency-logoid'] === 'string' ? item['currency-logoid'] : undefined,
         }));
         return NextResponse.json({ symbols: cleaned });
       }

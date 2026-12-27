@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 const BADGE_COLORS = [
@@ -14,8 +14,18 @@ const BADGE_COLORS = [
   '#14b8a6',
 ];
 
+const LOGO_CACHE = new Map<string, string>();
+
+export function registerSymbolLogo(symbol: string, logoUrl?: string): void {
+  if (!symbol || !logoUrl) return;
+  const full = symbol.trim().toUpperCase();
+  const bare = full.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '');
+  LOGO_CACHE.set(full, logoUrl);
+  LOGO_CACHE.set(bare, logoUrl);
+}
+
 function extractBase(symbol: string): string {
-  const clean = symbol.trim().toUpperCase().replace(/^.*:/, '');
+  const clean = symbol.trim().toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '').replace(/=X$/, '');
   for (const q of ['USDT', 'USDC', 'FDUSD', 'BUSD', 'USD']) {
     if (clean.endsWith(q) && clean.length > q.length) {
       return clean.slice(0, -q.length);
@@ -44,7 +54,40 @@ export default function TvSymbolIcon({
   className,
 }: TvSymbolIconProps) {
   const base = extractBase(symbol);
-  const [failed, setFailed] = useState(false);
+  const fullKey = symbol.trim().toUpperCase();
+  const bareKey = fullKey.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '');
+  const isCrypto =
+    fullKey.endsWith('USDT') ||
+    fullKey.endsWith('USDC') ||
+    fullKey.startsWith('BINANCE:') ||
+    fullKey.startsWith('CRYPTO:');
+  const [resolvedLogo, setResolvedLogo] = useState<string | null>(null);
+  const cachedLogo = LOGO_CACHE.get(fullKey) || LOGO_CACHE.get(bareKey) || resolvedLogo;
+  const [stage, setStage] = useState<0 | 1 | 2>(0);
+  const [prevSym, setPrevSym] = useState(fullKey);
+  if (prevSym !== fullKey) {
+    setPrevSym(fullKey);
+    setStage(0);
+    setResolvedLogo(null);
+  }
+
+  useEffect(() => {
+    if (isCrypto || LOGO_CACHE.get(fullKey) || LOGO_CACHE.get(bareKey)) return;
+    let active = true;
+    fetch(`/api/markets/symbol-logo?symbol=${encodeURIComponent(bareKey)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { logoid?: string } | null) => {
+        if (!active || !d?.logoid) return;
+        const url = `https://s3-symbol-logo.tradingview.com/${d.logoid}.svg`;
+        registerSymbolLogo(fullKey, url);
+        setResolvedLogo(url);
+        setStage(0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [fullKey, bareKey, isCrypto]);
 
   const radiusClass = rounded === 'square' ? 'rounded-[7px]' : 'rounded-full';
 
@@ -65,7 +108,14 @@ export default function TvSymbolIcon({
     );
   }
 
-  if (failed) {
+  const src =
+    stage === 0 && cachedLogo
+      ? cachedLogo
+      : stage <= 1 && isCrypto
+        ? `https://assets.coincap.io/assets/icons/${base.toLowerCase()}@2x.png`
+        : null;
+
+  if (!src || stage === 2) {
     return (
       <span
         style={{
@@ -88,12 +138,12 @@ export default function TvSymbolIcon({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={`https://assets.coincap.io/assets/icons/${base.toLowerCase()}@2x.png`}
+      src={src}
       alt={base}
       width={size}
       height={size}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setStage((s) => (s === 0 && cachedLogo ? 1 : 2))}
       style={{ width: size, height: size }}
       className={cn('shrink-0 object-cover bg-[#f0f3fa] dark:bg-[#2a2e39]', radiusClass, className)}
     />

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { registerSymbolLogo } from './TvSymbolIcon';
 
 const CATEGORIES = [
   'All',
@@ -313,6 +314,8 @@ export default function TvSymbolSearchModal({
   const [query, setQuery] = useState(initialQuery);
   const [filter, setFilter] = useState<Category>('All');
   const [catalog, setCatalog] = useState<SymbolEntry[]>(SEED_SYMBOLS);
+  const [remoteResults, setRemoteResults] = useState<SymbolEntry[]>([]);
+  const [searching, setSearching] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
 
   useEffect(() => {
@@ -380,9 +383,152 @@ export default function TvSymbolSearchModal({
     };
   }, [open, catalog.length]);
 
+  // Live search across ALL Indian NSE/BSE stocks, options, futures, forex, crypto, indices, funds, bonds & economy
+  useEffect(() => {
+    if (!open) return;
+    const q = query.trim();
+    const tvTypeMap: Record<Category, string> = {
+      All: '',
+      Stocks: 'stock',
+      Funds: 'fund',
+      Futures: 'futures',
+      Forex: 'forex',
+      Crypto: 'crypto',
+      Indices: 'index',
+      Bonds: 'bond',
+      Economy: 'economic',
+      Options: 'option',
+    };
+    const searchType = tvTypeMap[filter];
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const tvPromise = fetch(
+          `/api/tradingview/search?text=${encodeURIComponent(q)}&search_type=${encodeURIComponent(searchType)}`,
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+
+        const wantIndia = ['All', 'Stocks', 'Funds', 'Indices', 'Futures', 'Options'].includes(filter);
+        const indiaCatMap: Partial<Record<Category, string>> = {
+          All: 'All',
+          Stocks: 'Stocks',
+          Funds: 'Funds',
+          Indices: 'Indices',
+          Futures: 'Futures',
+          Options: 'Options',
+        };
+        const indiaPromise = wantIndia
+          ? fetch(
+              `/api/markets/symbols?q=${encodeURIComponent(q)}&category=${encodeURIComponent(indiaCatMap[filter] || 'All')}`,
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+
+        const [tvData, indiaData] = await Promise.all([tvPromise, indiaPromise]);
+        if (cancelled) return;
+
+        const mapTvCategory = (t: string): Exclude<Category, 'All'> => {
+          const lt = t.toLowerCase();
+          if (lt.includes('crypto')) return 'Crypto';
+          if (lt.includes('forex') || lt.includes('cfd')) return 'Forex';
+          if (lt.includes('future')) return 'Futures';
+          if (lt.includes('option')) return 'Options';
+          if (lt.includes('index')) return 'Indices';
+          if (lt.includes('fund') || lt.includes('etf') || lt.includes('trust')) return 'Funds';
+          if (lt.includes('bond')) return 'Bonds';
+          if (lt.includes('econom')) return 'Economy';
+          return 'Stocks';
+        };
+
+        const out: SymbolEntry[] = [];
+        const seen = new Set<string>();
+        const pushEntry = (e: SymbolEntry) => {
+          const key = `${e.exchange.toUpperCase()}:${e.symbol.toUpperCase()}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          out.push(e);
+        };
+
+        if (Array.isArray(tvData?.symbols)) {
+          for (const item of tvData.symbols as Array<{
+            symbol?: string;
+            description?: string;
+            type?: string;
+            typespecs?: string[];
+            exchange?: string;
+            prefix?: string;
+            country?: string;
+            logoid?: string;
+            baseCurrencyLogoid?: string;
+            currencyLogoid?: string;
+          }>) {
+            const sym = String(item.symbol || '').trim();
+            if (!sym) continue;
+            const exch = String(item.exchange || item.prefix || '').toUpperCase() || 'GLOBAL';
+            const rawType = String(item.type || 'stock');
+            const cat = mapTvCategory(rawType);
+            const specBadge = Array.isArray(item.typespecs) && item.typespecs.length > 0
+              ? item.typespecs.slice(0, 2).join(' ').toUpperCase()
+              : rawType.toUpperCase();
+            const logoPath = item.logoid || item.baseCurrencyLogoid || item.currencyLogoid;
+            pushEntry({
+              symbol: sym,
+              desc: String(item.description || sym),
+              typeBadge: specBadge,
+              category: cat,
+              exchange: exch,
+              logo: logoPath ? TV_LOGO(`${logoPath}.svg`) : undefined,
+              exchangeLogo:
+                exch && exch !== 'GLOBAL' ? TV_LOGO(`source/${exch}.svg`) : undefined,
+              selectableSymbol:
+                exch === 'BINANCE' && !sym.endsWith('.P') ? sym : `${exch}:${sym}`,
+            });
+          }
+        }
+
+        if (Array.isArray(indiaData)) {
+          for (const item of indiaData as Array<{
+            symbol?: string;
+            name?: string;
+            category?: string;
+            exchange?: string;
+            logoid?: string;
+          }>) {
+            const sym = String(item.symbol || '').trim();
+            if (!sym) continue;
+            const exch = String(item.exchange || 'NSE').toUpperCase();
+            const cat = mapTvCategory(String(item.category || 'stock'));
+            pushEntry({
+              symbol: sym,
+              desc: String(item.name || sym),
+              typeBadge: String(item.category || 'STOCK').toUpperCase(),
+              category: cat,
+              exchange: exch,
+              logo: item.logoid ? TV_LOGO(`${item.logoid}.svg`) : undefined,
+              exchangeLogo: TV_LOGO(`source/${exch}.svg`),
+              selectableSymbol: sym,
+            });
+          }
+        }
+
+        setRemoteResults(out);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query, filter]);
+
   const results = useMemo(() => {
     const q = query.trim().toUpperCase();
-    return catalog
+    const localMatches = catalog
       .filter((s) => (filter === 'All' ? true : s.category === filter))
       .filter(
         (s) =>
@@ -390,9 +536,17 @@ export default function TvSymbolSearchModal({
           s.symbol.toUpperCase().includes(q) ||
           s.desc.toUpperCase().includes(q) ||
           s.exchange.toUpperCase().includes(q),
-      )
-      .slice(0, 80);
-  }, [catalog, filter, query]);
+      );
+    const merged: SymbolEntry[] = [];
+    const seen = new Set<string>();
+    for (const entry of [...remoteResults, ...localMatches]) {
+      const key = `${entry.exchange.toUpperCase()}:${entry.symbol.toUpperCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(entry);
+    }
+    return merged.slice(0, 120);
+  }, [catalog, remoteResults, filter, query]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -401,7 +555,12 @@ export default function TvSymbolSearchModal({
   if (!open) return null;
 
   const pick = (item: SymbolEntry) => {
-    onSelect(item.selectableSymbol || item.symbol);
+    const target = item.selectableSymbol || item.symbol;
+    if (item.logo) {
+      registerSymbolLogo(target, item.logo);
+      registerSymbolLogo(item.symbol, item.logo);
+    }
+    onSelect(target);
     onClose();
   };
 
@@ -495,7 +654,7 @@ export default function TvSymbolSearchModal({
         <div className="flex-1 overflow-y-auto px-3 pb-3">
           {results.map((item, idx) => (
             <button
-              key={item.symbol}
+              key={`${item.exchange}:${item.symbol}:${idx}`}
               type="button"
               onMouseEnter={() => setActiveIdx(idx)}
               onClick={() => pick(item)}
@@ -528,7 +687,7 @@ export default function TvSymbolSearchModal({
           ))}
           {results.length === 0 && (
             <div className="flex h-full items-center justify-center text-[14px] text-[#787b86]">
-              No symbols match your criteria
+              {searching ? 'Searching markets…' : 'No symbols match your criteria'}
             </div>
           )}
         </div>

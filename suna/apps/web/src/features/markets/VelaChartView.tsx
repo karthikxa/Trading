@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { VelaWorkspace } from '@luxalgo/vela/workspace';
 import { BinanceProvider } from '@luxalgo/vela/providers/binance';
 import { YahooProvider, routeVelaSymbol } from './yahooProvider';
+import { detectIndianIctZones } from './ictIndianDetector';
 import { PineEngine } from '@luxalgo/vela-pinets';
 import TvDrawingToolbar from './TvDrawingToolbar';
 import TvTopbar from './TvTopbar';
@@ -50,7 +51,9 @@ type DrawingKind =
   | 'fvg_bear'
   | 'poi'
   | 'support'
-  | 'resistance';
+  | 'resistance'
+  | 'trendline'
+  | 'fib';
 
 interface AiDrawingSpec {
   kind: DrawingKind;
@@ -89,6 +92,35 @@ interface AgentCursorState {
   pulsing: boolean;
 }
 
+function normalizeAiDrawings(specs: AiDrawingSpec[], bars: CandleBar[]): AiDrawingSpec[] {
+  if (bars.length === 0) return [];
+  const minPrice = Math.min(...bars.map((bar) => bar.low));
+  const maxPrice = Math.max(...bars.map((bar) => bar.high));
+  const padding = Math.max((maxPrice - minPrice) * 0.02, 0.01);
+  const clampPrice = (value: number) => Math.min(maxPrice + padding, Math.max(minPrice - padding, value));
+  const nearestTime = (value: number) => bars.reduce((best, bar) =>
+    Math.abs(bar.time - value) < Math.abs(best - value) ? bar.time : best, bars[0].time);
+  const fallbackStart = bars[Math.max(0, bars.length - 25)].time;
+  const fallbackEnd = bars[bars.length - 1].time;
+
+  return specs.flatMap((spec) => {
+    const startTime = nearestTime(Number.isFinite(spec.startTime) ? Number(spec.startTime) : fallbackStart);
+    const endTime = nearestTime(Number.isFinite(spec.endTime) ? Number(spec.endTime) : fallbackEnd);
+    const price = spec.price == null ? undefined : clampPrice(Number(spec.price));
+    const top = spec.top == null ? undefined : clampPrice(Number(spec.top));
+    const bottom = spec.bottom == null ? undefined : clampPrice(Number(spec.bottom));
+    if ([price, top, bottom].some((value) => value != null && !Number.isFinite(value))) return [];
+    return [{
+      ...spec,
+      startTime: Math.min(startTime, endTime),
+      endTime: Math.max(startTime, endTime),
+      ...(price == null ? {} : { price }),
+      ...(top == null ? {} : { top }),
+      ...(bottom == null ? {} : { bottom }),
+    }];
+  });
+}
+
 function resolveVelaSymbol(raw?: string): string {
   if (!raw) return 'PAXGUSDT';
   const clean = raw.trim().toUpperCase();
@@ -106,7 +138,7 @@ function resolveVelaSymbol(raw?: string): string {
     if (ticker === 'BTCUSD') return 'BTCUSDT';
     if (ticker === 'ETHUSD') return 'ETHUSDT';
     if (ticker === 'SOLUSD') return 'SOLUSDT';
-    return 'PAXGUSDT';
+    return clean;
   }
   if (clean === 'BTCUSD') return 'BTCUSDT';
   if (clean === 'ETHUSD') return 'ETHUSDT';
@@ -158,60 +190,50 @@ function styleForKind(kind: DrawingKind): {
 } {
   switch (kind) {
     case 'ob_bull':
-      return {
-        lineColor: '#089981',
-        fillColor: 'rgba(8, 153, 129, 0.20)',
-        badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-        isLine: false,
-      };
     case 'ob_bear':
       return {
-        lineColor: '#f23645',
-        fillColor: 'rgba(242, 54, 69, 0.20)',
-        badgeClass: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+        lineColor: '#eab308',
+        fillColor: 'rgba(234, 179, 8, 0.08)',
+        badgeClass: 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400',
         isLine: false,
       };
     case 'fvg_bull':
-      return {
-        lineColor: '#00bcd4',
-        fillColor: 'rgba(0, 188, 212, 0.18)',
-        badgeClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400',
-        isLine: false,
-      };
     case 'fvg_bear':
       return {
-        lineColor: '#f43f5e',
-        fillColor: 'rgba(244, 63, 94, 0.18)',
-        badgeClass: 'border-pink-500/30 bg-pink-500/10 text-pink-600 dark:text-pink-400',
+        lineColor: '#8b5cf6',
+        fillColor: 'rgba(139, 92, 246, 0.08)',
+        badgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400',
         isLine: false,
       };
     case 'bsl':
+    case 'resistance':
+      return {
+        lineColor: '#f23645',
+        fillColor: 'rgba(242, 54, 69, 0.08)',
+        badgeClass: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+        isLine: true,
+      };
+    case 'ssl':
+    case 'support':
+      return {
+        lineColor: '#089981',
+        fillColor: 'rgba(8, 153, 129, 0.08)',
+        badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+        isLine: true,
+      };
+    case 'trendline':
       return {
         lineColor: '#2962ff',
         fillColor: 'rgba(41, 98, 255, 0.14)',
         badgeClass: 'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400',
-        isLine: true,
+        isLine: false,
       };
-    case 'ssl':
+    case 'fib':
       return {
-        lineColor: '#ff9800',
-        fillColor: 'rgba(255, 152, 0, 0.14)',
-        badgeClass: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
-        isLine: true,
-      };
-    case 'support':
-      return {
-        lineColor: '#089981',
-        fillColor: 'rgba(8, 153, 129, 0.14)',
-        badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
-        isLine: true,
-      };
-    case 'resistance':
-      return {
-        lineColor: '#f23645',
-        fillColor: 'rgba(242, 54, 69, 0.14)',
-        badgeClass: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400',
-        isLine: true,
+        lineColor: '#7c3aed',
+        fillColor: 'rgba(124, 58, 237, 0.14)',
+        badgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400',
+        isLine: false,
       };
     case 'poi':
     default:
@@ -235,13 +257,67 @@ function defaultLabelForKind(kind: DrawingKind): string {
     poi: 'POI Zone',
     support: 'Support',
     resistance: 'Resistance',
+    trendline: 'Trendline',
+    fib: 'Fib Retracement',
   };
   return labels[kind] || 'POI';
 }
 
 function stripJsonForStreamingDisplay(text: string): string {
-  // Hide completed or in-progress ```json blocks while streaming tokens
-  return text.replace(/```json[\s\S]*?(```|$)/gi, '').trim();
+  // Hide thinking blocks, scratchpad preambles, and completed/in-progress ```json blocks
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^here(?:'s| is) (?:a |my )?thinking process:[\s\S]*?(?=\n\n(?:[A-Z0-9*#]|`)|$)/i, '')
+    .replace(/```json[\s\S]*?(```|$)/gi, '')
+    .trim();
+}
+
+function isSloppyReasoning(text: string): boolean {
+  if (!text) return true;
+  const t = text.trim();
+  if (/^(the user (said|wants|asked)|okay,?\s+the user|looking at the (candidate|prompt)|here(?:'s| is) a? ?thinking|let me analyze|i need to respond|but there'?s also context|\d+\.\s*\**\s*analyze\b|actually,?\s+the prompt)/i.test(t)) {
+    return true;
+  }
+  if (/CRITICAL instruction|system prompt|scratchpad|Reply ONLY with|User says:|prompt starts with|gives system instructions/i.test(t)) {
+    return true;
+  }
+  if (/[(\[,:\-]$/.test(t)) return true;
+  return false;
+}
+
+function buildSharpTradeBrief(symbol: string, tf: string, price: number, zones: AiDrawingSpec[]): string {
+  const sym = symbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '');
+  const fmt = (n: number) => n.toFixed(n >= 1000 ? 2 : 4);
+  const fvgBull = zones.find((z) => z.kind === 'fvg_bull');
+  const obBull = zones.find((z) => z.kind === 'ob_bull');
+  const fvgBear = zones.find((z) => z.kind === 'fvg_bear');
+  const obBear = zones.find((z) => z.kind === 'ob_bear');
+  const bsl = zones.filter((z) => z.kind === 'bsl' || z.kind === 'resistance').map((z) => z.price ?? 0).filter(Boolean).sort((a, b) => a - b);
+  const ssl = zones.filter((z) => z.kind === 'ssl' || z.kind === 'support').map((z) => z.price ?? 0).filter(Boolean).sort((a, b) => b - a);
+
+  const longZone = fvgBull || obBull;
+  const shortZone = fvgBear || obBear;
+  const lines: string[] = [`**${sym} (${tf})** · Price: \`${fmt(price)}\``];
+
+  if (longZone && longZone.bottom != null && longZone.top != null) {
+    const sl = ssl[0] ?? (obBull?.bottom != null ? obBull.bottom : longZone.bottom);
+    const tp = bsl[0] ?? (obBear?.top != null ? obBear.top : longZone.top + Math.abs(longZone.top - sl) * 2);
+    lines.push(`- **Long:** \`${fmt(Math.min(longZone.bottom, longZone.top))}–${fmt(Math.max(longZone.bottom, longZone.top))}\` (${longZone.label})`);
+    lines.push(`- **SL:** \`${fmt(sl)}\` · **TP:** \`${fmt(tp)}\`${bsl[1] ? ` → \`${fmt(bsl[1])}\`` : ''}`);
+  } else if (shortZone && shortZone.bottom != null && shortZone.top != null) {
+    const sl = bsl[0] ?? shortZone.top;
+    const tp = ssl[0] ?? shortZone.bottom;
+    lines.push(`- **Short:** \`${fmt(Math.min(shortZone.bottom, shortZone.top))}–${fmt(Math.max(shortZone.bottom, shortZone.top))}\` (${shortZone.label})`);
+    lines.push(`- **SL:** \`${fmt(sl)}\` · **TP:** \`${fmt(tp)}\``);
+  }
+  if (bsl.length || ssl.length) {
+    const liqParts = [
+      bsl.length ? `BSL \`${bsl.map(fmt).join(', ')}\`` : '',
+      ssl.length ? `SSL \`${ssl.map(fmt).join(', ')}\`` : '',
+    ].filter(Boolean);
+    lines.push(`- **Liquidity:** ${liqParts.join(' · ')}`);
+  }
+  return lines.join('\n');
 }
 
 function extractDrawingsFromReply(reply: string): {
@@ -288,106 +364,222 @@ function extractDrawingsFromReply(reply: string): {
 }
 
 function detectSmcZones(bars: CandleBar[], promptText: string, tfMs: number): AiDrawingSpec[] {
-  if (bars.length < 12) return [];
+  if (bars.length < 15) return [];
   const lower = promptText.toLowerCase();
-  const wantsLiq = /liq|bsl|ssl|sweep|pool/.test(lower);
-  const wantsOb = /ob|order\s*block|poi|smc|structure/.test(lower);
+  const wantsLiq = /liq|liqud|bsl|ssl|sweep|pool|eqh|eql/.test(lower);
+  const wantsOb = /ob|order\s*block|poi|smc|structure|bos|choch/.test(lower);
   const wantsFvg = /fvg|fair\s*value|imbalance|gap|poi|smc/.test(lower);
   const wantsSr = /s\/r|support|resistance/.test(lower);
-  const allModes = !wantsLiq && !wantsOb && !wantsFvg && !wantsSr;
+  const wantsTrend = /trend|channel|break|mark|draw|setup|buy|sell|highlight|zone|point/.test(lower);
+  const wantsFib = /fib|retrac|golden|0\.618|ote|mark|draw|setup|buy|sell|highlight|zone|point/.test(lower);
+  const allModes = !wantsLiq && !wantsOb && !wantsFvg && !wantsSr && !wantsTrend && !wantsFib;
 
   const endTime = bars[bars.length - 1].time + 14 * tfMs;
+  const lastIdx = bars.length - 1;
+  const lookbackStart = Math.max(2, bars.length - 90);
+  const avgRange =
+    bars.slice(lookbackStart).reduce((s, b) => s + Math.max(0, b.high - b.low), 0) /
+    Math.max(1, bars.length - lookbackStart);
+  const curClose = bars[lastIdx].close;
   const zones: AiDrawingSpec[] = [];
 
+  // 1. Confirmed fractal swing highs/lows (N=2) — prioritize un-swept Liquidity & EQH/EQL pools
   if (wantsLiq || wantsSr || allModes) {
-    let highest = bars[0];
-    let lowest = bars[0];
-    for (let i = Math.max(0, bars.length - 60); i < bars.length - 2; i++) {
-      if (bars[i].high > highest.high) highest = bars[i];
-      if (bars[i].low < lowest.low) lowest = bars[i];
+    const swingHighs: CandleBar[] = [];
+    const swingLows: CandleBar[] = [];
+    for (let i = lookbackStart; i <= lastIdx - 2; i++) {
+      const b = bars[i];
+      if (
+        b.high >= bars[i - 1].high &&
+        b.high >= bars[i - 2].high &&
+        b.high >= bars[i + 1].high &&
+        b.high >= bars[i + 2].high
+      ) {
+        const swept = bars.slice(i + 1).some((x) => x.high > b.high);
+        if (!swept) swingHighs.push(b);
+      }
+      if (
+        b.low <= bars[i - 1].low &&
+        b.low <= bars[i - 2].low &&
+        b.low <= bars[i + 1].low &&
+        b.low <= bars[i + 2].low
+      ) {
+        const swept = bars.slice(i + 1).some((x) => x.low < b.low);
+        if (!swept) swingLows.push(b);
+      }
     }
-    zones.push({
-      kind: wantsSr && !wantsLiq ? 'resistance' : 'bsl',
-      label: wantsSr && !wantsLiq ? 'Resistance' : 'Buy-Side Liquidity',
-      price: highest.high,
-      startTime: highest.time,
-      endTime,
-    });
-    zones.push({
-      kind: wantsSr && !wantsLiq ? 'support' : 'ssl',
-      label: wantsSr && !wantsLiq ? 'Support' : 'Sell-Side Liquidity',
-      price: lowest.low,
-      startTime: lowest.time,
-      endTime,
-    });
+    const tol = Math.max(avgRange * 0.25, curClose * 0.0015);
+    const hasEq = (arr: CandleBar[], target: CandleBar, field: 'high' | 'low') =>
+      arr.some((other) => other.time !== target.time && Math.abs(other[field] - target[field]) <= tol);
+
+    const bslCandidates = swingHighs
+      .filter((b) => b.high > curClose)
+      .sort((a, b) => {
+        const ae = hasEq(swingHighs, a, 'high') ? 1 : 0;
+        const be = hasEq(swingHighs, b, 'high') ? 1 : 0;
+        return be !== ae ? be - ae : a.high - b.high;
+      });
+    const sslCandidates = swingLows
+      .filter((b) => b.low < curClose)
+      .sort((a, b) => {
+        const ae = hasEq(swingLows, a, 'low') ? 1 : 0;
+        const be = hasEq(swingLows, b, 'low') ? 1 : 0;
+        return be !== ae ? be - ae : b.low - a.low;
+      });
+
+    for (const h of bslCandidates.slice(0, 2)) {
+      const isEq = hasEq(swingHighs, h, 'high');
+      zones.push({
+        kind: wantsSr && !wantsLiq ? 'resistance' : 'bsl',
+        label: wantsSr && !wantsLiq ? 'Resistance' : isEq ? 'EQH · BSL' : 'Buy-Side Liquidity',
+        price: h.high,
+        startTime: h.time,
+        endTime,
+      });
+    }
+    for (const l of sslCandidates.slice(0, 2)) {
+      const isEq = hasEq(swingLows, l, 'low');
+      zones.push({
+        kind: wantsSr && !wantsLiq ? 'support' : 'ssl',
+        label: wantsSr && !wantsLiq ? 'Support' : isEq ? 'EQL · SSL' : 'Sell-Side Liquidity',
+        price: l.low,
+        startTime: l.time,
+        endTime,
+      });
+    }
+    // Fallback if price is at an ATH/ATL with zero un-swept pivots on one side
+    if (!zones.some((z) => z.kind === 'bsl' || z.kind === 'resistance')) {
+      const peak = bars.slice(lookbackStart).reduce((m, b) => (b.high > m.high ? b : m), bars[lookbackStart]);
+      zones.push({ kind: wantsSr && !wantsLiq ? 'resistance' : 'bsl', label: wantsSr && !wantsLiq ? 'Resistance' : 'Buy-Side Liquidity', price: peak.high, startTime: peak.time, endTime });
+    }
+    if (!zones.some((z) => z.kind === 'ssl' || z.kind === 'support')) {
+      const trough = bars.slice(lookbackStart).reduce((m, b) => (b.low < m.low ? b : m), bars[lookbackStart]);
+      zones.push({ kind: wantsSr && !wantsLiq ? 'support' : 'ssl', label: wantsSr && !wantsLiq ? 'Support' : 'Sell-Side Liquidity', price: trough.low, startTime: trough.time, endTime });
+    }
   }
 
+  // 2. Unmitigated Fair Value Gaps (3-candle imbalance, >= 0.2 * ATR, never filled afterward)
   if (wantsFvg || allModes) {
+    const minGap = avgRange * 0.2;
     let foundBullFvg = false;
     let foundBearFvg = false;
-    for (let i = bars.length - 2; i >= 3; i--) {
+    for (let i = lastIdx; i >= Math.max(3, lookbackStart + 2); i--) {
       const c1 = bars[i - 2];
       const c3 = bars[i];
-      if (!foundBullFvg && c3.low > c1.high) {
-        zones.push({
-          kind: 'fvg_bull',
-          label: 'Bullish FVG',
-          top: c3.low,
-          bottom: c1.high,
-          startTime: c1.time,
-          endTime,
-        });
-        foundBullFvg = true;
+      if (!foundBullFvg && c3.low > c1.high && c3.low - c1.high >= minGap) {
+        const filled = bars.slice(i + 1).some((x) => x.low <= c1.high);
+        if (!filled) {
+          zones.push({
+            kind: 'fvg_bull',
+            label: 'Bullish FVG',
+            top: c3.low,
+            bottom: c1.high,
+            startTime: c1.time,
+            endTime,
+          });
+          foundBullFvg = true;
+        }
       }
-      if (!foundBearFvg && c3.high < c1.low) {
-        zones.push({
-          kind: 'fvg_bear',
-          label: 'Bearish FVG',
-          top: c1.low,
-          bottom: c3.high,
-          startTime: c1.time,
-          endTime,
-        });
-        foundBearFvg = true;
+      if (!foundBearFvg && c3.high < c1.low && c1.low - c3.high >= minGap) {
+        const filled = bars.slice(i + 1).some((x) => x.high >= c1.low);
+        if (!filled) {
+          zones.push({
+            kind: 'fvg_bear',
+            label: 'Bearish FVG',
+            top: c1.low,
+            bottom: c3.high,
+            startTime: c1.time,
+            endTime,
+          });
+          foundBearFvg = true;
+        }
       }
       if (foundBullFvg && foundBearFvg) break;
     }
   }
 
+  // 3. Unmitigated Displacement Order Blocks (last opposing candle before >= 1.2x avgRange impulse breaking structure)
   if (wantsOb || allModes) {
     let foundBullOb = false;
     let foundBearOb = false;
-    for (let i = bars.length - 3; i >= 4; i--) {
-      const prev = bars[i];
-      const next = bars[i + 1];
-      const next2 = bars[i + 2];
-      const isBearCandle = prev.close < prev.open;
-      const isBullCandle = prev.close > prev.open;
-      const body = Math.abs(prev.close - prev.open);
+    for (let i = lastIdx - 2; i >= Math.max(4, lookbackStart); i--) {
+      const ob = bars[i];
+      const imp1 = bars[i + 1];
+      const imp2 = bars[i + 2];
+      const impRange = Math.max(imp1.high - imp1.low, Math.abs(imp2.close - imp1.open));
+      if (impRange < avgRange * 1.15) continue;
 
-      if (!foundBullOb && isBearCandle && next.close > prev.high && next2.close > next.open && body > 0) {
-        zones.push({
-          kind: 'ob_bull',
-          label: 'Bullish OB',
-          top: Math.max(prev.open, prev.high),
-          bottom: prev.low,
-          startTime: prev.time,
-          endTime,
-        });
-        foundBullOb = true;
+      if (!foundBullOb && ob.close < ob.open && imp1.close > ob.high && imp2.close > imp1.open) {
+        const mitigated = bars.slice(i + 2).some((x) => x.close < ob.low);
+        if (!mitigated) {
+          zones.push({
+            kind: 'ob_bull',
+            label: 'Bullish OB',
+            top: Math.max(ob.open, ob.close),
+            bottom: ob.low,
+            startTime: ob.time,
+            endTime,
+          });
+          foundBullOb = true;
+        }
       }
-      if (!foundBearOb && isBullCandle && next.close < prev.low && next2.close < next.open && body > 0) {
-        zones.push({
-          kind: 'ob_bear',
-          label: 'Bearish OB',
-          top: prev.high,
-          bottom: Math.min(prev.open, prev.low),
-          startTime: prev.time,
-          endTime,
-        });
-        foundBearOb = true;
+      if (!foundBearOb && ob.close > ob.open && imp1.close < ob.low && imp2.close < imp1.open) {
+        const mitigated = bars.slice(i + 2).some((x) => x.close > ob.high);
+        if (!mitigated) {
+          zones.push({
+            kind: 'ob_bear',
+            label: 'Bearish OB',
+            top: ob.high,
+            bottom: Math.min(ob.open, ob.close),
+            startTime: ob.time,
+            endTime,
+          });
+          foundBearOb = true;
+        }
       }
       if (foundBullOb && foundBearOb) break;
+    }
+  }
+
+  // 4. Native Trendline (last 2 major swing highs or lows) & Fib Retracement (major swing high ↔ low)
+  const pivotHighs: CandleBar[] = [];
+  const pivotLows: CandleBar[] = [];
+  for (let i = lookbackStart; i <= lastIdx - 2; i++) {
+    const b = bars[i];
+    if (b.high >= bars[i - 1].high && b.high >= bars[i - 2].high && b.high >= bars[i + 1].high && b.high >= bars[i + 2].high) {
+      pivotHighs.push(b);
+    }
+    if (b.low <= bars[i - 1].low && b.low <= bars[i - 2].low && b.low <= bars[i + 1].low && b.low <= bars[i + 2].low) {
+      pivotLows.push(b);
+    }
+  }
+  if ((wantsTrend || allModes) && pivotHighs.length >= 2) {
+    const h1 = pivotHighs[pivotHighs.length - 2];
+    const h2 = pivotHighs[pivotHighs.length - 1];
+    zones.push({
+      kind: 'trendline',
+      label: h2.high < h1.high ? 'Downtrend Line' : 'Trendline',
+      top: h1.high,
+      bottom: h2.high,
+      startTime: h1.time,
+      endTime: h2.time,
+    });
+  }
+  if ((wantsFib || allModes) && bars.length >= 20) {
+    const win = bars.slice(Math.max(0, bars.length - 60));
+    const hi = win.reduce((m, b) => (b.high > m.high ? b : m), win[0]);
+    const lo = win.reduce((m, b) => (b.low < m.low ? b : m), win[0]);
+    if (hi.time !== lo.time) {
+      const startBar = hi.time < lo.time ? hi : lo;
+      const endBar = hi.time < lo.time ? lo : hi;
+      zones.push({
+        kind: 'fib',
+        label: 'Fib Retracement',
+        top: startBar === hi ? hi.high : lo.low,
+        bottom: endBar === lo ? lo.low : hi.high,
+        startTime: startBar.time,
+        endTime: endBar.time,
+      });
     }
   }
 
@@ -491,14 +683,20 @@ export default function VelaChartView({
   const [streamingText, setStreamingText] = useState<string>('');
   const [aiDrawCount, setAiDrawCount] = useState<number>(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [cursor, setCursor] = useState<AgentCursorState>({
-    visible: false,
-    x: 240,
-    y: 180,
-    label: 'Chart Agent',
-    color: '#22d3ee',
-    pulsing: false,
-  });
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const autoScrollRef = useRef(true);
+  const [selectedAgent, setSelectedAgent] = useState<'Chart Agent' | 'Portfolio Manager' | 'Quant Analyst' | 'Risk Manager'>('Portfolio Manager');
+  const [selectedDepth, setSelectedDepth] = useState<'auto' | 'fast' | 'deep'>('auto');
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [gearMenuOpen, setGearMenuOpen] = useState(false);
+  const [autoDraw, setAutoDraw] = useState(true);
+  const [showSteps, setShowSteps] = useState(true);
+  const [attachedFile, setAttachedFile] = useState<{ name: string; content: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [cursors, setCursors] = useState<
+    Array<AgentCursorState & { id: string; originX?: number; originY?: number; drawing?: boolean; isLine?: boolean }>
+  >([]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -506,7 +704,7 @@ export default function VelaChartView({
 
     const ws = new VelaWorkspace(el, {
       layout: '1',
-      symbol: initialVelaSymbol.includes(':') ? initialVelaSymbol : `binance:${initialVelaSymbol}`,
+      symbol: routeVelaSymbol(initialVelaSymbol),
       timeframe: '15',
       providers: {
         binance: () => new BinanceProvider(),
@@ -666,7 +864,7 @@ export default function VelaChartView({
       const currentSym = ws.chart.market?.symbol;
       const cleanCurrent = currentSym?.includes(':') ? currentSym.split(':')[1] : currentSym;
       if (nextSym && cleanCurrent !== nextSym) {
-        void ws.chart.setMarket({ symbol: nextSym.includes(':') ? nextSym : `binance:${nextSym}` });
+        void ws.chart.setMarket({ symbol: routeVelaSymbol(nextSym) });
         setActiveSymbol(nextSym);
       }
     } catch {
@@ -675,7 +873,7 @@ export default function VelaChartView({
   }, [symbol]);
 
   useEffect(() => {
-    if (chatScrollRef.current) {
+    if (chatScrollRef.current && autoScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [messages, streamingText, isStreaming]);
@@ -695,28 +893,37 @@ export default function VelaChartView({
         return { x: (plotLeft + plotRight) / 2, y: (plotTop + plotBottom) / 2 };
       }
 
-      const minTime = bars[0].time;
-      const maxTime = bars[bars.length - 1].time;
-      const minLow = Math.min(...bars.map((b) => b.low));
-      const maxHigh = Math.max(...bars.map((b) => b.high));
-
       const targetPrice =
         spec.price ??
         (spec.top != null && spec.bottom != null ? (spec.top + spec.bottom) / 2 : bars[bars.length - 1].close);
       const targetTime = spec.startTime ?? bars[Math.max(0, bars.length - 20)].time;
 
+      // Use real Vela visible time range & priceToY so arrows land precisely on the candle high/low wick
+      const ch = wsRef.current?.chart as unknown as {
+        getVisibleRange?: () => { from: number; to: number } | null;
+      } | null;
+      const vr = ch?.getVisibleRange?.();
+      const rangeFrom = vr && Number.isFinite(vr.from) ? vr.from : bars[0].time;
+      const rangeTo = vr && Number.isFinite(vr.to) && vr.to > rangeFrom ? vr.to : bars[bars.length - 1].time;
+
       const xRatio =
-        maxTime > minTime
-          ? Math.min(0.92, Math.max(0.12, (targetTime - minTime) / (maxTime - minTime)))
+        rangeTo > rangeFrom
+          ? Math.min(0.95, Math.max(0.06, (targetTime - rangeFrom) / (rangeTo - rangeFrom)))
           : 0.65;
-      const yRatio =
-        maxHigh > minLow
+      const p2y = priceToYRef.current;
+      const exactY = p2y ? p2y(targetPrice) : NaN;
+      const minLow = Math.min(...bars.map((b) => b.low));
+      const maxHigh = Math.max(...bars.map((b) => b.high));
+      const fallbackY =
+        plotTop +
+        (maxHigh > minLow
           ? Math.min(0.92, Math.max(0.08, (maxHigh - targetPrice) / (maxHigh - minLow)))
-          : 0.5;
+          : 0.5) *
+          (plotBottom - plotTop);
 
       return {
         x: Math.round(plotLeft + xRatio * (plotRight - plotLeft)),
-        y: Math.round(plotTop + yRatio * (plotBottom - plotTop)),
+        y: Math.round(Number.isFinite(exactY) ? Math.max(24, Math.min(heightPx - 36, exactY)) : fallbackY),
       };
     },
     [],
@@ -736,66 +943,215 @@ export default function VelaChartView({
 
       let added = 0;
 
-      for (const spec of specs) {
+      // Spawn Liveblocks-style multiplayer AI agent cursors working simultaneously across the chart
+      const boxRect = chartBoxRef.current?.getBoundingClientRect();
+      const startW = boxRect?.width ?? 760;
+      const startH = boxRect?.height ?? 420;
+      const agentNameFor = (kind: AiDrawingSpec['kind']) => {
+        if (kind === 'bsl' || kind === 'ssl') return 'Liquidity';
+        if (kind === 'ob_bull' || kind === 'ob_bear') return 'Order Block';
+        if (kind === 'fvg_bull' || kind === 'fvg_bear') return 'FVG';
+        if (kind === 'support' || kind === 'resistance') return 'S/R';
+        if (kind === 'trendline') return 'Trendline';
+        if (kind === 'fib') return 'Fib';
+        return 'Structure';
+      };
+      const spawn = specs.map((spec, idx) => {
         const s = styleForKind(spec.kind);
         const coords = computeCursorCoords(spec, bars);
+        const dragEndX = Math.min(startW - 96, Math.max(coords.x + 80, startW * 0.82));
+        const dragEndY = s.isLine ? coords.y : Math.min(startH - 54, coords.y + 34);
+        return {
+          id: `c-${Date.now()}-${idx}`,
+          spec,
+          style: s,
+          agentName: agentNameFor(spec.kind),
+          targetX: coords.x,
+          targetY: coords.y,
+          dragEndX: Math.round(dragEndX),
+          dragEndY: Math.round(dragEndY),
+          startX: Math.round(startW * (0.14 + (idx % 4) * 0.2)),
+          startY: Math.round(startH * (0.16 + (idx % 3) * 0.24)),
+          delay: idx * 240,
+        };
+      });
 
-        setCursor({
+      setCursors(
+        spawn.map((c) => ({
+          id: c.id,
           visible: true,
-          x: coords.x,
-          y: coords.y,
-          label: spec.label,
-          color: s.lineColor,
+          x: c.startX,
+          y: c.startY,
+          label: `${c.agentName} · Scanning`,
+          color: c.style.lineColor,
           pulsing: false,
-        });
-        await sleep(420);
+        })),
+      );
+      await sleep(70);
 
-        setCursor((prev) => ({ ...prev, pulsing: true }));
+      await Promise.all(
+        spawn.map(async (c) => {
+          await sleep(c.delay);
+          // Stage 1: Crisp fast glide onto exact candle OHLC high/low wick
+          setCursors((prev) =>
+            prev.map((cur) =>
+              cur.id === c.id
+                ? { ...cur, x: c.targetX, y: c.targetY, label: `${c.agentName} · ${c.spec.label}` }
+                : cur,
+            ),
+          );
+          await sleep(900);
+          setCursors((prev) =>
+            prev.map((cur) => (cur.id === c.id ? { ...cur, pulsing: true } : cur)),
+          );
+          await sleep(350);
+          // Activate CursorCraft live guide box/line from the locked anchor as the cursor drags
+          setCursors((prev) =>
+            prev.map((cur) =>
+              cur.id === c.id
+                ? { ...cur, originX: c.targetX, originY: c.targetY, drawing: true, isLine: c.style.isLine || c.spec.kind === 'trendline' }
+                : cur,
+            ),
+          );
 
-        if (s.isLine) {
-          const price = Number(spec.price ?? spec.top ?? spec.bottom);
-          if (Number.isFinite(price)) {
-            const dw = chart.drawings.add('hline', {
-              anchors: [{ time: spec.startTime ?? defaultStart, price }],
-              style: {
-                lineColor: s.lineColor,
-                lineWidth: 2,
-                lineStyle: 'dashed',
-                priceLabels: true,
-              },
-              text: {
-                value: spec.label,
-                color: s.lineColor,
-                size: 'small',
-                hAlign: 'right',
-                vAlign: 'center',
-                bold: true,
-                place: 'end',
-                side: 'above',
-              },
+          const { spec, style: s } = c;
+          const t1 = spec.startTime ?? defaultStart;
+          const t2 = spec.endTime ?? defaultEnd;
+          const p1 = Number(spec.kind === 'trendline' || spec.kind === 'fib' ? spec.top : spec.top ?? spec.price);
+          const p2 = Number(spec.kind === 'trendline' || spec.kind === 'fib' ? spec.bottom : spec.bottom ?? spec.price);
+
+          const stretchDrawing = (
+            id: string | undefined,
+            anchorStart: { time: number; price: number },
+            anchorEnd: { time: number; price: number },
+          ): Promise<void> =>
+            new Promise((resolve) => {
+              if (!id) { resolve(); return; }
+              const duration = 2600;
+              const startAt = performance.now();
+              const frame = (now: number) => {
+                const raw = Math.min(1, (now - startAt) / duration);
+                const ease = 1 - Math.pow(1 - raw, 3);
+                const curT = anchorStart.time + (anchorEnd.time - anchorStart.time) * ease;
+                const curP = anchorStart.price + (anchorEnd.price - anchorStart.price) * ease;
+                const curX = Math.round(c.targetX + (c.dragEndX - c.targetX) * ease);
+                const curY = Math.round(c.targetY + (c.dragEndY - c.targetY) * ease);
+                try {
+                  chart.drawings.update(id, {
+                    anchors: [anchorStart, { time: curT, price: curP }],
+                  });
+                } catch { /* ignore */ }
+                setCursors((prev) =>
+                  prev.map((cur) => (cur.id === c.id ? { ...cur, x: curX, y: curY } : cur)),
+                );
+                if (raw < 1) {
+                  requestAnimationFrame(frame);
+                } else {
+                  resolve();
+                }
+              };
+              requestAnimationFrame(frame);
+            });
+
+          if (spec.kind === 'trendline' && Number.isFinite(p1) && Number.isFinite(p2)) {
+            const dw = chart.drawings.add('trendline', {
+              anchors: [{ time: t1, price: p1 }, { time: t1, price: p1 }],
+              style: { lineColor: s.lineColor, lineWidth: 2, lineStyle: 'solid' },
+              text: { value: spec.label, color: s.lineColor, size: 'small', bold: true },
             });
             if (dw?.id) {
               aiDrawingIdsRef.current.push(dw.id);
               added += 1;
+              setAiDrawCount(aiDrawingIdsRef.current.length);
+              await stretchDrawing(dw.id, { time: t1, price: p1 }, { time: t2, price: p2 });
             }
-          }
-        } else {
-          const top = Number(spec.top ?? spec.price);
-          const bottom = Number(spec.bottom ?? spec.price);
-          if (Number.isFinite(top) && Number.isFinite(bottom)) {
-            const highPrice = Math.max(top, bottom);
-            const lowPrice = Math.min(top, bottom);
-            const dw = chart.drawings.add('box', {
+          } else if (spec.kind === 'fib' && Number.isFinite(p1) && Number.isFinite(p2)) {
+            const initT = t1 + (t2 - t1) * 0.12;
+            const initP = p1 + (p2 - p1) * 0.12;
+            const dw = chart.drawings.add('fibretracement', {
+              anchors: [{ time: t1, price: p1 }, { time: initT, price: initP }],
+              style: { lineColor: s.lineColor, lineWidth: 1, bgOpacity: 0.06 },
+            });
+            if (dw?.id) {
+              aiDrawingIdsRef.current.push(dw.id);
+              added += 1;
+              setAiDrawCount(aiDrawingIdsRef.current.length);
+              await stretchDrawing(dw.id, { time: t1, price: p1 }, { time: t2, price: p2 });
+            }
+          } else if (spec.kind === 'bsl' || spec.kind === 'ssl') {
+            const price = Number(spec.price ?? spec.top ?? spec.bottom);
+            if (Number.isFinite(price)) {
+              const initT = t1 + (t2 - t1) * 0.15;
+              const dw = chart.drawings.add('liquidity', {
+                anchors: [{ time: t1, price }, { time: initT, price }],
+                style: {
+                  lineColor: s.lineColor,
+                  lineWidth: 1.5,
+                  lineStyle: 'dashed',
+                },
+                text: {
+                  value: spec.label,
+                  color: s.lineColor,
+                  size: 'small',
+                  bold: true,
+                },
+              });
+              if (dw?.id) {
+                aiDrawingIdsRef.current.push(dw.id);
+                added += 1;
+                setAiDrawCount(aiDrawingIdsRef.current.length);
+                await stretchDrawing(dw.id, { time: t1, price }, { time: t2, price });
+              }
+            }
+          } else if (s.isLine) {
+            const price = Number(spec.price ?? spec.top ?? spec.bottom);
+            if (Number.isFinite(price)) {
+              const dw = chart.drawings.add('hline', {
+                anchors: [{ time: t1, price }],
+                style: {
+                  lineColor: s.lineColor,
+                  lineWidth: 2,
+                  lineStyle: 'dashed',
+                  priceLabels: true,
+                },
+                text: {
+                  value: spec.label,
+                  color: s.lineColor,
+                  size: 'small',
+                  hAlign: 'right',
+                  vAlign: 'center',
+                  bold: true,
+                  place: 'end',
+                  side: 'above',
+                },
+              });
+              if (dw?.id) {
+                aiDrawingIdsRef.current.push(dw.id);
+                added += 1;
+                setAiDrawCount(aiDrawingIdsRef.current.length);
+              }
+            }
+          } else if (Number.isFinite(p1) && Number.isFinite(p2)) {
+            const highPrice = Math.max(p1, p2);
+            const lowPrice = Math.min(p1, p2);
+            const toolType =
+              spec.kind === 'ob_bull' || spec.kind === 'ob_bear'
+                ? 'orderblock'
+                : spec.kind === 'fvg_bull' || spec.kind === 'fvg_bear'
+                  ? 'fairvaluegap'
+                  : 'box';
+            const initT = t1 + (t2 - t1) * 0.12;
+            const dw = chart.drawings.add(toolType, {
               anchors: [
-                { time: spec.startTime ?? defaultStart, price: highPrice },
-                { time: spec.endTime ?? defaultEnd, price: lowPrice },
+                { time: t1, price: highPrice },
+                { time: initT, price: lowPrice },
               ],
               style: {
                 lineColor: s.lineColor,
                 lineWidth: 1,
                 lineStyle: 'solid',
                 fillColor: s.fillColor,
-                fillOpacity: 0.22,
+                fillOpacity: 0.08,
               },
               text: {
                 value: spec.label,
@@ -813,18 +1169,25 @@ export default function VelaChartView({
             if (dw?.id) {
               aiDrawingIdsRef.current.push(dw.id);
               added += 1;
+              setAiDrawCount(aiDrawingIdsRef.current.length);
+              await stretchDrawing(dw.id, { time: t1, price: highPrice }, { time: t2, price: lowPrice });
             }
           }
-        }
 
-        if (added > 0) {
-          setAiDrawCount(aiDrawingIdsRef.current.length);
-        }
-        await sleep(220);
-      }
+          // Mark agent finished & drop temporary guide
+          setCursors((prev) =>
+            prev.map((cur) =>
+              cur.id === c.id
+                ? { ...cur, pulsing: false, drawing: false, label: `${c.agentName} ✓` }
+                : cur,
+            ),
+          );
+          await sleep(450);
+        }),
+      );
 
-      await sleep(550);
-      setCursor((prev) => ({ ...prev, visible: false, pulsing: false }));
+      await sleep(850);
+      setCursors([]);
       return added;
     },
     [activeTimeframe, computeCursorCoords],
@@ -873,21 +1236,99 @@ export default function VelaChartView({
 
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
+
+    // Real tool action: delete / clear / remove drawings when asked (never re-draw!)
+    if (/\b(delete|clear|remove|erase|wipe|clean)\b.*\b(zone|zones|drawing|drawings|line|lines|marking|markings|ob|fvg|fib|chart|all)\b|\b(clear|delete|remove)\s+all\b/i.test(query)) {
+      const removed = aiDrawingIdsRef.current.length;
+      handleClearAiDrawings();
+      try {
+        const dw = wsRef.current?.chart?.drawings as unknown as {
+          all?: () => Array<{ id?: string }>;
+          remove?: (id: string) => void;
+        };
+        let extra = 0;
+        if (/\ball\b/i.test(query) && dw?.all && dw?.remove) {
+          for (const item of dw.all()) {
+            if (item.id) {
+              dw.remove(item.id);
+              extra += 1;
+            }
+          }
+        }
+        const total = Math.max(removed, extra);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content: total > 0 ? `Cleared **${total}** drawing${total === 1 ? '' : 's'} from the chart.` : 'No drawings on the chart to clear.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+      } catch {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content: removed > 0 ? `Cleared **${removed}** AI drawings from the chart.` : 'No drawings to clear.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+      }
+      return;
+    }
+
     setIsStreaming(true);
     setStreamingText('');
 
     const abortCtrl = new AbortController();
     abortControllerRef.current = abortCtrl;
-    const timeoutId = window.setTimeout(() => abortCtrl.abort(), 16_000);
+    // Cold Render instances can take a while to wake. The upstream SSE
+    // connection now streams immediately once headers arrive, so do not cut
+    // off a valid answer after the old 18-second placeholder timeout.
+    const timeoutId = window.setTimeout(() => abortCtrl.abort(), 60_000);
 
     let accumulated = '';
     let bars: CandleBar[] = [];
     let fallbackZones: AiDrawingSpec[] = [];
+    let streamFailure = '';
 
     try {
-      bars = await fetchBinanceBars(activeSymbol, activeTimeframe);
+      const cachedRaw = (window as unknown as {
+        __tvLastBars?: Array<{ t?: number; o?: number; h?: number; l?: number; c?: number; v?: number }>;
+      }).__tvLastBars;
+      const isBinanceSym =
+        !activeSymbol.includes('.NS') &&
+        !activeSymbol.includes('.BO') &&
+        !activeSymbol.includes('=X') &&
+        !activeSymbol.startsWith('^') &&
+        (activeSymbol.toUpperCase().endsWith('USDT') ||
+          activeSymbol.toUpperCase().endsWith('USDC') ||
+          activeSymbol.toUpperCase().startsWith('BINANCE:'));
+      if (Array.isArray(cachedRaw) && cachedRaw.length > 5) {
+        bars = cachedRaw
+          .filter((b) => b.t != null && b.o != null && b.h != null && b.l != null && b.c != null)
+          .slice(-90)
+          .map((b) => ({
+            time: Number(b.t),
+            open: Number(b.o),
+            high: Number(b.h),
+            low: Number(b.l),
+            close: Number(b.c),
+            volume: Number(b.v ?? 0),
+          }));
+      } else if (isBinanceSym) {
+        bars = await fetchBinanceBars(activeSymbol, activeTimeframe);
+      } else {
+        const yRes = await fetch(
+          `/api/markets/yahoo?symbol=${encodeURIComponent(activeSymbol)}&interval=${encodeURIComponent(activeTimeframe)}&range=max`,
+          { cache: 'no-store' },
+        ).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        bars = Array.isArray(yRes?.bars) ? (yRes.bars as CandleBar[]).slice(-90) : [];
+      }
       const tfDelta = timeframeMs(activeTimeframe);
-      fallbackZones = detectSmcZones(bars, query, tfDelta);
+      fallbackZones = detectIndianIctZones(bars, query, tfDelta, activeSymbol);
 
       const recentBars = bars.slice(-14);
       const latestClose = recentBars[recentBars.length - 1]?.close ?? 0;
@@ -900,7 +1341,23 @@ export default function VelaChartView({
       const directives = `You are Kortix Chart Agent analyzing ${activeSymbol} (${activeTimeframe}). Latest: ${latestClose}, Range: ${periodLow}-${periodHigh}.
 Candles: ${barSummary}
 Candidate zones: ${JSON.stringify(fallbackZones.map((z) => ({ kind: z.kind, label: z.label, price: z.price, top: z.top, bottom: z.bottom })))}
-Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings":[...]} using kind in ["ob_bull","ob_bear","bsl","ssl","fvg_bull","fvg_bear","poi","support","resistance"].`;
+CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Reply ONLY with 2 short plain sentences (entry, SL, TP), then a \`\`\`json block {"drawings":[...]}.`;
+
+      const words = query.split(/\s+/).filter(Boolean).length;
+      const dynamicMaxTokens =
+        selectedDepth === 'fast'
+          ? 160
+          : selectedDepth === 'deep'
+            ? 650
+            : /(explain|detailed|full|strategy|compare|plan|pine|script|code)/i.test(query)
+              ? 650
+              : words <= 6
+                ? 160
+                : 340;
+      const promptWithFile = attachedFile
+        ? `${query}\n\n[Attached: ${attachedFile.name}]\n${attachedFile.content.slice(0, 4000)}`
+        : query;
+      if (attachedFile) setAttachedFile(null);
 
       // Real Kortix SSE stream via /api/chat (fetch-sse pattern)
       const res = await fetch('/api/chat', {
@@ -908,11 +1365,12 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
         headers: { 'Content-Type': 'application/json' },
         signal: abortCtrl.signal,
         body: JSON.stringify({
-          prompt: query,
-          agentId: 'chart-agent',
-          agentName: 'Chart Agent',
+          prompt: promptWithFile,
+          agentId: selectedAgent.toLowerCase().replace(/\s+/g, '_'),
+          agentName: selectedAgent,
           agentRole: 'SMC & Liquidity Analyst',
           directives,
+          max_tokens: dynamicMaxTokens,
           sessionId: `chart-${activeSymbol}`,
           stream: true,
           model: 'zed',
@@ -923,7 +1381,9 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
         }),
       });
 
-      if (res.ok && res.body) {
+      if (!res.ok || !res.body) {
+        streamFailure = `Chart Agent could not connect to the model (${res.status}).`;
+      } else {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -966,46 +1426,66 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
           processLine(buffer.trim());
         }
       }
-    } catch {
-      // Aborted or network timeout — fall through smoothly to deterministic candle zones
+    } catch (error) {
+      if (!abortCtrl.signal.aborted) {
+        streamFailure = error instanceof Error ? error.message : 'Chart Agent stream interrupted.';
+      }
     } finally {
       window.clearTimeout(timeoutId);
       abortControllerRef.current = null;
     }
 
     const { cleanText: parsedText, drawings: parsedDrawings } = extractDrawingsFromReply(accumulated);
-    const wantsDrawings = /ob|order\s*block|fvg|gap|liq|bsl|ssl|poi|s\/r|support|resistance|mark|draw|zone|level/i.test(query);
-    const drawings =
-      parsedDrawings.length > 0
-        ? parsedDrawings
-        : wantsDrawings
-          ? fallbackZones
-          : [];
+    const wantsDrawings =
+      !/\b(delete|clear|remove|erase|wipe|clean)\b/i.test(query) &&
+      /ob|order\s*block|fvg|bisi|sibi|ifvg|bpr|irl|gap|liq|liqud|bsl|ssl|eqh|eql|pdh|pdl|pwh|pwl|pmh|pml|session|strike|breaker|mitigation|rejection|ote|ndog|nwog|mss|cisd|smt|fib|trend|poi|s\/r|support|resistance|mark|draw|sketch|plot|zone|level/i.test(query);
+    const requestedDrawings =
+      !autoDraw
+        ? []
+        : parsedDrawings.length > 0
+          ? parsedDrawings
+          : wantsDrawings
+            ? fallbackZones
+            : [];
+    const drawings = normalizeAiDrawings(requestedDrawings, bars);
 
     const latestPrice = bars[bars.length - 1]?.close ?? 0;
     const finalContent =
-      parsedText ||
-      (drawings.length > 0
-        ? `Analyzed ${activeSymbol} (${activeTimeframe}) at ${latestPrice.toFixed(2)} and marked ${drawings.length} institutional zones on the chart.`
-        : `Completed analysis for ${activeSymbol} (${activeTimeframe}).`);
+      streamFailure && !accumulated
+        ? streamFailure
+        :
+      drawings.length > 0 && isSloppyReasoning(parsedText)
+        ? buildSharpTradeBrief(activeSymbol, activeTimeframe, latestPrice, drawings)
+        : parsedText && !isSloppyReasoning(parsedText)
+          ? parsedText
+          : drawings.length > 0
+            ? buildSharpTradeBrief(activeSymbol, activeTimeframe, latestPrice, drawings)
+            : `Analyzed **${activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} (${activeTimeframe})** at \`${latestPrice.toFixed(2)}\`. Ask me to mark OB, FVG, Liquidity, PDH/PDL, Trendlines, or Fib levels.`;
 
     setIsStreaming(false);
     setStreamingText('');
 
-    const drawnCount = drawings.length > 0 ? await applyAiDrawingsAnimated(drawings, bars) : 0;
-
+    // Commit the assistant reply before the cursor animation starts. The old
+    // order kept the whole chat in “Scanning…” while drawings were animating,
+    // which looked like a missing response.
+    const assistantId = `a-${Date.now()}`;
     setMessages((prev) => [
       ...prev,
       {
-        id: `a-${Date.now()}`,
+        id: assistantId,
         role: 'assistant',
         content: finalContent,
         drawings,
-        drawnCount,
+        drawnCount: 0,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
-  }, [activeSymbol, activeTimeframe, applyAiDrawingsAnimated, inputVal, isStreaming, messages]);
+
+    const drawnCount = drawings.length > 0 ? await applyAiDrawingsAnimated(drawings, bars) : 0;
+    if (drawnCount > 0) {
+      setMessages((prev) => prev.map((message) => message.id === assistantId ? { ...message, drawnCount } : message));
+    }
+  }, [activeSymbol, activeTimeframe, applyAiDrawingsAnimated, attachedFile, autoDraw, inputVal, isStreaming, messages, selectedAgent, selectedDepth]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1014,78 +1494,77 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
     }
   };
 
-  // Kortix Card Composer (reused in both empty landing state and active bottom dock)
+  const renderMarkdownLite = (text: string) => {
+    const clean = stripJsonForStreamingDisplay(text);
+    return clean.split(/\r?\n/).map((line, idx) => {
+      const trimmed = line.trim();
+      if (!trimmed) return <div key={idx} className="h-1.5" />;
+      const isBullet = /^[-*•]\s+/.test(trimmed);
+      const body = isBullet ? trimmed.replace(/^[-*•]\s+/, '') : trimmed;
+      const parts = body.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, i) => {
+        if (seg.startsWith('**') && seg.endsWith('**')) {
+          return <strong key={i} className="font-semibold text-foreground">{seg.slice(2, -2)}</strong>;
+        }
+        if (seg.startsWith('`') && seg.endsWith('`')) {
+          return <code key={i} className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">{seg.slice(1, -1)}</code>;
+        }
+        return <React.Fragment key={i}>{seg}</React.Fragment>;
+      });
+      if (isBullet) {
+        return (
+          <div key={idx} className="flex gap-1.5 pl-1">
+            <span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted-foreground/70" />
+            <span>{parts}</span>
+          </div>
+        );
+      }
+      return <p key={idx} className="leading-relaxed">{parts}</p>;
+    });
+  };
+
+  // Minimal clean composer matching screenshot: soft rounded pill, left +, right blue Send ↑ / Stop
   const renderKortixComposer = () => (
-    <div className="bg-background border-border relative isolate z-10 w-full rounded-2xl border p-3.5 shadow-sm focus-within:border-zinc-400 dark:focus-within:border-zinc-700 transition-all flex flex-col gap-3">
+    <div className="bg-[#f4f4f5] dark:bg-zinc-800/80 relative isolate z-20 w-full rounded-[20px] px-4 pt-3.5 pb-3 flex flex-col gap-3">
       <Textarea
         value={inputVal}
         onChange={(e) => setInputVal(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Describe a task to start a session..."
-        minHeight={48}
-        maxHeight={180}
-        className="w-full resize-none border-0 bg-transparent px-1 py-0.5 text-[14px] leading-relaxed text-foreground placeholder:text-muted-foreground shadow-none outline-none focus-visible:ring-0 select-text font-sans"
+        placeholder="Ask the agent..."
+        minHeight={36}
+        maxHeight={140}
+        className="w-full resize-none border-0 bg-transparent px-0 py-0 text-[14px] leading-relaxed text-foreground placeholder:text-[#71717a] shadow-none outline-none focus-visible:ring-0 select-text font-sans"
       />
-
-      <div className="flex items-center justify-between pt-0.5 gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          title="Mark full ICT setup"
+          onClick={() => setInputVal(`Mark OB, FVG, Liquidity, Trendline and Fib on ${activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} (${activeTimeframe})`)}
+          className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[#18181b] dark:text-zinc-100 hover:bg-zinc-50 transition-colors cursor-pointer"
+        >
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+            <path d="M8 3.2v9.6M3.2 8h9.6" />
+          </svg>
+        </button>
+        {isStreaming ? (
           <button
             type="button"
-            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer shrink-0"
-            title="Attach context"
+            onClick={handleStopStream}
+            className="flex size-8 items-center justify-center rounded-full bg-[#2962ff] text-white hover:bg-[#1e53e5] transition-all cursor-pointer"
+            title="Stop"
           >
-            <Paperclip className="size-4" />
+            <Square className="size-3.5 fill-current" />
           </button>
-
-          {/* Kortix Agent Pill */}
-          <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full bg-background border border-border/80 text-xs font-medium text-foreground shadow-2xs select-none shrink-0">
-            <span className="size-4 rounded-full bg-orange-500 text-white flex items-center justify-center text-[9px] font-bold">
-              C
-            </span>
-            <span className="truncate max-w-[100px]">Chart Agent</span>
-            <CaretDown className="size-3 text-muted-foreground" />
-          </div>
-
-          {/* Kortix Model Pill */}
-          <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-300 border border-border/40 select-none shrink-0">
-            <span className="size-3.5 rounded bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 flex items-center justify-center text-[9px] font-bold font-mono">
-              Z
-            </span>
-            <span className="truncate">Zed (Auto)</span>
-            <CaretDown className="size-3 text-muted-foreground" />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
+        ) : (
           <button
             type="button"
-            className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
-            title="Parameters"
+            onClick={() => void handleSendMessage()}
+            disabled={!inputVal.trim()}
+            className="flex size-8 items-center justify-center rounded-full bg-[#2962ff] text-white disabled:opacity-45 disabled:cursor-not-allowed hover:bg-[#1e53e5] transition-all cursor-pointer active:scale-95"
+              title="Send Message (Enter)"
           >
-            <Sliders className="size-4" />
+            <ArrowUp className="size-4" />
           </button>
-
-          {isStreaming ? (
-            <button
-              type="button"
-              onClick={handleStopStream}
-              className="size-7.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center hover:opacity-90 transition-all cursor-pointer shadow-xs"
-              title="Stop Stream"
-            >
-              <Square className="size-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleSendMessage()}
-              disabled={!inputVal.trim()}
-              className="size-7.5 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed hover:opacity-90 transition-all cursor-pointer shadow-xs active:scale-95"
-              title="Send Message"
-            >
-              <ArrowUp className="size-4" />
-            </button>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );
@@ -1094,14 +1573,13 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
     <div
       ref={rootWrapRef}
       className={cn(
-        'relative flex w-full h-full min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#131722] fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!m-0',
+        'relative flex flex-col w-full h-full min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#131722] fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!m-0',
         className,
       )}
       style={{ height: typeof height === 'number' ? `${height}px` : height }}
     >
-      {/* Left Column: Full-Width TradingView Topbar + (Left Toolbar | Vela Canvas) */}
-      <div className="relative flex flex-1 min-w-0 h-full flex-col overflow-hidden bg-[#f0f3fa] dark:bg-[#131722]">
-        <TvTopbar
+      {/* Full-Width TradingView Topbar (never clipped when right drawers open) */}
+      <TvTopbar
           symbol={activeSymbol}
           timeframe={activeTimeframe}
           chatOpen={chatOpen}
@@ -1129,6 +1607,7 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
           }}
         />
         <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+          <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
           <TvDrawingToolbar
             getChart={() => wsRef.current?.chart ?? null}
             onClearAi={() => {
@@ -1195,7 +1674,7 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
                 fontVariantCaps: 'normal',
                 fontFeatureSettings: '"smcp" 0, "c2sc" 0',
               }}
-              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_[data-vela-pane-at-top]]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!hidden [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden"
+              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_[data-vela-pane-at-top]]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!hidden [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden [&_[data-vela-ctl]]:!h-[20px] [&_[data-vela-ctl]]:!w-[20px] [&_[data-vela-ctl]]:!rounded-[4px] [&_[data-vela-ctl]]:!text-[#131722] [&_[data-vela-ctl]:hover]:!bg-[#f0f3fa] [&_[data-vela-ctl='remove']:hover]:!text-[#f23645] [&_div:has([data-vela-ctl])]:!shadow-none [&_div:has(>[data-vela-ctl])]:!gap-0.5 [&_div:has(>div>[data-vela-ctl])]:!border [&_div:has(>div>[data-vela-ctl])]:!border-[#e0e3eb] [&_div:has(>div>[data-vela-ctl])]:!bg-white/95 [&_div:has(>div>[data-vela-ctl])]:!rounded-[6px] [&_div:has(>div>[data-vela-ctl])]:!shadow-[0_1px_4px_rgba(19,23,34,0.06)] [&_div:has(>div>[data-vela-ctl])]:!px-1.5 [&_div:has(>div>[data-vela-ctl])]:!py-0.5 [&_div:has(>div>[data-vela-ctl])]:!text-[12.5px] [&_div:has(>div>[data-vela-ctl])]:!font-sans"
             />
             {/* Clean white mask softening Vela's horizontal time-axis divider line */}
             <div className="pointer-events-none absolute inset-x-0 bottom-[22px] z-10 h-[2px] bg-white dark:bg-[#131722]" />
@@ -1293,25 +1772,21 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
                 title="Reset chart view"
                 onClick={() => {
                   const ch = wsRef.current?.chart as unknown as {
-                    visibleBars?: () => Array<{ time: number }>;
-                    bars?: () => Array<{ time: number }>;
                     setVisibleRange?: (r: { from: number; to: number }) => void;
-                    resetView?: () => void;
-                    fit?: () => void;
-                    renderer?: { set?: (k: string, v: unknown) => void };
+                    renderer?: { set?: (opts: Record<string, unknown>) => void };
                   } | null;
                   if (!ch) return;
-                  try { ch.renderer?.set?.('autoScale', true); } catch {}
-                  const list = ch.bars?.() ?? ch.visibleBars?.() ?? [];
-                  if (list.length > 2 && ch.setVisibleRange) {
-                    const startIdx = Math.max(0, list.length - 120);
-                    const from = list[startIdx].time;
-                    const last = list[list.length - 1].time;
+                  try { ch.renderer?.set?.({ autoScale: true }); } catch {}
+                  const cached = (window as unknown as { __tvLastBars?: Array<{ t?: number }> }).__tvLastBars ?? [];
+                  const valid = cached.filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
+                  if (valid.length > 2 && ch.setVisibleRange) {
+                    const startIdx = Math.max(0, valid.length - 110);
+                    const from = valid[startIdx].t!;
+                    const last = valid[valid.length - 1].t!;
                     const span = Math.max(1, last - from);
-                    ch.setVisibleRange({ from, to: last + span * 0.08 });
+                    ch.setVisibleRange({ from, to: last + span * 0.1 });
                   } else {
-                    ch.resetView?.();
-                    ch.fit?.();
+                    window.dispatchEvent(new KeyboardEvent('keydown', { key: '0' }));
                   }
                 }}
                 className="pointer-events-auto flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
@@ -1508,44 +1983,92 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
               />
             )}
 
-            {/* Glowing Cyan AI Arrow that glides across the chart and drops markings */}
-            {cursor.visible && (
-              <div
-                className="pointer-events-none absolute z-40 transition-all duration-500 ease-out"
-                style={{
-                  left: `${cursor.x}px`,
-                  top: `${cursor.y}px`,
-                  transform: 'translate(-4px, -4px)',
-                }}
-              >
-                {cursor.pulsing && (
-                  <span
-                    className="absolute -left-2 -top-2 h-5 w-5 rounded-full animate-ping opacity-75"
-                    style={{ backgroundColor: cursor.color }}
-                  />
-                )}
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="drop-shadow-[0_0_10px_rgba(34,211,238,0.9)]"
-                >
-                  <path
-                    d="M4 3L20 11.5L12.5 13.8L9.8 21L4 3Z"
-                    fill="#22d3ee"
-                    stroke="#ffffff"
-                    strokeWidth="1.6"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <div className="ml-4 -mt-1 inline-flex items-center gap-1 rounded-full border border-cyan-300/60 bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.55)] whitespace-nowrap">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                  <span>Chart Agent</span>
-                  <span className="text-white/80">· {cursor.label}</span>
-                </div>
-              </div>
+            {/* CursorCraft / Swarm live dashed drafting guides behind each dragging arrow */}
+            {cursors.some((c) => c.drawing) && (
+              <svg className="pointer-events-none absolute inset-0 z-[79] h-full w-full overflow-visible">
+                {cursors.map((c, idx) => {
+                  if (!c.drawing || c.originX == null || c.originY == null) return null;
+                  const palette = ['#ff4da6', '#8b5cf6', '#4fa8ff', '#45efc0'];
+                  const col = palette[idx % palette.length];
+                  if (c.isLine) {
+                    return (
+                      <g key={`g-${c.id}`}>
+                        <line
+                          x1={c.originX}
+                          y1={c.originY}
+                          x2={c.x}
+                          y2={c.y}
+                          stroke={col}
+                          strokeWidth="1.25"
+                          strokeDasharray="4 3"
+                          opacity="0.85"
+                        />
+                        <circle cx={c.originX} cy={c.originY} r="3" fill="#fff" stroke={col} strokeWidth="1.5" />
+                      </g>
+                    );
+                  }
+                  const x = Math.min(c.originX, c.x);
+                  const y = Math.min(c.originY, c.y);
+                  const w = Math.abs(c.x - c.originX);
+                  const h = Math.abs(c.y - c.originY);
+                  return (
+                    <g key={`g-${c.id}`}>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={w}
+                        height={h}
+                        fill={col}
+                        fillOpacity="0.06"
+                        stroke={col}
+                        strokeWidth="1"
+                        strokeDasharray="4 3"
+                      />
+                      <rect x={x - 2.5} y={y - 2.5} width="5" height="5" fill="#fff" stroke={col} strokeWidth="1.2" />
+                      <rect x={x + w - 2.5} y={y - 2.5} width="5" height="5" fill="#fff" stroke={col} strokeWidth="1.2" />
+                      <rect x={x - 2.5} y={y + h - 2.5} width="5" height="5" fill="#fff" stroke={col} strokeWidth="1.2" />
+                      <rect x={x + w - 2.5} y={y + h - 2.5} width="5" height="5" fill="#fff" stroke={col} strokeWidth="1.2" />
+                    </g>
+                  );
+                })}
+              </svg>
             )}
+
+            {/* Clean borderless multiplayer arrows matching Liveblocks palette */}
+            {cursors.map((c, idx) => {
+              const palette = ['#ff4da6', '#8b5cf6', '#4fa8ff', '#45efc0'];
+              const arrowColor = palette[idx % palette.length];
+              return (
+                <div
+                  key={c.id}
+                  className="pointer-events-none absolute left-0 top-0 z-[80]"
+                  style={{
+                    transform: `translate3d(${c.x}px, ${c.y}px, 0)`,
+                    transition: c.drawing ? 'none' : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    willChange: 'transform',
+                  }}
+                >
+                  {c.pulsing && (
+                    <span
+                      className="absolute -left-1.5 -top-1.5 h-5 w-5 rounded-full animate-ping opacity-55"
+                      style={{ backgroundColor: arrowColor }}
+                    />
+                  )}
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.22)]"
+                  >
+                    <path
+                      d="M4.2 3.4C3.6 2.9 2.8 3.5 3.1 4.2L8.9 19.6C9.2 20.4 10.3 20.5 10.8 19.8L13.7 14.3L19.4 12.1C20.2 11.8 20.2 10.7 19.5 10.3L4.2 3.4Z"
+                      fill={arrowColor}
+                    />
+                  </svg>
+                </div>
+              );
+            })}
 
           </div>
           <TvBottombar
@@ -1560,7 +2083,6 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
           />
           </div>
         </div>
-      </div>
 
       {/* Right: TradingView Watchlist Drawer */}
       <TvWatchlistDrawer
@@ -1568,7 +2090,7 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
         activeSymbol={activeSymbol}
         onSelectSymbol={(sym) => {
           const ch = wsRef.current?.chart;
-          if (ch) void ch.setMarket({ symbol: sym.includes(':') ? sym : `binance:${sym}` });
+          if (ch) void ch.setMarket({ symbol: routeVelaSymbol(sym) });
           setActiveSymbol(sym);
           onSymbolChange?.(sym);
         }}
@@ -1585,32 +2107,39 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
 
       {/* Right: Kortix SSE Chat Interface & Composer (collapsed until user clicks Sparkle rail button) */}
       {chatOpen && (
-        <aside className="relative w-[390px] max-w-[42vw] shrink-0 h-full flex flex-col border-l border-border bg-background text-foreground">
-          {/* Top Bar */}
-          <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/70 bg-background z-10">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="size-6 rounded-full bg-orange-500 text-white flex items-center justify-center text-[11px] font-bold shrink-0">
-                C
-              </span>
-              <span className="text-sm font-semibold tracking-tight truncate">
-                Chart Agent
-              </span>
-              <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-mono">
-                {activeSymbol} · {activeTimeframe}
-              </Badge>
-            </div>
+        <aside className="relative w-[440px] max-w-[45vw] shrink-0 h-full min-h-0 flex flex-col overflow-hidden border-l border-border bg-background text-foreground">
+          {/* Simple clean header */}
+          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border/70 bg-background font-sans z-10">
+            <span className="text-[14px] font-medium text-foreground truncate">
+              Chart Agent
+            </span>
 
             <div className="flex items-center gap-1 shrink-0">
+              <Button
+                variant="outline"
+                size="icon"
+                disabled={isStreaming || messages.length === 0}
+                onClick={() => {
+                  setMessages([]);
+                  setInputVal('');
+                }}
+                title="Reset conversation"
+                className="h-8 w-8 rounded-lg"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+              </Button>
               {aiDrawCount > 0 && (
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   onClick={handleClearAiDrawings}
-                  title="Clear AI drawings from chart"
-                  className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                  title={`Clear AI drawings (${aiDrawCount})`}
+                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
                 >
-                  <Trash className="size-3.5 mr-1" />
-                  Clear ({aiDrawCount})
+                  <Trash className="size-4" />
                 </Button>
               )}
               <Button
@@ -1618,102 +2147,183 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
                 size="icon"
                 onClick={() => setChatOpen(false)}
                 title="Collapse Chart Agent"
-                className="h-7 w-7 text-muted-foreground"
+                className="h-8 w-8 text-muted-foreground"
               >
                 <SidebarSimple className="size-4" />
               </Button>
             </div>
           </div>
 
-          {/* Body: Kortix Empty Landing OR Active SSE Thread */}
+          {/* Body: Clean Empty State OR Trace + Markdown Thread */}
           {messages.length === 0 && !isStreaming ? (
-            <div className="relative flex-1 flex flex-col items-center justify-center px-4 py-6 bg-[radial-gradient(#e4e4e7_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)]">
-              <div className="w-full flex flex-col items-center text-center space-y-5">
-                <h2 className="text-lg font-normal tracking-tight text-muted-foreground font-sans">
-                  What&apos;s next for <strong className="font-semibold text-foreground">Chart Agent</strong>?
-                </h2>
-                {renderKortixComposer()}
+            <div className="flex flex-1 flex-col items-center justify-between px-5 py-6 bg-background">
+              <div className="flex flex-1 flex-col items-center justify-center text-center gap-3 max-w-[300px]">
+                <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2.5" strokeLinecap="round">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                  </svg>
+                </div>
+                <div className="text-[15px] font-medium text-foreground">
+                  What should we analyze?
+                </div>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  The agent can scan {activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')}, plot Trendlines, Fibs, OB, FVG &amp; Liquidity, and suggest entries.
+                </p>
               </div>
+              <div className="w-full">{renderKortixComposer()}</div>
             </div>
           ) : (
             <>
+              <div className="relative flex-1 min-h-0 flex flex-col">
               <div
                 ref={chatScrollRef}
-                className="flex-1 overflow-y-auto px-4 py-4 space-y-5 bg-[radial-gradient(#e4e4e7_1px,transparent_1px)] [background-size:16px_16px] dark:bg-[radial-gradient(#27272a_1px,transparent_1px)]"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+                  const atBottom = dist < 64;
+                  autoScrollRef.current = atBottom;
+                  setShowScrollBtn(!atBottom);
+                }}
+                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-5 py-4 space-y-6 bg-background scroll-smooth"
               >
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
                     className={cn(
-                      'flex flex-col gap-1.5',
+                      'flex flex-col gap-2',
                       msg.role === 'user' ? 'items-end' : 'items-start',
                     )}
                   >
                     {msg.role === 'user' ? (
-                      <div className="max-w-[88%] rounded-2xl bg-muted/95 border border-border/60 px-3.5 py-2 text-[13.5px] text-foreground leading-relaxed shadow-2xs">
+                      <div className="max-w-[85%] rounded-2xl bg-muted px-3.5 py-2 text-[14px] text-foreground leading-relaxed">
                         {msg.content}
                       </div>
                     ) : (
-                      <div className="w-full space-y-2.5 bg-background/95 border border-border/70 rounded-2xl p-3 shadow-2xs">
-                        {msg.drawings && msg.drawings.length > 0 && (
-                          <div className="space-y-1.5 pb-2 border-b border-border/60">
-                            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                              <span className="flex items-center gap-1 font-medium text-foreground">
-                                <Sparkle className="size-3 text-orange-500" />
-                                Plotted {msg.drawnCount ?? msg.drawings.length} zones on {activeSymbol}
-                              </span>
-                              <span>{msg.timestamp}</span>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {msg.drawings.map((d, idx) => {
-                                const s = styleForKind(d.kind);
-                                const val =
-                                  d.price != null
-                                    ? d.price.toFixed(2)
-                                    : d.top != null && d.bottom != null
-                                      ? `${Math.min(d.top, d.bottom).toFixed(2)}–${Math.max(d.top, d.bottom).toFixed(2)}`
-                                      : '';
-                                return (
-                                  <span
-                                    key={`${d.kind}-${idx}`}
-                                    className={cn(
-                                      'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
-                                      s.badgeClass,
-                                    )}
-                                  >
-                                    <span>{d.label}</span>
-                                    {val && <span className="opacity-80 font-mono">{val}</span>}
-                                  </span>
-                                );
-                              })}
-                            </div>
+                      <div className="group/msg w-full space-y-3">
+                        {/* Trace timeline steps (ChatDemo style) */}
+                        <div className="flex flex-col gap-1.5 border-l border-border/80 pl-3 text-[12.5px] text-muted-foreground">
+                          <div className="flex items-center gap-2">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="m9 12 2 2 4-4" />
+                            </svg>
+                            <span>Loaded {activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} ({activeTimeframe}) candles</span>
                           </div>
-                        )}
-                        <div className="text-[13.5px] text-foreground/90 leading-relaxed whitespace-pre-wrap font-sans">
-                          {msg.content}
+                          {msg.drawings && msg.drawings.length > 0 && (
+                            <details className="group/trace" open>
+                              <summary className="flex cursor-pointer list-none items-center gap-2 hover:text-foreground transition-colors">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                                  <polyline points="4 17 10 11 4 5" />
+                                  <line x1="12" y1="19" x2="20" y2="19" />
+                                </svg>
+                                <span>Plotted {msg.drawnCount ?? msg.drawings.length} SMC drawings</span>
+                              </summary>
+                              <div className="mt-2 flex flex-wrap gap-1.5 pl-5">
+                                {msg.drawings.map((d, idx) => {
+                                  const s = styleForKind(d.kind);
+                                  const val =
+                                    d.price != null
+                                      ? d.price.toFixed(2)
+                                      : d.top != null && d.bottom != null
+                                        ? `${Math.min(d.top, d.bottom).toFixed(2)}–${Math.max(d.top, d.bottom).toFixed(2)}`
+                                        : '';
+                                  return (
+                                    <span
+                                      key={`${d.kind}-${idx}`}
+                                      className={cn(
+                                        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium',
+                                        s.badgeClass,
+                                      )}
+                                    >
+                                      <span>{d.label}</span>
+                                      {val && <span className="opacity-80 font-mono">{val}</span>}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                        <div className="space-y-1.5 text-[14px] text-foreground leading-relaxed break-words font-sans overflow-hidden">
+                          {renderMarkdownLite(msg.content)}
+                        </div>
+                        <div className="flex items-center gap-3 pt-0.5 text-[11px] text-muted-foreground opacity-70 transition-opacity group-hover/msg:opacity-100">
+                          <span>{msg.timestamp}</span>
+                          <button
+                            type="button"
+                            onClick={() => { void navigator.clipboard?.writeText(stripJsonForStreamingDisplay(msg.content)); }}
+                            className="hover:text-foreground transition-colors cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                          {msg.drawings && msg.drawings.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleClearAiDrawings}
+                              className="hover:text-destructive transition-colors cursor-pointer"
+                            >
+                              Clear zones
+                            </button>
+                          )}
                         </div>
                       </div>
                     )}
                   </div>
                 ))}
 
-                {/* Live Kortix SSE Stream Output */}
+                {/* Live Trace Streaming Turn (ChatDemo style) */}
                 {isStreaming && (
-                  <div className="w-full space-y-2 bg-background/95 border border-border/70 rounded-2xl p-3 shadow-2xs">
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="size-2 rounded-full bg-orange-500 animate-pulse" />
-                      <span className="font-medium text-foreground">
-                        {streamingText ? 'Streaming analysis...' : `Thinking on ${activeSymbol}...`}
-                      </span>
+                  <div className="w-full space-y-3 overflow-hidden">
+                    <div className="flex flex-col gap-2 border-l border-border/80 pl-3 text-[12.5px] text-muted-foreground">
+                      <div className="flex items-center gap-2 text-foreground">
+                        <span className="relative flex size-4 shrink-0 items-center justify-center">
+                          <span className="absolute size-4 rounded-full bg-primary/15 animate-ping" />
+                          <span className="relative size-2 rounded-full bg-primary" />
+                        </span>
+                        <span className="font-medium">{streamingText ? 'Thinking' : 'Chart Agent is thinking'}</span>
+                      </div>
+                      {!streamingText && (
+                        <div className="space-y-1.5 animate-pulse" aria-label="Chart Agent is thinking">
+                          <div className="h-2.5 w-4/5 rounded-full bg-muted" />
+                          <div className="h-2.5 w-3/5 rounded-full bg-muted" />
+                        </div>
+                      )}
+                      {showSteps && (
+                        <div className="flex items-center gap-2">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                            <polyline points="4 17 10 11 4 5" />
+                            <line x1="12" y1="19" x2="20" y2="19" />
+                          </svg>
+                          <span>Detecting OB / FVG / Liquidity / Trendline / Fib</span>
+                        </div>
+                      )}
                     </div>
                     {streamingText && (
-                      <div className="text-[13.5px] text-foreground/90 leading-relaxed whitespace-pre-wrap font-sans">
-                        {streamingText}
+                      <div className="space-y-1.5 text-[14px] text-foreground break-words font-sans">
+                        {renderMarkdownLite(streamingText)}
                         <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-foreground/70 animate-pulse align-middle" />
                       </div>
                     )}
                   </div>
                 )}
+              </div>
+              {showScrollBtn && (
+                <button
+                  type="button"
+                  title="Scroll to bottom"
+                  onClick={() => {
+                    const el = chatScrollRef.current;
+                    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+                    autoScrollRef.current = true;
+                    setShowScrollBtn(false);
+                  }}
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex size-8 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-md hover:bg-muted transition-all cursor-pointer"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 3.5v9M4 8.5l4 4 4-4" />
+                  </svg>
+                </button>
+              )}
               </div>
 
               <div className="p-3 border-t border-border/70 bg-background">
@@ -1723,6 +2333,7 @@ Reply in 2 concise SMC sentences, then output a \`\`\`json block with {"drawings
           )}
         </aside>
       )}
+        </div>
 
       <TvSettingsModal
         open={settingsOpen}

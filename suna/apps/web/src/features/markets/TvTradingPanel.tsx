@@ -3,6 +3,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
+import {
+  PAPER_LEVERAGE,
+  closeAllPaperPositions,
+  closePaperPosition,
+  loadPaperAccount,
+  loadPaperPositions,
+  type PaperBalanceRecord,
+  type PaperTradeRecord,
+} from './TvPositionLines';
 
 const PANEL_TABS = [
   'Positions',
@@ -18,6 +27,7 @@ type PanelTab = (typeof PANEL_TABS)[number];
 type HistoryFilter = 'All' | 'Filled' | 'Cancelled' | 'Rejected';
 
 interface PositionRow {
+  id?: string;
   symbol: string;
   side: 'Long' | 'Short';
   qty: number;
@@ -32,6 +42,16 @@ interface PositionRow {
   leverage: string;
   margin: number;
   expiration?: string;
+}
+
+interface ActiveBracketOrderRow {
+  id: string;
+  symbol: string;
+  side: 'Buy' | 'Sell';
+  type: 'Take profit' | 'Stop loss';
+  qty: number;
+  triggerPrice: number;
+  status: string;
 }
 
 interface OrderHistoryRow {
@@ -139,6 +159,7 @@ export default function TvTradingPanel({
   const [hideBalances, setHideBalances] = useState(false);
   const [dhanConnected, setDhanConnected] = useState(false);
   const [dhanClientId, setDhanClientId] = useState<string | null>(null);
+  const [brokerMode, setBrokerMode] = useState<'paper' | 'dhan'>('paper');
   const [brokerMenuOpen, setBrokerMenuOpen] = useState(false);
   const [histFilterOpen, setHistFilterOpen] = useState(false);
   const [histFilter, setHistFilter] = useState<HistoryFilter>('All');
@@ -156,8 +177,12 @@ export default function TvTradingPanel({
   const colMenuRef = useRef<HTMLDivElement | null>(null);
   const [funds, setFunds] = useState({ balance: 100000, realized: 0, unrealized: 0, margin: 0, avail: 100000 });
   const [positions, setPositions] = useState<PositionRow[]>([]);
+  const [activeOrders, setActiveOrders] = useState<ActiveBracketOrderRow[]>([]);
   const [orders, setOrders] = useState<OrderHistoryRow[]>([]);
+  const [tradeHistory, setTradeHistory] = useState<PaperTradeRecord[]>([]);
+  const [balanceHistory, setBalanceHistory] = useState<PaperBalanceRecord[]>([]);
   const [activityLog, setActivityLog] = useState<Array<{ time: string; text: string }>>([]);
+  const livePricesRef = useRef<Record<string, number>>({});
 
   const brokerMenuRef = useRef<HTMLDivElement | null>(null);
   const histMenuRef = useRef<HTMLDivElement | null>(null);
@@ -176,7 +201,92 @@ export default function TvTradingPanel({
   }, [brokerMenuOpen, histFilterOpen, scaleMenuOpen, colMenuOpen]);
 
   useEffect(() => {
+    try {
+      const savedMode = localStorage.getItem('tv_panel_broker_mode_v1');
+      if (savedMode === 'dhan' || savedMode === 'paper') setBrokerMode(savedMode);
+      else if (loadPaperPositions().length > 0) setBrokerMode('paper');
+    } catch {}
+  }, []);
+
+  const selectBrokerMode = (mode: 'paper' | 'dhan') => {
+    setBrokerMode(mode);
+    setBrokerMenuOpen(false);
+    try { localStorage.setItem('tv_panel_broker_mode_v1', mode); } catch {}
+  };
+
+  useEffect(() => {
     let active = true;
+    const refreshPaper = () => {
+      const paperList = loadPaperPositions();
+      const acct = loadPaperAccount();
+      const priceMap = livePricesRef.current;
+      const rows: PositionRow[] = paperList.map((p) => {
+        const symKey = p.symbol.replace(/^.*:/, '').toUpperCase();
+        const ltp = priceMap[symKey] ?? p.entryPrice;
+        const dir = p.side === 'SELL' ? -1 : 1;
+        const unrl = (ltp - p.entryPrice) * p.qty * dir;
+        const tradeVal = p.qty * p.entryPrice;
+        const marginVal = tradeVal / PAPER_LEVERAGE;
+        return {
+          id: p.id,
+          symbol: symKey,
+          side: p.side === 'BUY' ? 'Long' : 'Short',
+          qty: p.qty,
+          avgPrice: p.entryPrice,
+          tp: p.tpPrice ?? undefined,
+          sl: p.slPrice ?? undefined,
+          lastPrice: ltp,
+          unrealizedPnl: unrl,
+          unrealizedPct: marginVal > 0 ? (unrl / marginVal) * 100 : 0,
+          tradeValue: tradeVal,
+          marketValue: p.qty * ltp,
+          leverage: `${PAPER_LEVERAGE}x`,
+          margin: marginVal,
+        };
+      });
+      const bracketRows: ActiveBracketOrderRow[] = [];
+      for (const p of paperList) {
+        const symKey = p.symbol.replace(/^.*:/, '').toUpperCase();
+        const closeSide: 'Buy' | 'Sell' = p.side === 'BUY' ? 'Sell' : 'Buy';
+        if (p.tpPrice != null) {
+          bracketRows.push({
+            id: `${p.id}-tp`,
+            symbol: symKey,
+            side: closeSide,
+            type: 'Take profit',
+            qty: p.qty,
+            triggerPrice: p.tpPrice,
+            status: 'Working',
+          });
+        }
+        if (p.slPrice != null) {
+          bracketRows.push({
+            id: `${p.id}-sl`,
+            symbol: symKey,
+            side: closeSide,
+            type: 'Stop loss',
+            qty: p.qty,
+            triggerPrice: p.slPrice,
+            status: 'Working',
+          });
+        }
+      }
+      const totalUnrl = rows.reduce((s, r) => s + r.unrealizedPnl, 0);
+      const totalMargin = rows.reduce((s, r) => s + r.margin, 0);
+      setPositions(rows);
+      setActiveOrders(bracketRows);
+      setOrders(acct.orderHistory);
+      setTradeHistory(acct.tradeHistory);
+      setBalanceHistory(acct.balanceHistory);
+      setActivityLog(acct.activityLog);
+      setFunds({
+        balance: acct.balance,
+        realized: acct.realizedPnl,
+        unrealized: totalUnrl,
+        margin: totalMargin,
+        avail: Math.max(0, acct.balance + totalUnrl - totalMargin),
+      });
+    };
     const sync = async () => {
       try {
         const st = await fetch('/api/dhan/auth/status', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({ connected: false }));
@@ -184,7 +294,8 @@ export default function TvTradingPanel({
         const conn = Boolean(st?.connected);
         setDhanConnected(conn);
         setDhanClientId(st?.clientId || null);
-        if (conn) {
+        const showDhan = conn && brokerMode === 'dhan';
+        if (showDhan) {
           const [fRes, pRes, oRes] = await Promise.all([
             fetch('/api/dhan?action=funds', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
             fetch('/api/dhan?action=positions', { cache: 'no-store' }).then((r) => r.json()).catch(() => null),
@@ -256,19 +367,37 @@ export default function TvTradingPanel({
             );
           }
         } else {
-          setPositions([]);
-          setOrders([]);
-          setActivityLog([]);
+          refreshPaper();
         }
       } catch { /* ignore */ }
     };
+    const onPaperChange = () => {
+      if (loadPaperPositions().length > 0 && brokerMode !== 'paper') {
+        setBrokerMode('paper');
+        try { localStorage.setItem('tv_panel_broker_mode_v1', 'paper'); } catch {}
+      }
+      refreshPaper();
+    };
+    const onPrice = (e: Event) => {
+      const detail = (e as CustomEvent<{ symbol?: string; price?: number }>).detail;
+      if (detail?.symbol && typeof detail.price === 'number' && Number.isFinite(detail.price)) {
+        livePricesRef.current[detail.symbol.replace(/^.*:/, '').toUpperCase()] = detail.price;
+        if (brokerMode === 'paper') refreshPaper();
+      }
+    };
     sync();
     window.addEventListener('dhan-token-updated', sync);
+    window.addEventListener('tv-positions-updated', onPaperChange);
+    window.addEventListener('tv-paper-price', onPrice);
+    window.addEventListener('storage', sync);
     return () => {
       active = false;
       window.removeEventListener('dhan-token-updated', sync);
+      window.removeEventListener('tv-positions-updated', onPaperChange);
+      window.removeEventListener('tv-paper-price', onPrice);
+      window.removeEventListener('storage', sync);
     };
-  }, [symbol]);
+  }, [symbol, brokerMode]);
 
   const handleLogout = async () => {
     setBrokerMenuOpen(false);
@@ -279,11 +408,13 @@ export default function TvTradingPanel({
     try { localStorage.removeItem('tv_active_broker_v1'); } catch {}
   };
 
+  const isPaper = !dhanConnected || brokerMode === 'paper';
   const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtQty = (q: number) => (Math.abs(q) >= 100 ? Math.round(q).toLocaleString('en-US') : q.toFixed(4).replace(/\.?0+$/, ''));
   const equity = funds.balance + funds.unrealized;
   const marginBuf = equity > 0 ? Math.max(0, Math.min(100, ((equity - funds.margin) / equity) * 100)) : 100;
-  const currency = dhanConnected ? 'INR' : 'USD';
-  const accountLabel = dhanConnected ? (dhanClientId || 'Dhan') : 'Paper';
+  const currency = isPaper ? 'USD' : 'INR';
+  const accountLabel = isPaper ? 'Paper' : (dhanClientId || 'Dhan');
 
   const counts = {
     All: orders.length,
@@ -336,13 +467,17 @@ export default function TvTradingPanel({
               brokerMenuOpen && 'bg-[#f0f0f0]',
             )}
           >
-            <img
-              src={dhanConnected ? '/logos/dhan.svg' : '/favicon.svg'}
-              alt={dhanConnected ? 'Dhan' : 'Paper Trading'}
-              className="h-[18px] w-[18px] rounded-[4px] object-contain"
-            />
+            {isPaper ? (
+              <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[4px] bg-[#131722] text-[11px] font-bold leading-none text-white">Z</span>
+            ) : (
+              <img
+                src="/logos/dhan.svg"
+                alt="Dhan"
+                className="h-[18px] w-[18px] rounded-[4px] object-contain"
+              />
+            )}
             <span className="text-[14px] font-medium text-[#131722]">
-              {dhanConnected ? 'Dhan' : 'Paper Trading'}
+              {isPaper ? 'Paper Trading' : 'Dhan'}
             </span>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className={cn('text-[#787b86] transition-transform', brokerMenuOpen && 'rotate-180')}>
               <path d="M2.5 4.5 6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -358,6 +493,29 @@ export default function TvTradingPanel({
                 expanded ? 'top-[36px]' : 'bottom-[38px]',
               )}
             >
+              {dhanConnected && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => selectBrokerMode('paper')}
+                    className={cn('flex w-full items-center gap-3 px-4 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer', isPaper && 'bg-[#f0f3fa] font-medium')}
+                  >
+                    <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[4px] bg-[#131722] text-[11px] font-bold leading-none text-white">Z</span>
+                    <span className="flex-1 text-left">Paper Trading (Demo)</span>
+                    {isPaper && <span className="text-[11px] font-semibold text-[#089981]">Active</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectBrokerMode('dhan')}
+                    className={cn('flex w-full items-center gap-3 px-4 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer', !isPaper && 'bg-[#f0f3fa] font-medium')}
+                  >
+                    <img src="/logos/dhan.svg" alt="Dhan" className="h-[18px] w-[18px] rounded-[4px] object-contain" />
+                    <span className="flex-1 text-left">Dhan</span>
+                    {!isPaper && <span className="text-[11px] font-semibold text-[#089981]">Active</span>}
+                  </button>
+                  <div className="my-1 border-t border-[#f0f0f0]" />
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => { setBrokerMenuOpen(false); onOpenSettings?.(); }}
@@ -590,6 +748,9 @@ export default function TvTradingPanel({
                 <button
                   type="button"
                   disabled={positions.length === 0}
+                  onClick={() => {
+                    if (isPaper) closeAllPaperPositions(livePricesRef.current);
+                  }}
                   className="h-[32px] shrink-0 rounded-[8px] border border-[#e0e3eb] px-3.5 text-[13px] font-medium text-[#131722] hover:bg-[#f0f3fa] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Close all positions
@@ -617,7 +778,7 @@ export default function TvTradingPanel({
                     {POS_COLS.filter((c) => visibleCols[c.key]).map((c) => (
                       <th key={c.key} className={thCls}>{c.label}</th>
                     ))}
-                    <th className="sticky right-0 w-[64px] bg-white py-2.5 pl-3 text-right font-normal shadow-[-10px_0_12px_-6px_rgba(255,255,255,0.95)]">
+                    <th className="sticky right-0 w-[84px] bg-white py-2.5 pl-3 text-right font-normal shadow-[-10px_0_12px_-6px_rgba(255,255,255,0.95)]">
                       <button
                         type="button"
                         data-tv-col-btn="1"
@@ -630,11 +791,13 @@ export default function TvTradingPanel({
                           });
                           setColMenuOpen((v) => !v);
                         }}
-                        className="inline-flex h-7 w-8 items-center justify-center gap-[2.5px] rounded-[6px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[#131722] transition-colors hover:bg-[#f0f3fa] cursor-pointer"
                       >
-                        <span className="h-[13px] w-[3px] rounded-full border-[1.2px] border-current" />
-                        <span className="h-[13px] w-[3px] rounded-full border-[1.2px] border-current" />
-                        <span className="h-[13px] w-[3px] rounded-full border-[1.2px] border-current" />
+                        <svg width="20" height="20" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <rect x="6" y="7" width="3.5" height="14" rx="1" />
+                          <rect x="12.25" y="7" width="3.5" height="14" rx="1" />
+                          <rect x="18.5" y="7" width="3.5" height="14" rx="1" />
+                        </svg>
                       </button>
                       {colMenuOpen &&
                         typeof document !== 'undefined' &&
@@ -679,11 +842,11 @@ export default function TvTradingPanel({
                   {positions.length === 0 ? (
                     <tr><td colSpan={POS_COLS.filter((c) => visibleCols[c.key]).length + 2} className="py-10 text-center text-[14px] text-[#131722]">No open positions</td></tr>
                   ) : (
-                    positions.map((p) => (
-                      <tr key={p.symbol} className="group border-b border-[#f5f5f5] hover:bg-[#f8f9fd]">
+                    positions.map((p, idx) => (
+                      <tr key={p.id || `${p.symbol}-${idx}`} className="group border-b border-[#f5f5f5] hover:bg-[#f8f9fd]">
                         <td className={tdCls}><span className="inline-flex rounded bg-[#2962ff] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">{p.symbol}</span></td>
                         {visibleCols.side && <td className={cn(tdCls, 'font-medium', p.side === 'Long' ? 'text-[#2962ff]' : 'text-[#f23645]')}>{p.side}</td>}
-                        {visibleCols.qty && <td className={tdCls}>{p.qty}</td>}
+                        {visibleCols.qty && <td className={tdCls}>{fmtQty(p.qty)}</td>}
                         {visibleCols.avgPrice && <td className={tdCls}>{p.avgPrice.toFixed(2)}</td>}
                         {visibleCols.tp && <td className={cn(tdCls, 'text-[#787b86]')}>{p.tp ? p.tp.toFixed(2) : ''}</td>}
                         {visibleCols.sl && <td className={cn(tdCls, 'text-[#787b86]')}>{p.sl ? p.sl.toFixed(2) : ''}</td>}
@@ -695,16 +858,24 @@ export default function TvTradingPanel({
                         {visibleCols.leverage && <td className={tdCls}>{p.leverage}</td>}
                         {visibleCols.margin && <td className={tdCls}>{p.margin.toFixed(2)} {currency}</td>}
                         {visibleCols.expiration && <td className={cn(tdCls, 'text-[#787b86]')}>{p.expiration || ''}</td>}
-                        <td className="sticky right-0 bg-white group-hover:bg-[#f8f9fd] py-2.5 pl-3 text-right whitespace-nowrap shadow-[-10px_0_12px_-6px_rgba(255,255,255,0.95)]">
-                          <div className="inline-flex items-center gap-1.5 text-[#787b86]">
-                            <button type="button" title="Edit position" className="rounded p-1 hover:bg-[#f0f3fa] hover:text-[#131722] cursor-pointer">
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                        <td className="sticky right-0 w-[84px] bg-white group-hover:bg-[#f8f9fd] py-2 pl-3 text-right whitespace-nowrap shadow-[-10px_0_12px_-6px_rgba(255,255,255,0.95)]">
+                          <div className="inline-flex items-center gap-1 text-[#6a6d78]">
+                            <button type="button" title="Edit position" className="flex h-[30px] w-[30px] items-center justify-center rounded-[6px] transition-colors hover:bg-[#f0f3fa] hover:text-[#131722] cursor-pointer">
+                              <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M16.5 6.5 21.5 11.5M6 22l4.5-1L22 9.5a2.12 2.12 0 0 0-3-3L7.5 18 6 22Z" />
+                                <path d="M14 22h8" />
                               </svg>
                             </button>
-                            <button type="button" title="Close position" className="rounded p-1 hover:bg-[#fef2f2] hover:text-[#f23645] cursor-pointer">
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                                <path d="M18 6 6 18M6 6l12 12" />
+                            <button
+                              type="button"
+                              title="Close position"
+                              onClick={() => {
+                                if (isPaper && p.id) closePaperPosition(p.id, p.lastPrice, 'Manual');
+                              }}
+                              className="flex h-[30px] w-[30px] items-center justify-center rounded-[6px] transition-colors hover:bg-[#fef2f2] hover:text-[#f23645] cursor-pointer"
+                            >
+                              <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round">
+                                <path d="M8.5 8.5l11 11M19.5 8.5l-11 11" />
                               </svg>
                             </button>
                           </div>
@@ -717,9 +888,36 @@ export default function TvTradingPanel({
             )}
 
             {activeTab === 'Orders' && (
-              <div className="flex h-full items-center justify-center py-8 text-[14px] text-[#131722]">
-                Nothing to show yet. Your account activity will appear here.
-              </div>
+              activeOrders.length === 0 ? (
+                <div className="flex h-full items-center justify-center py-8 text-[14px] text-[#131722]">
+                  Nothing to show yet. Your account activity will appear here.
+                </div>
+              ) : (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-[#f0f0f0]">
+                      <th className={thCls}>Symbol</th>
+                      <th className={thCls}>Side</th>
+                      <th className={thCls}>Type</th>
+                      <th className={thCls}>Quantity</th>
+                      <th className={thCls}>Trigger price</th>
+                      <th className={thCls}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeOrders.map((o) => (
+                      <tr key={o.id} className="border-b border-[#f5f5f5] hover:bg-[#f8f9fd]">
+                        <td className={tdCls}><span className="inline-flex rounded bg-[#2962ff] px-1.5 py-0.5 text-[11.5px] font-semibold text-white">{o.symbol}</span></td>
+                        <td className={cn(tdCls, 'font-medium', o.side === 'Buy' ? 'text-[#089981]' : 'text-[#f23645]')}>{o.side}</td>
+                        <td className={tdCls}>{o.type}</td>
+                        <td className={tdCls}>{o.qty.toFixed(4).replace(/\.?0+$/, '')}</td>
+                        <td className={tdCls}>{o.triggerPrice.toFixed(2)}</td>
+                        <td className={cn(tdCls, 'text-[#787b86]')}>{o.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
             )}
 
             {activeTab === 'Order history' && (
@@ -752,7 +950,7 @@ export default function TvTradingPanel({
                         <td className={tdCls}><span className="inline-flex rounded bg-[#2962ff] px-1.5 py-0.5 text-[11px] font-semibold text-white">{o.symbol}</span></td>
                         <td className={cn(tdCls, 'font-medium', o.side === 'Buy' ? 'text-[#2962ff]' : 'text-[#f23645]')}>{o.side}</td>
                         <td className={tdCls}>{o.type}</td>
-                        <td className={tdCls}>{o.qty}</td>
+                        <td className={tdCls}>{fmtQty(o.qty)}</td>
                         <td className={tdCls}>{o.limitPrice ? o.limitPrice.toFixed(2) : ''}</td>
                         <td className={tdCls}>{o.stopPrice ? o.stopPrice.toFixed(2) : ''}</td>
                         <td className={tdCls}>{o.fillPrice ? o.fillPrice.toFixed(2) : ''}</td>
@@ -783,7 +981,19 @@ export default function TvTradingPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td colSpan={5} className="py-10 text-center text-[14px] text-[#131722]">No balance history yet</td></tr>
+                  {balanceHistory.length === 0 ? (
+                    <tr><td colSpan={5} className="py-10 text-center text-[14px] text-[#131722]">No balance history yet</td></tr>
+                  ) : (
+                    balanceHistory.map((b, i) => (
+                      <tr key={i} className="border-b border-[#f5f5f5] hover:bg-[#f8f9fd]">
+                        <td className={cn(tdCls, 'text-[#787b86]')}>{b.time}</td>
+                        <td className={tdCls}>{fmt(b.before)} {currency}</td>
+                        <td className={tdCls}>{fmt(b.after)} {currency}</td>
+                        <td className={cn(tdCls, 'font-medium', b.pnl < 0 ? 'text-[#f23645]' : 'text-[#089981]')}>{b.pnl >= 0 ? '+' : ''}{fmt(b.pnl)} {currency}</td>
+                        <td className="py-2.5 text-[14px] text-[#131722]">{b.action}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             )}
@@ -827,7 +1037,29 @@ export default function TvTradingPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {filledOrders.length === 0 ? (
+                  {isPaper ? (
+                    tradeHistory.length === 0 ? (
+                      <tr><td colSpan={9} className="py-10 text-center text-[14px] text-[#131722]">No completed trades yet</td></tr>
+                    ) : (
+                      tradeHistory.map((t, i) => (
+                        <tr key={`${t.orderId}-${i}`} className="border-b border-[#f5f5f5] hover:bg-[#f8f9fd]">
+                          <td className={tdCls}><span className="inline-flex rounded bg-[#2962ff] px-1.5 py-0.5 text-[11px] font-semibold text-white">{t.symbol}</span></td>
+                          <td className={tdCls}>
+                            <span className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold', t.side === 'Buy' ? 'bg-[#089981]/10 text-[#089981]' : 'bg-[#f23645]/10 text-[#f23645]')}>
+                              {t.side === 'Buy' ? '↗ LONG' : '↘ SHORT'}
+                            </span>
+                          </td>
+                          <td className={tdCls}>{t.reason}</td>
+                          <td className={tdCls}>{t.closedAt}</td>
+                          <td className={tdCls}>{t.orderId}</td>
+                          <td className={tdCls}>{t.exitPrice.toFixed(2)}</td>
+                          <td className={tdCls}>{t.qty.toFixed(4).replace(/\.?0+$/, '')}</td>
+                          <td className={cn(tdCls, 'font-medium', t.netPnl < 0 ? 'text-[#f23645]' : 'text-[#089981]')}>{t.netPnl >= 0 ? '+' : ''}{t.netPnl.toFixed(2)} {currency}</td>
+                          <td className={cn(tdCls, t.returnPct < 0 ? 'text-[#f23645]' : 'text-[#089981]')}>{t.returnPct >= 0 ? '+' : ''}{t.returnPct.toFixed(2)}%</td>
+                        </tr>
+                      ))
+                    )
+                  ) : filledOrders.length === 0 ? (
                     <tr><td colSpan={9} className="py-10 text-center text-[14px] text-[#131722]">No completed trades yet</td></tr>
                   ) : (
                     filledOrders.map((o) => (
@@ -855,8 +1087,27 @@ export default function TvTradingPanel({
             {activeTab === 'Analytics' && (
               <div className="flex h-full flex-col gap-3 pt-1">
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 shrink-0">
-                  <div><div className="text-[13px] text-[#787b86]">Profitable trades</div><div className="text-[15px] font-semibold text-[#131722]">0.00% <span className="font-normal text-[#787b86]">0/{filledOrders.length}</span></div></div>
-                  <div><div className="text-[13px] text-[#787b86]">Profit factor</div><div className="text-[15px] font-semibold text-[#131722]">—</div></div>
+                  <div>
+                    <div className="text-[13px] text-[#787b86]">Profitable trades</div>
+                    <div className="text-[15px] font-semibold text-[#131722]">
+                      {tradeHistory.length > 0
+                        ? `${((tradeHistory.filter((t) => t.netPnl > 0).length / tradeHistory.length) * 100).toFixed(2)}%`
+                        : '0.00%'}{' '}
+                      <span className="font-normal text-[#787b86]">
+                        {tradeHistory.filter((t) => t.netPnl > 0).length}/{tradeHistory.length || filledOrders.length}
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[13px] text-[#787b86]">Profit factor</div>
+                    <div className="text-[15px] font-semibold text-[#131722]">
+                      {(() => {
+                        const grossWin = tradeHistory.filter((t) => t.netPnl > 0).reduce((s, t) => s + t.netPnl, 0);
+                        const grossLoss = Math.abs(tradeHistory.filter((t) => t.netPnl < 0).reduce((s, t) => s + t.netPnl, 0));
+                        return grossLoss > 0 ? (grossWin / grossLoss).toFixed(2) : grossWin > 0 ? '∞' : '—';
+                      })()}
+                    </div>
+                  </div>
                   <div><div className="text-[13px] text-[#787b86]">Expectancy</div><div className="text-[15px] font-semibold text-[#131722]">{fmt(funds.realized)} <span className="text-[12px] font-normal text-[#787b86]">{currency}</span></div></div>
                   <div><div className="text-[13px] text-[#787b86]">Average R:R</div><div className="text-[15px] font-semibold text-[#131722]">—</div></div>
                 </div>

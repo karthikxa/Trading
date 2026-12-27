@@ -12,6 +12,13 @@
       "env": {
         "E2E_TELEMETRY_DISABLED": "1"
       }
+    },
+    "luxalgo": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@luxalgo/mcp"
+      ]
     }
   }
 }

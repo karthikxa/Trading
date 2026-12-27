@@ -26,7 +26,16 @@ export class YahooProvider implements DataProvider {
     );
     if (!res.ok) return [];
     const data = (await res.json()) as { ok?: boolean; bars?: OHLCV[] };
-    return data?.ok && Array.isArray(data.bars) ? data.bars : [];
+    const bars = data?.ok && Array.isArray(data.bars) ? data.bars : [];
+    const last = bars[bars.length - 1];
+    if (last && typeof window !== 'undefined' && Number.isFinite(last.close)) {
+      window.dispatchEvent(
+        new CustomEvent('tv-paper-price', {
+          detail: { symbol: clean.replace(/^.*:/, '').toUpperCase(), price: last.close },
+        }),
+      );
+    }
+    return bars;
   }
 
   async getSymbolInfo(ticker: string): Promise<SymbolInfo | undefined> {
@@ -57,7 +66,14 @@ export class YahooProvider implements DataProvider {
         if (!res.ok) return;
         const data = (await res.json()) as { ok?: boolean; bars?: OHLCV[] };
         const last = data?.bars?.[data.bars.length - 1];
-        if (last && !stopped) onBar(last);
+        if (last && !stopped) {
+          onBar(last);
+          window.dispatchEvent(
+            new CustomEvent('tv-paper-price', {
+              detail: { symbol: clean.replace(/^.*:/, '').toUpperCase(), price: last.close },
+            }),
+          );
+        }
       } catch {
         // Ignore transient network errors
       }
@@ -70,11 +86,50 @@ export class YahooProvider implements DataProvider {
   }
 }
 
+const INDEX_YAHOO: Record<string, string> = {
+  NIFTY: '^NSEI',
+  NIFTY50: '^NSEI',
+  BANKNIFTY: '^NSEBANK',
+  SENSEX: '^BSESN',
+  CNXIT: '^CNXIT',
+  CNX500: '^CRSLDX',
+  INDIAVIX: '^INDIAVIX',
+  SPX: '^GSPC',
+  NDX: '^NDX',
+  DJI: '^DJI',
+  DXY: 'DX-Y.NYB',
+  US10Y: '^TNX',
+  XAUUSD: 'GC=F',
+  XAGUSD: 'SI=F',
+  'GOLDM1!': 'GC=F',
+  'NQ1!': 'NQ=F',
+  'ES1!': 'ES=F',
+  'CL1!': 'CL=F',
+  ETERNAL: 'ZOMATO.NS',
+};
+
+/**
+ * Converts any UI / TradingView symbol into a single-colon Vela `provider:ticker` ID.
+ * (Vela splits on the first `:`, so Yahoo tickers MUST avoid a second colon.)
+ */
 export function routeVelaSymbol(raw: string): string {
   const s = raw.trim().toUpperCase();
-  if (s.includes(':')) return s;
+  if (s.startsWith('BINANCE:')) return `binance:${s.slice(8)}`;
+  if (s.startsWith('YAHOO:')) return `yahoo:${s.slice(6).replace(/^.*:/, '')}`;
   if (s.endsWith('USDT') || s.endsWith('USDC') || s.endsWith('.P')) {
-    return `binance:${s}`;
+    return `binance:${s.replace(/\.P$/, '')}`;
   }
-  return `yahoo:${s}`;
+  const hasExch = s.includes(':');
+  const exch = hasExch ? s.split(':')[0] : '';
+  const sym = hasExch ? s.slice(s.indexOf(':') + 1) : s;
+  if (INDEX_YAHOO[sym]) return `yahoo:${INDEX_YAHOO[sym]}`;
+  if (exch === 'NSE') return `yahoo:${sym}.NS`;
+  if (exch === 'BSE') return `yahoo:${sym}.BO`;
+  if (['FX', 'FX_IDC', 'OANDA', 'FOREXCOM', 'PEPPERSTONE', 'SAXO'].includes(exch) && /^[A-Z]{6}$/.test(sym)) {
+    return `yahoo:${sym}=X`;
+  }
+  if (['CRYPTO', 'COINBASE', 'BYBIT', 'OKX'].includes(exch)) {
+    return `yahoo:${sym.replace(/(USDT|USDC|USD)$/, '')}-USD`;
+  }
+  return `yahoo:${sym}`;
 }

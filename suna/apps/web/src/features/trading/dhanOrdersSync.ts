@@ -326,9 +326,13 @@ async function syncDhanOrdersRemote(): Promise<DhanOrderItem[]> {
   try {
     // 1. Fetch today's orders & executions from Dhan (authenticated via httpOnly session cookie)
     const [ordersHttp, tradesHttp] = await Promise.all([
-      fetch('/api/dhan?action=orders', { credentials: 'same-origin', cache: 'no-store' }),
-      fetch('/api/dhan?action=all_trades', { credentials: 'same-origin', cache: 'no-store' }),
+      fetch('/api/dhan?action=orders', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null),
+      fetch('/api/dhan?action=all_trades', { credentials: 'same-origin', cache: 'no-store' }).catch(() => null),
     ]);
+
+    if (!ordersHttp || !tradesHttp) {
+      return cached;
+    }
 
     if (ordersHttp.status === 401 || tradesHttp.status === 401) {
       // Dhan disconnected or 24h expired: keep showing last Supabase-persisted orders until next connect

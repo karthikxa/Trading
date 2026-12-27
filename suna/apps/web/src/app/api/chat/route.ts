@@ -4,6 +4,7 @@ import {
   DEFAULT_RENDER_LLM_BASE_URL,
   getLocalApiBaseUrl,
   invokeRenderChatCompletion,
+  openRenderChatCompletionStream,
   isZedModelAlias,
   resolveUpstreamModel,
   type ChatCompletionMessage,
@@ -113,6 +114,18 @@ export async function POST(req: NextRequest) {
   const stream = body.stream !== false;
   const hopCount = typeof body.hopCount === 'number' ? body.hopCount : 0;
   const requestedModel = body.model;
+  const customDirectives = typeof body.directives === 'string' ? body.directives.trim() : '';
+  const requestedMaxTokens =
+    typeof body.max_tokens === 'number' && Number.isFinite(body.max_tokens)
+      ? Math.max(64, Math.min(900, Math.round(body.max_tokens)))
+      : typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens)
+        ? Math.max(64, Math.min(900, Math.round(body.maxTokens)))
+        : (() => {
+            const words = prompt.split(/\s+/).filter(Boolean).length;
+            if (/(explain|detailed|full|strategy|compare|plan|pine|script|code)/i.test(prompt)) return 650;
+            if (words <= 6) return 160;
+            return 320;
+          })();
 
   if (!prompt) {
     return NextResponse.json({ ok: false, error: 'Empty prompt' }, { status: 400 });
@@ -127,8 +140,8 @@ export async function POST(req: NextRequest) {
   let resolvedModel = resolveUpstreamModel(requestedModel);
   let providerName = 'render-freellmapi';
 
-  // 1. Try canonical `:8008` trading chat gateway first (with caller identity forwarded)
-  try {
+  // 1. Try canonical `:8008` trading chat gateway first (skip when customDirectives is set so Chart Agent keeps full candle context & dynamic max_tokens)
+  if (!customDirectives) try {
     const forwardHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -185,15 +198,102 @@ export async function POST(req: NextRequest) {
     const messages: ChatCompletionMessage[] = [
       {
         role: 'system',
-        content: `You are ${agentName}, an institutional trading desk bot. Respond concisely, helpfully, and normally to the user. Use the supplied unified trading context as factual reference when relevant. Do not place, modify, or cancel orders without explicit confirmation.${buildTradingContextPrompt(body.tradingContext)}`,
+        content: `You are ${agentName}, an institutional trading desk bot. Be direct and concise — answer in 1-4 short lines or tight bullets unless the user explicitly asks for detail. No filler intros or disclaimers.${customDirectives ? `\n\n${customDirectives}` : ''}${buildTradingContextPrompt(body.tradingContext)}`,
       },
       ...normalizedHistory,
       { role: 'user', content: prompt },
     ];
 
+    // Forward the upstream token stream instead of waiting for a completed
+    // answer and emitting it as one fake delta. This path is used for chart
+    // directives as well as any request that bypasses the local gateway.
+    if (stream) {
+      const upstream = await openRenderChatCompletionStream({
+        messages,
+        requestedModel: requestedModel ?? 'zed',
+        max_tokens: requestedMaxTokens,
+      });
+      if (upstream.ok) {
+        const messageId = `msg_${Date.now()}`;
+        const encoder = new TextEncoder();
+        const reader = upstream.response.body!.getReader();
+        const readable = new ReadableStream({
+          async start(controller) {
+            let buffer = '';
+            let accumulated = '';
+            const decoder = new TextDecoder();
+            const emit = (event: string, data: unknown) => {
+              controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+            };
+            const consumeLine = (line: string) => {
+              if (!line.startsWith('data:')) return;
+              const raw = line.slice(5).trim();
+              if (!raw || raw === '[DONE]') return;
+              try {
+                const packet = JSON.parse(raw) as Record<string, any>;
+                const rawDelta = packet.choices?.[0]?.delta?.content ?? packet.choices?.[0]?.text ?? '';
+                const delta = Array.isArray(rawDelta)
+                  ? rawDelta.map((part: any) => typeof part === 'string' ? part : String(part?.text ?? '')).join('')
+                  : rawDelta;
+                if (typeof delta === 'string' && delta) {
+                  accumulated += delta;
+                  emit('message.delta', {
+                    id: messageId,
+                    model: upstream.model,
+                    resolved_model: upstream.resolved_model,
+                    delta: { type: 'text_delta', text: delta },
+                  });
+                }
+              } catch {
+                // Ignore an incomplete/malformed upstream frame; the next
+                // frame can still complete the response.
+              }
+            };
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split(/\r\n|\n|\r/);
+                buffer = lines.pop() || '';
+                for (const line of lines) consumeLine(line);
+              }
+              if (buffer) consumeLine(buffer);
+              const cleanedReply = accumulated.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+              if (cleanedReply) {
+                await ensureDbRecord(projectId, sessionId, agentId, agentName, prompt, cleanedReply);
+              }
+              emit('message.stop', {
+                stop_reason: 'end_turn',
+                model: upstream.model,
+                resolved_model: upstream.resolved_model,
+              });
+              controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+              controller.close();
+            } catch (error) {
+              emit('message.error', { error: error instanceof Error ? error.message : 'Stream interrupted' });
+              controller.close();
+            }
+          },
+          cancel() {
+            void reader.cancel();
+          },
+        });
+        return new Response(readable, {
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+          },
+        });
+      }
+    }
+
     const llmResult = await invokeRenderChatCompletion({
       messages,
       requestedModel: requestedModel ?? 'zed',
+      max_tokens: requestedMaxTokens,
       preferLocalGateway: false,
     });
 
@@ -214,7 +314,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    replyText = llmResult.reply;
+    const cleanedReply = llmResult.reply
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^here(?:'s| is) (?:a |my )?thinking process:[\s\S]*?(?=\n\n(?:[A-Z0-9*#]|`)|$)/i, '')
+      .replace(/^\d+\.\s*\**\s*Analyze User Input:[\s\S]*?(?=\n\n(?:[A-Z0-9*#]|`)|$)/i, '')
+      .trim();
+    replyText = cleanedReply || llmResult.reply;
     clientModel = llmResult.model;
     resolvedModel = llmResult.resolved_model;
     providerName = llmResult.provider;

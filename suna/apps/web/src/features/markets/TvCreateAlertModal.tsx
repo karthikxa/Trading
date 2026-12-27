@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import TvSymbolIcon from './TvSymbolIcon';
+import TvSelect from './TvSelect';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -480,14 +481,11 @@ export default function TvCreateAlertModal({ open, symbol, initialPrice, onClose
               <div className="my-1 h-px bg-[#ebebeb]" />
               <div className="flex items-center justify-between gap-3">
                 <span className="font-medium text-[#131722]">Notification schedule</span>
-                <select
+                <TvSelect
                   value={notifSchedule}
-                  onChange={(e) => setNotifSchedule(e.target.value)}
-                  className="h-[34px] rounded-[8px] border border-[#d1d4dc] bg-white px-3 text-[14px] text-[#131722] outline-none"
-                >
-                  <option value="24/7">24/7</option>
-                  <option value="Regular session">Regular session</option>
-                </select>
+                  onChange={setNotifSchedule}
+                  options={['24/7', 'Regular session']}
+                />
               </div>
             </div>
             <div className="flex items-center justify-end gap-2.5 px-6 py-5">

@@ -15,9 +15,113 @@ export interface PaperChartPosition {
   createdAt: number;
 }
 
+export interface PaperOrderRecord {
+  orderId: string;
+  symbol: string;
+  side: 'Buy' | 'Sell';
+  type: string;
+  qty: number;
+  limitPrice?: number;
+  stopPrice?: number;
+  fillPrice?: number;
+  status: 'Filled' | 'Cancelled' | 'Rejected';
+  placingTime: string;
+  closingTime: string;
+  leverage: string;
+  margin?: number;
+}
+
+export interface PaperTradeRecord {
+  orderId: string;
+  symbol: string;
+  side: 'Buy' | 'Sell';
+  type: string;
+  qty: number;
+  entryPrice: number;
+  exitPrice: number;
+  netPnl: number;
+  returnPct: number;
+  closedAt: string;
+  reason: 'Manual' | 'Stop Loss' | 'Take Profit' | 'Reverse';
+}
+
+export interface PaperBalanceRecord {
+  time: string;
+  before: number;
+  after: number;
+  pnl: number;
+  action: string;
+}
+
+export interface PaperAccountState {
+  startingBalance: number;
+  balance: number;
+  realizedPnl: number;
+  orderHistory: PaperOrderRecord[];
+  tradeHistory: PaperTradeRecord[];
+  balanceHistory: PaperBalanceRecord[];
+  activityLog: Array<{ time: string; text: string }>;
+}
+
 const STORAGE_KEY = 'tv_paper_positions_v1';
+const ACCOUNT_KEY = 'tv_paper_account_v1';
 const EVENT_NAME = 'tv-positions-updated';
 const PRICE_AXIS_W = 66;
+export const PAPER_START_BALANCE = 100_000;
+export const PAPER_LEVERAGE = 50;
+
+function nowLabel(): string {
+  return new Date().toLocaleString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+function emptyAccount(): PaperAccountState {
+  return {
+    startingBalance: PAPER_START_BALANCE,
+    balance: PAPER_START_BALANCE,
+    realizedPnl: 0,
+    orderHistory: [],
+    tradeHistory: [],
+    balanceHistory: [],
+    activityLog: [],
+  };
+}
+
+export function loadPaperAccount(): PaperAccountState {
+  if (typeof window === 'undefined') return emptyAccount();
+  try {
+    const raw = localStorage.getItem(ACCOUNT_KEY);
+    if (!raw) return emptyAccount();
+    const p = JSON.parse(raw) as Partial<PaperAccountState>;
+    return {
+      startingBalance: Number(p.startingBalance ?? PAPER_START_BALANCE),
+      balance: Number(p.balance ?? PAPER_START_BALANCE),
+      realizedPnl: Number(p.realizedPnl ?? 0),
+      orderHistory: Array.isArray(p.orderHistory) ? p.orderHistory : [],
+      tradeHistory: Array.isArray(p.tradeHistory) ? p.tradeHistory : [],
+      balanceHistory: Array.isArray(p.balanceHistory) ? p.balanceHistory : [],
+      activityLog: Array.isArray(p.activityLog) ? p.activityLog : [],
+    };
+  } catch {
+    return emptyAccount();
+  }
+}
+
+export function savePaperAccount(acct: PaperAccountState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ACCOUNT_KEY, JSON.stringify(acct));
+  } catch {
+    // ignore quota errors
+  }
+  window.dispatchEvent(new CustomEvent(EVENT_NAME));
+}
 
 export function loadPaperPositions(): PaperChartPosition[] {
   if (typeof window === 'undefined') return [];
@@ -50,7 +154,132 @@ export function addPaperPosition(
     createdAt: Date.now(),
   };
   savePaperPositions([...loadPaperPositions(), created]);
+  const acct = loadPaperAccount();
+  const ts = nowLabel();
+  const sideLabel = created.side === 'BUY' ? 'Buy' : 'Sell';
+  const tradeVal = created.qty * created.entryPrice;
+  const orderId = String(Date.now()).slice(-8);
+  acct.orderHistory = [
+    {
+      orderId,
+      symbol: normSymbol(created.symbol),
+      side: sideLabel,
+      type: created.orderType || 'Market',
+      qty: created.qty,
+      fillPrice: created.entryPrice,
+      status: 'Filled',
+      placingTime: ts,
+      closingTime: ts,
+      leverage: `${PAPER_LEVERAGE}x`,
+      margin: tradeVal / PAPER_LEVERAGE,
+    },
+    ...acct.orderHistory,
+  ].slice(0, 100);
+  acct.activityLog = [
+    { time: ts, text: `Opened ${sideLabel} ${fmtQty(created.qty)} ${normSymbol(created.symbol)} @ ${fmtPrice(created.entryPrice)}` },
+    ...acct.activityLog,
+  ].slice(0, 100);
+  savePaperAccount(acct);
   return created;
+}
+
+export function closePaperPosition(
+  id: string,
+  exitPrice: number,
+  reason: PaperTradeRecord['reason'] = 'Manual',
+): PaperChartPosition | null {
+  const list = loadPaperPositions();
+  const target = list.find((p) => p.id === id);
+  if (!target) return null;
+  savePaperPositions(list.filter((p) => p.id !== id));
+
+  const dir = target.side === 'SELL' ? -1 : 1;
+  const px = Number.isFinite(exitPrice) && exitPrice > 0 ? exitPrice : target.entryPrice;
+  const pnl = (px - target.entryPrice) * target.qty * dir;
+  const notional = target.entryPrice * target.qty;
+  const retPct = notional > 0 ? (pnl / (notional / PAPER_LEVERAGE)) * 100 : 0;
+  const acct = loadPaperAccount();
+  const before = acct.balance;
+  const after = before + pnl;
+  const ts = nowLabel();
+  const orderId = String(Date.now()).slice(-8);
+  const sideLabel = target.side === 'SELL' ? 'Buy' : 'Sell';
+
+  acct.balance = after;
+  acct.realizedPnl += pnl;
+  acct.tradeHistory = [
+    {
+      orderId,
+      symbol: normSymbol(target.symbol),
+      side: target.side === 'BUY' ? 'Buy' : 'Sell',
+      type: reason,
+      qty: target.qty,
+      entryPrice: target.entryPrice,
+      exitPrice: px,
+      netPnl: pnl,
+      returnPct: retPct,
+      closedAt: ts,
+      reason,
+    },
+    ...acct.tradeHistory,
+  ].slice(0, 100);
+  acct.orderHistory = [
+    {
+      orderId,
+      symbol: normSymbol(target.symbol),
+      side: sideLabel,
+      type: reason,
+      qty: target.qty,
+      fillPrice: px,
+      status: 'Filled',
+      placingTime: ts,
+      closingTime: ts,
+      leverage: `${PAPER_LEVERAGE}x`,
+    },
+    ...acct.orderHistory,
+  ].slice(0, 100);
+  acct.balanceHistory = [
+    {
+      time: ts,
+      before,
+      after,
+      pnl,
+      action: `${reason}: ${target.side} ${fmtQty(target.qty)} ${normSymbol(target.symbol)} @ ${fmtPrice(px)}`,
+    },
+    ...acct.balanceHistory,
+  ].slice(0, 100);
+  acct.activityLog = [
+    {
+      time: ts,
+      text: `${reason} closed ${target.side} ${fmtQty(target.qty)} ${normSymbol(target.symbol)} @ ${fmtPrice(px)} (${fmtUsd(pnl, target.currency || 'USD')})`,
+    },
+    ...acct.activityLog,
+  ].slice(0, 100);
+  savePaperAccount(acct);
+  return target;
+}
+
+export function closeAllPaperPositions(priceMap: Record<string, number> = {}): void {
+  const list = loadPaperPositions();
+  for (const p of list) {
+    const px = priceMap[normSymbol(p.symbol)] ?? p.entryPrice;
+    closePaperPosition(p.id, px, 'Manual');
+  }
+}
+
+export function reversePaperPosition(id: string, marketPrice: number): void {
+  const closed = closePaperPosition(id, marketPrice, 'Reverse');
+  if (!closed) return;
+  addPaperPosition({
+    symbol: closed.symbol,
+    side: closed.side === 'BUY' ? 'SELL' : 'BUY',
+    qty: closed.qty,
+    entryPrice: marketPrice > 0 ? marketPrice : closed.entryPrice,
+    slPrice: null,
+    tpPrice: null,
+    orderType: 'Market',
+    currency: closed.currency || 'USD',
+  });
 }
 
 function normSymbol(s: string): string {
@@ -111,6 +340,7 @@ export default function TvPositionLines({
   const [positions, setPositions] = useState<PaperChartPosition[]>([]);
   const [, setTick] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const livePricesRef = useRef<Record<string, number>>({});
   const dragRef = useRef<{
     id: string;
     kind: 'sl' | 'tp' | 'entry';
@@ -120,39 +350,100 @@ export default function TvPositionLines({
 
   useEffect(() => {
     const sync = () => setPositions(loadPaperPositions());
+    const onPrice = (e: Event) => {
+      const detail = (e as CustomEvent<{ symbol?: string; price?: number }>).detail;
+      if (!detail?.symbol || typeof detail.price !== 'number' || !Number.isFinite(detail.price) || detail.price <= 0) {
+        return;
+      }
+      const sym = normSymbol(detail.symbol);
+      livePricesRef.current[sym] = detail.price;
+      // Auto-trigger SL / TP on every real tick immediately.
+      const currentList = loadPaperPositions();
+      for (const p of currentList) {
+        if (normSymbol(p.symbol) !== sym) continue;
+        if (p.side === 'BUY') {
+          if (p.tpPrice != null && detail.price >= p.tpPrice) {
+            closePaperPosition(p.id, p.tpPrice, 'Take Profit');
+          } else if (p.slPrice != null && detail.price <= p.slPrice) {
+            closePaperPosition(p.id, p.slPrice, 'Stop Loss');
+          }
+        } else {
+          if (p.tpPrice != null && detail.price <= p.tpPrice) {
+            closePaperPosition(p.id, p.tpPrice, 'Take Profit');
+          } else if (p.slPrice != null && detail.price >= p.slPrice) {
+            closePaperPosition(p.id, p.slPrice, 'Stop Loss');
+          }
+        }
+      }
+      if (sym === normSymbol(symbol)) {
+        setTick((t) => t + 1);
+      }
+    };
     sync();
     window.addEventListener(EVENT_NAME, sync);
+    window.addEventListener('tv-paper-price', onPrice);
     window.addEventListener('storage', sync);
     return () => {
       window.removeEventListener(EVENT_NAME, sync);
+      window.removeEventListener('tv-paper-price', onPrice);
       window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [symbol]);
 
   const activeSym = normSymbol(symbol);
   const visible = positions.filter((p) => normSymbol(p.symbol) === activeSym);
 
-  // Smoothly track chart pan/zoom/price updates only when positions are present.
+  // Smoothly track chart pan/zoom/price updates + auto-trigger SL/TP + broadcast live price.
   useEffect(() => {
-    if (visible.length === 0) return;
     let raf = 0;
     let lastSig = '';
-    const loop = () => {
-      const sc = getPriceScale();
+    let lastBroadcast = 0;
+    let lastBroadcastPx = 0;
+    const loop = (now: number) => {
       const last = getLastPrice();
-      const p2y = getPriceToY();
-      const h = container?.clientHeight ?? 0;
-      const sample = p2y && visible[0] ? Math.round(p2y(visible[0].entryPrice) * 10) : 0;
-      const sig = `${sc?.min?.toFixed(4)}|${sc?.max?.toFixed(4)}|${sc?.height}|${last?.toFixed(4)}|${sample}|${h}`;
-      if (sig !== lastSig) {
-        lastSig = sig;
-        setTick((t) => t + 1);
+      if (last != null && Number.isFinite(last) && last > 0) {
+        if (now - lastBroadcast > 300 && last !== lastBroadcastPx) {
+          lastBroadcast = now;
+          lastBroadcastPx = last;
+          window.dispatchEvent(
+            new CustomEvent('tv-paper-price', { detail: { symbol: activeSym, price: last } }),
+          );
+        }
+        // Auto-trigger SL / TP when live price crosses bracket levels.
+        const currentList = loadPaperPositions();
+        for (const p of currentList) {
+          if (normSymbol(p.symbol) !== activeSym) continue;
+          if (p.side === 'BUY') {
+            if (p.tpPrice != null && last >= p.tpPrice) {
+              closePaperPosition(p.id, p.tpPrice, 'Take Profit');
+            } else if (p.slPrice != null && last <= p.slPrice) {
+              closePaperPosition(p.id, p.slPrice, 'Stop Loss');
+            }
+          } else {
+            if (p.tpPrice != null && last <= p.tpPrice) {
+              closePaperPosition(p.id, p.tpPrice, 'Take Profit');
+            } else if (p.slPrice != null && last >= p.slPrice) {
+              closePaperPosition(p.id, p.slPrice, 'Stop Loss');
+            }
+          }
+        }
+      }
+      if (visible.length > 0) {
+        const sc = getPriceScale();
+        const p2y = getPriceToY();
+        const h = container?.clientHeight ?? 0;
+        const sample = p2y && visible[0] ? Math.round(p2y(visible[0].entryPrice) * 10) : 0;
+        const sig = `${sc?.min?.toFixed(4)}|${sc?.max?.toFixed(4)}|${sc?.height}|${last?.toFixed(4)}|${sample}|${h}`;
+        if (sig !== lastSig) {
+          lastSig = sig;
+          setTick((t) => t + 1);
+        }
       }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [visible.length, container, getPriceScale, getPriceToY, getLastPrice]);
+  }, [visible.length, activeSym, container, getPriceScale, getPriceToY, getLastPrice]);
 
   const toY = (price: number): number | null => {
     const p2y = getPriceToY();
@@ -219,21 +510,22 @@ export default function TvPositionLines({
   if (visible.length === 0 || !container) return null;
 
   const boxH = container.clientHeight || 600;
-  const lastPrice = getLastPrice();
+  const lastPrice = livePricesRef.current[activeSym] ?? getLastPrice();
 
   const updatePos = (id: string, patch: Partial<PaperChartPosition>) => {
     savePaperPositions(loadPaperPositions().map((p) => (p.id === id ? { ...p, ...patch } : p)));
   };
 
   const closePos = (p: PaperChartPosition) => {
-    savePaperPositions(loadPaperPositions().filter((x) => x.id !== p.id));
+    const px = lastPrice ?? p.entryPrice;
+    closePaperPosition(p.id, px, 'Manual');
     onNotify?.(`Closed ${p.side} ${fmtQty(p.qty)} ${normSymbol(p.symbol)}`);
   };
 
   const reversePos = (p: PaperChartPosition) => {
-    const newSide = p.side === 'BUY' ? 'SELL' : 'BUY';
     const price = lastPrice ?? p.entryPrice;
-    updatePos(p.id, { side: newSide, entryPrice: price, slPrice: null, tpPrice: null });
+    reversePaperPosition(p.id, price);
+    const newSide = p.side === 'BUY' ? 'SELL' : 'BUY';
     onNotify?.(`Reversed to ${newSide} ${fmtQty(p.qty)} ${normSymbol(p.symbol)} @ ${fmtPrice(price)}`);
   };
 

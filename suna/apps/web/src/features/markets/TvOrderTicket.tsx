@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { Vela } from '@luxalgo/vela';
 import type { PriceScaleSnap } from './TvQuickTradeBar';
 import TvSymbolIcon from './TvSymbolIcon';
+import TvSelect from './TvSelect';
 import { addPaperPosition } from './TvPositionLines';
 import { cn } from '@/lib/utils';
 
@@ -974,15 +975,12 @@ export default function TvOrderTicket({
         {orderType !== 'Market' && (
           <div className="mb-4">
             <div className="text-[13px] text-[#787b86] mb-1.5">Time in force</div>
-            <select
+            <TvSelect
               value={tif}
-              onChange={(e) => setTif(e.target.value as 'Day' | 'Week' | 'GTC')}
-              className="h-11 w-full rounded-[10px] border border-[#e0e3eb] dark:border-[#363a45] bg-white dark:bg-[#131722] px-3.5 text-[14px] outline-none cursor-pointer"
-            >
-              <option value="Day">Day</option>
-              <option value="Week">Week</option>
-              <option value="GTC">GTC</option>
-            </select>
+              onChange={(v) => setTif(v as 'Day' | 'Week' | 'GTC')}
+              options={['Day', 'Week', 'GTC']}
+              className="h-11 w-full rounded-[10px] border-[#e0e3eb] px-3.5"
+            />
           </div>
         )}
 
