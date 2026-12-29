@@ -19,6 +19,8 @@ import TvSymbolSearchModal from './TvSymbolSearchModal';
 import TvChartContextMenu from './TvChartContextMenu';
 import TvPriceAxisPlus from './TvPriceAxisPlus';
 import TvPositionLines from './TvPositionLines';
+import TvKronosBeamOverlay from './TvKronosBeamOverlay';
+import { syncScriptsFromDb } from './TvPineEditor';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
 import { Textarea } from '@kortix-components/textarea';
@@ -740,17 +742,23 @@ export default function VelaChartView({
     });
 
     wsRef.current = ws;
-    // Remove legacy static order hline drawings created before TvPositionLines.
+    // Remove legacy static order hline drawings & degenerate zero-height fib drawings.
     window.setTimeout(() => {
       try {
         const dw = ws.chart.drawings as unknown as {
-          all?: () => Array<{ id?: string; type?: string; text?: { value?: string } }>;
+          all?: () => Array<{ id?: string; type?: string; text?: { value?: string }; anchors?: Array<{ time: number; price: number }> }>;
           remove?: (id: string) => void;
         };
         const legacyRe = /^(BUY|SELL)\s+[\d.,]+\s+(Market|Limit|Stop)$|^(TP|SL)\s+[+-][\d.,]+\s+USD$/;
         for (const item of dw.all?.() ?? []) {
-          if (item.id && item.type === 'hline' && legacyRe.test((item.text?.value ?? '').trim())) {
+          if (!item.id) continue;
+          if (item.type === 'hline' && legacyRe.test((item.text?.value ?? '').trim())) {
             dw.remove?.(item.id);
+          } else if (item.type === 'fibretracement' && Array.isArray(item.anchors) && item.anchors.length >= 2) {
+            const [a1, a2] = item.anchors;
+            if (Math.abs(a1.price - a2.price) < 0.5 || Math.abs(a1.time - a2.time) < 1000) {
+              dw.remove?.(item.id);
+            }
           }
         }
       } catch { /* ignore */ }
@@ -760,6 +768,21 @@ export default function VelaChartView({
         'pine',
         new PineEngine(),
       );
+      // Restore saved Pine scripts from Supabase & auto-mount active scripts on chart load
+      void syncScriptsFromDb().then((scripts) => {
+        if (wsRef.current !== ws) return;
+        try {
+          const ch = ws.chart as unknown as { runScript?: (src: string) => Promise<unknown> | unknown };
+          if (!ch?.runScript) return;
+          for (const sc of scripts) {
+            if (sc.active && sc.code) {
+              try {
+                void ch.runScript(sc.code);
+              } catch { /* ignore compile error on auto-restore */ }
+            }
+          }
+        } catch { /* ignore if workspace was destroyed during React StrictMode remount */ }
+      });
     } catch { /* ignore */ }
 
     // TradingView Lightweight Charts-style candles: matching Body, Borders & Wicks + Kolkata IST
@@ -1837,6 +1860,14 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                 onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
               />
             )}
+            <TvKronosBeamOverlay
+              symbol={activeSymbol}
+              timeframe={activeTimeframe}
+              container={chartBoxRef.current}
+              getChart={() => wsRef.current?.chart ?? null}
+              getPriceToY={() => priceToYRef.current}
+              getPriceScale={() => priceScaleRef.current}
+            />
             <TvPositionLines
               symbol={activeSymbol}
               container={chartBoxRef.current}
@@ -1849,7 +1880,31 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                     bars?: () => Array<{ close: number; time: number }>;
                   } | undefined;
                   const bars = ch?.visibleBars?.() ?? ch?.bars?.() ?? [];
-                  return bars.length > 0 ? bars[bars.length - 1].close : null;
+                  if (bars.length > 0) return bars[bars.length - 1].close;
+                  const cached = (window as unknown as { __tvLastBars?: Array<{ c?: number }> }).__tvLastBars ?? [];
+                  const last = cached[cached.length - 1];
+                  return last && typeof last.c === 'number' ? last.c : null;
+                } catch {
+                  return null;
+                }
+              }}
+              getLastBar={() => {
+                try {
+                  const ch = wsRef.current?.chart as unknown as {
+                    visibleBars?: () => Array<{ open: number; high: number; low: number; close: number; time: number }>;
+                    bars?: () => Array<{ open: number; high: number; low: number; close: number; time: number }>;
+                  } | undefined;
+                  const bars = ch?.visibleBars?.() ?? ch?.bars?.() ?? [];
+                  if (bars.length > 0) {
+                    const b = bars[bars.length - 1];
+                    return { open: b.open, high: b.high, low: b.low, close: b.close, time: b.time };
+                  }
+                  const cached = (window as unknown as { __tvLastBars?: Array<{ t?: number; o?: number; h?: number; l?: number; c?: number }> }).__tvLastBars ?? [];
+                  const b = cached[cached.length - 1];
+                  if (b && Number.isFinite(b.c) && Number.isFinite(b.h) && Number.isFinite(b.l)) {
+                    return { open: Number(b.o ?? b.c), high: Number(b.h), low: Number(b.l), close: Number(b.c), time: b.t };
+                  }
+                  return null;
                 } catch {
                   return null;
                 }

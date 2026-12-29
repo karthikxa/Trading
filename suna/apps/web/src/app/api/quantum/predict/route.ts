@@ -23,17 +23,34 @@ function findScriptPath(): string {
   return candidates[candidates.length - 1];
 }
 
-function runPythonPrediction(symbol: string, timeframe: string, priceHint?: number): Promise<any> {
+function runPythonPrediction(
+  symbol: string,
+  timeframe: string,
+  priceHint?: number,
+  horizon = 12,
+  cutoffMs?: number,
+  samples = 30,
+  lookback = 480,
+): Promise<any> {
   return new Promise((resolve, reject) => {
     const scriptPath = findScriptPath();
     const tradingRoot = path.dirname(path.dirname(scriptPath));
 
-    const args = ['--symbol', symbol, '--timeframe', timeframe];
+    const args = [
+      '--symbol', symbol,
+      '--timeframe', timeframe,
+      '--horizon', String(Math.max(1, Math.min(60, Math.round(horizon)))),
+      '--samples', String(Math.max(5, Math.min(50, Math.round(samples)))),
+      '--lookback', String(Math.max(60, Math.min(512, Math.round(lookback)))),
+    ];
     if (priceHint && !isNaN(priceHint)) {
       args.push('--price', priceHint.toString());
     }
+    if (cutoffMs && Number.isFinite(cutoffMs) && cutoffMs > 0) {
+      args.push('--cutoff-ms', String(Math.round(cutoffMs)));
+    }
 
-    execFile('python', [scriptPath, ...args], { timeout: 14000, cwd: tradingRoot }, (error, stdout, stderr) => {
+    execFile('python', [scriptPath, ...args], { timeout: 120000, cwd: tradingRoot }, (error, stdout, stderr) => {
       if (error) {
         return reject(error);
       }
@@ -161,8 +178,8 @@ function fallbackQuantumPrediction(symbol: string, timeframe: string, priceHint?
       quantumPhase: '+0.418π',
     },
     kronos: {
-      loaded: true,
-      architecture: 'Kronos-Base-12L (BSQuantizer Hybrid)',
+      loaded: false,
+      architecture: 'Kronos-Base-12L (weights absent — statistical fallback)',
       codebookBits: 20,
       s1Tokens: [341, 512, 789, 102],
       s2Tokens: [88, 240, 612, 904],
@@ -188,9 +205,17 @@ export async function GET(request: NextRequest) {
   const timeframe = (searchParams.get('timeframe') || '1D').trim();
   const priceParam = searchParams.get('price');
   const priceHint = priceParam ? parseFloat(priceParam) : undefined;
+  const horizonParam = searchParams.get('horizon');
+  const horizon = horizonParam ? Math.max(1, Math.min(60, parseInt(horizonParam, 10) || 12)) : 12;
+  const cutoffParam = searchParams.get('cutoffMs');
+  const cutoffMs = cutoffParam ? Number(cutoffParam) : undefined;
+  const samplesParam = searchParams.get('samples');
+  const samples = samplesParam ? Math.max(5, Math.min(50, parseInt(samplesParam, 10) || 30)) : 30;
+  const lookbackParam = searchParams.get('lookback');
+  const lookback = lookbackParam ? Math.max(60, Math.min(512, parseInt(lookbackParam, 10) || 480)) : 480;
 
   try {
-    const data = await runPythonPrediction(symbol, timeframe, priceHint);
+    const data = await runPythonPrediction(symbol, timeframe, priceHint, horizon, cutoffMs, samples, lookback);
     return NextResponse.json(data);
   } catch (err) {
     console.warn('[Quantum API] Python prediction timed out or failed, returning calibrated fallback:', err);
@@ -205,9 +230,11 @@ export async function POST(request: NextRequest) {
     const symbol = (body.symbol || 'AAPL').trim();
     const timeframe = (body.timeframe || '1D').trim();
     const priceHint = typeof body.price === 'number' ? body.price : undefined;
+    const horizon = typeof body.horizon === 'number' ? Math.max(1, Math.min(60, Math.round(body.horizon))) : 15;
+    const cutoffMs = typeof body.cutoffMs === 'number' && Number.isFinite(body.cutoffMs) ? body.cutoffMs : undefined;
 
     try {
-      const data = await runPythonPrediction(symbol, timeframe, priceHint);
+      const data = await runPythonPrediction(symbol, timeframe, priceHint, horizon, cutoffMs);
       return NextResponse.json(data);
     } catch (pythonErr) {
       console.warn('[Quantum API] Fallback triggered:', pythonErr);

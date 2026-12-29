@@ -4488,16 +4488,16 @@ var STATUS_KEYFRAMES = css`@layer vela.chrome {
 @keyframes vela-ind-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.6)}}
 }`;
 var LEGEND_ICON_PX2 = 16;
-var LEGEND_CTL_PX = 18;
-var LEGEND_ROW_PAD_Y = 2;
-var LEGEND_ROW_PAD_X = 6;
+var LEGEND_CTL_PX = 22;
+var LEGEND_ROW_PAD_Y = 3;
+var LEGEND_ROW_PAD_X = 8;
 var LEGEND_LEFT_PX = 10;
 var LEGEND_SCALE_GAP_PX = 6;
-var LEGEND_TITLE_VALUES_GAP_PX = 6;
-var LEGEND_VALUES_GAP_PX = 5;
+var LEGEND_TITLE_VALUES_GAP_PX = 8;
+var LEGEND_VALUES_GAP_PX = 6;
 var LEGEND_TITLE_STATUS_GAP_PX = 8;
-var LEGEND_ACTION_GAP_PX = 6;
-var LEGEND_CTL_CSS = `cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border:none;line-height:0;padding:0;width:${LEGEND_CTL_PX}px;height:${LEGEND_CTL_PX}px;border-radius:3px;box-sizing:border-box;flex:none;`;
+var LEGEND_ACTION_GAP_PX = 4;
+var LEGEND_CTL_CSS = `cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border:none;line-height:0;padding:0;width:${LEGEND_CTL_PX}px;height:${LEGEND_CTL_PX}px;border-radius:4px;box-sizing:border-box;flex:none;`;
 var LEGEND_ROW_MIN_H = LEGEND_CTL_PX + LEGEND_ROW_PAD_Y * 2;
 var TEXT4 = {
   moveToMainChart: msg("chart.legend.moveToMainChart", "Move to main chart"),
@@ -4525,7 +4525,7 @@ var STACK_RAISE = "stack:raise";
 var STACK_LOWER = "stack:lower";
 var EYE_SVG = iconAt("eye", LEGEND_ICON_PX2);
 var EYE_OFF_SVG = iconAt("eye-off", LEGEND_ICON_PX2);
-var GEAR_SVG = iconAt("gear", LEGEND_ICON_PX2);
+var GEAR_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M12 3.5l7.5 4.3v8.4L12 20.5l-7.5-4.3V7.8L12 3.5z"/><circle cx="12" cy="12" r="2.7"/></svg>';
 var CLOSE_SVG = iconAt("close", LEGEND_ICON_PX2);
 var FOLD_SVG = iconAt("chevron-up", LEGEND_ICON_PX2);
 var UNFOLD_SVG = iconAt("chevron-down", LEGEND_ICON_PX2);
@@ -5146,7 +5146,7 @@ var InputsUI = class {
     }
     ensureDialogStyles();
     const el = document.createElement("div");
-    el.style.cssText = `pointer-events:auto;display:flex;align-items:center;background:${this.idleRowFill()};border-radius:4px;padding:${LEGEND_ROW_PAD_Y}px ${LEGEND_ROW_PAD_X}px;margin-left:-${LEGEND_ROW_PAD_X}px;max-width:calc(100% + ${LEGEND_ROW_PAD_X}px);min-height:${LEGEND_ROW_MIN_H}px;box-sizing:border-box;color:${this.theme.textColor};user-select:none;-webkit-user-select:none;`;
+    el.style.cssText = `pointer-events:auto;display:flex;align-items:center;background:${this.idleRowFill()};border:1px solid transparent;border-radius:6px;padding:${LEGEND_ROW_PAD_Y}px ${LEGEND_ROW_PAD_X}px;margin-left:-${LEGEND_ROW_PAD_X}px;max-width:calc(100% + ${LEGEND_ROW_PAD_X}px);min-height:${LEGEND_ROW_MIN_H}px;box-sizing:border-box;color:${this.theme.textColor};font-family:-apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;font-size:13px;line-height:18px;user-select:none;-webkit-user-select:none;`;
     el.addEventListener("mouseleave", () => {
       if (this.selectedId !== id) this.setRowHighlighted(id, false);
     });
@@ -5220,35 +5220,50 @@ var InputsUI = class {
       gear.addEventListener("click", () => this.openDialog(id));
       controlsEl.appendChild(gear);
     }
+    let moveBtn = null;
     if (this.moveApi) {
       const mv = document.createElement("button");
       mv.type = "button";
-      mv.setAttribute("aria-label", this.t(TEXT4.moveToPaneButton));
+      mv.setAttribute("aria-label", "More");
       mv.dataset.velaCtl = "move";
-      this.tip(this.rowTips, id, mv, () => this.t(TEXT4.moveToPaneButton));
-      mv.innerHTML = iconAt("move", LEGEND_ICON_PX2);
+      this.tip(this.rowTips, id, mv, () => "More");
+      mv.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>';
       mv.className = "vela-ind-ctl";
       mv.style.cssText = LEGEND_CTL_CSS;
       mv.addEventListener("click", (e) => {
         e.stopPropagation();
         this.openMoveMenu(id, mv);
       });
-      controlsEl.appendChild(mv);
+      moveBtn = mv;
     }
     const extrasEl = document.createElement("span");
     extrasEl.style.cssText = "display:contents;";
     this.renderExtras(id, extrasEl);
     controlsEl.appendChild(extrasEl);
+    const srcBtn = document.createElement("button");
+    srcBtn.type = "button";
+    srcBtn.setAttribute("aria-label", "Source code");
+    srcBtn.dataset.velaCtl = "source";
+    this.tip(this.rowTips, id, srcBtn, () => "Source code");
+    srcBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H8a2 2 0 0 0-2 2v3.5A2.5 2.5 0 0 1 3.5 12 2.5 2.5 0 0 1 6 14.5V18a2 2 0 0 0 2 2h1"/><path d="M15 4h1a2 2 0 0 1 2 2v3.5a2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0-2.5 2.5V18a2 2 0 0 1-2 2h-1"/></svg>';
+    srcBtn.className = "vela-ind-ctl";
+    srcBtn.style.cssText = LEGEND_CTL_CSS;
+    srcBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.dispatchEvent(new CustomEvent("tv-open-pine-editor", { detail: { id, title } }));
+    });
+    controlsEl.appendChild(srcBtn);
     const close = document.createElement("button");
     close.type = "button";
     close.setAttribute("aria-label", this.t(TEXT4.remove));
     close.dataset.velaCtl = "remove";
     this.tip(this.rowTips, id, close, () => this.t(TEXT4.remove));
-    close.innerHTML = CLOSE_SVG;
+    close.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"/></svg>';
     close.className = "vela-ind-close";
     close.style.cssText = LEGEND_CTL_CSS;
     close.addEventListener("click", () => this.onRemove?.(id));
     controlsEl.appendChild(close);
+    if (moveBtn) controlsEl.appendChild(moveBtn);
     el.appendChild(controlsEl);
     this.attach(this.legendFor(paneId), el, !!opts.native);
     const row2 = { id, title, inputs, values: { ...values }, props: opts.props ?? [], propValues: { ...opts.propValues ?? {} }, el, titleEl, statusEl, valuesEl, plotValues: [], plotValuesKey: "", showValues: null, highlighted: false, paneId, hidden: false, eyeEl, controlsEl, extrasEl, calloutsEl, callouts: [], native: !!opts.native, menu: this.rowMenu(id, el) };
@@ -5464,6 +5479,17 @@ var CSS = css`@layer vela.chrome {
         position: relative;
         display: inline-flex;
         align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        border: 1px solid #e0e3eb;
+        background: #ffffff;
+        color: #131722;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+        cursor: pointer;
+        padding: 0;
+        box-sizing: border-box;
         justify-content: center;
         width: 20px;
         height: 20px;
@@ -12166,20 +12192,27 @@ var ChromeRenderer = class {
     ctx.fillStyle = this.axisTextColor;
     ctx.textAlign = "center";
     const y = dataH + (fullH - dataH) / 2;
-    const target = Math.max(3, Math.min(8, Math.floor(dataW / 64)));
-    const ticks = viewportTimeTicks(coords, scene.timezone, target, scene.format).map((tick) => ({ ...tick, x: coords.timeToX(tick.time), half: ctx.measureText(tick.label).width / 2 })).filter((tick) => isTimeLabelWithinAxis(tick.x, dataW));
-    const GAP = 12;
+    const baseFont = ctx.font;
+    const boldFont = baseFont.replace(/^(?:\d+\s+)?/, "600 ");
+    const target = Math.max(3, Math.min(10, Math.floor(dataW / 80)));
+    const ticks = viewportTimeTicks(coords, scene.timezone, target, scene.format).map((tick) => {
+      ctx.font = tick.major ? boldFont : baseFont;
+      return { ...tick, x: coords.timeToX(tick.time), half: ctx.measureText(tick.label).width / 2 };
+    }).filter((tick) => isTimeLabelWithinAxis(tick.x, dataW));
+    const GAP = 14;
     const placed = [];
     const put = (tick) => {
       const l = tick.x - tick.half;
       const r = tick.x + tick.half;
       if (!placed.every((p) => r + GAP <= p.l || l - GAP >= p.r)) return;
       placed.push({ l, r });
+      ctx.font = tick.major ? boldFont : baseFont;
       ctx.fillText(tick.label, tick.x, y);
     };
     for (const tick of ticks) if (!tick.gapDate && tick.major) put(tick);
     for (const tick of ticks) if (!tick.gapDate && !tick.major) put(tick);
     for (const tick of ticks) if (tick.gapDate) put(tick);
+    ctx.font = baseFont;
     ctx.textAlign = "start";
   }
 };
@@ -15170,9 +15203,23 @@ var DrawingPainter = class {
       ctx.fillRect(band.x, band.y, band.w, band.h);
       ctx.restore();
     }
+    if (d instanceof FibLevels && d.showTrendline !== false && d.anchors?.length >= 2) {
+      const a0 = d.anchors[0];
+      const a1 = d.anchors[1];
+      const y0 = proj.yOf(a0.price, d.paneId);
+      const y1 = proj.yOf(a1.price, d.paneId);
+      if (y0 != null && y1 != null) {
+        this.stroke(ctx, { ...d.style, lineColor: d.trendlineColor || "#787b86", lineStyle: d.trendlineStyle || "dashed", lineWidth: 1 }, () => {
+          ctx.moveTo(proj.xOf(a0.time), y0);
+          ctx.lineTo(proj.xOf(a1.time), y1);
+        });
+      }
+    }
     ctx.textBaseline = "middle";
-    const numFont = `${namedFontSize(d.numbersSize)}px ${theme.fontFamily}`;
-    const lblFont = `${namedFontSize(d.labelsSize)}px ${theme.fontFamily}`;
+    const fibFontFamily = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
+    const fibSize = typeof d.fontSizePx === "number" && Number.isFinite(d.fontSizePx) ? d.fontSizePx : namedFontSize(d.numbersSize || d.labelsSize || "small");
+    const numFont = `${fibSize}px ${fibFontFamily}`;
+    const lblFont = `${fibSize}px ${fibFontFamily}`;
     for (const l of lines) {
       this.stroke(ctx, { ...d.style, lineColor: l.color }, () => {
         ctx.moveTo(l.x1, l.y1);
@@ -17606,7 +17653,7 @@ function matchesTemplate(d, s) {
 var TEXT11 = {
   settings: msg("drawing.settings.settings", "Settings"),
   cancel: msg("drawing.settings.cancel", "Cancel"),
-  ok: msg("drawing.settings.ok", "OK"),
+  ok: msg("drawing.settings.ok", "Ok"),
   position: msg("drawing.settings.position", "Position"),
   profile: msg("drawing.settings.profile", "Profile"),
   lineColor: msg("drawing.settings.lineColor", "Line color"),
@@ -17745,8 +17792,14 @@ function ensureStyles5() {
 .vela-dsp-chip[aria-pressed='true'] { background: ${t.active}; border-color: transparent; color: ${t.fg.bright}; }
 .vela-dsp-chip:focus-visible { outline: 2px solid ${t.selected.bg}; outline-offset: 1px; }
 .vela-dsp-note { font-size: 12px; color: ${t.fg.muted}; line-height: 1.45; }
-.vela-dsp-pt { display: grid; grid-template-columns: 34px minmax(0, 120px) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 30px; }
-.vela-dsp-pt-k { font-weight: 600; color: ${t.fg.muted}; }
+.vela-dsp-pt { display: grid; grid-template-columns: 112px 124px 124px; align-items: center; gap: 10px; min-height: 38px; }
+.vela-dsp-pt .vela-num { width: 124px !important; height: 34px !important; border-radius: 8px !important; border: 1px solid #ebebeb !important; overflow: hidden !important; box-sizing: border-box !important; }
+.vela-dsp-pt .vela-num input { height: 32px !important; font-size: 14px !important; line-height: 18px !important; border: none !important; padding: 0 8px !important; }
+.vela-dsp-pt-k { font-weight: 400; font-size: 13px; color: #131722; white-space: nowrap; }
+.vela-dsp-title-wrap { display: inline-flex; align-items: center; gap: 8px; }
+.vela-dsp-rename-btn { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: #787b86; }
+.vela-dsp-rename-btn:hover { background: #f0f3fa; color: #131722; }
+.vela-dsp-rename-inp { font: 600 18px/24px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; color: #000000; border: 1px solid #2962ff; border-radius: 6px; padding: 0 6px; height: 28px; outline: none; background: #ffffff; max-width: 240px; }
 .vela-dsp-pt-t { color: ${t.fg.muted}; font-size: 12px; text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vela-dsp-tf[hidden], .vela-dsp-note[hidden] { display: none; }
 .vela-dsp-tf { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
@@ -17763,29 +17816,36 @@ function ensureStyles5() {
 .vela-dsp-style { all: unset; box-sizing: border-box; cursor: pointer; flex: none; height: 28px; max-width: 150px; padding: 0 6px 0 10px; border-radius: ${t.radius.md}; border: 1px solid ${t.border.strong}; display: inline-flex; align-items: center; gap: 4px; color: ${t.fg}; font-size: 12px; }
 .vela-dsp-style > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vela-dsp-style:hover, .vela-dsp-style[aria-expanded='true'] { background: ${t.hover}; color: ${t.fg.bright}; }
-.vela-dsp { border-radius: 16px !important; border: 1px solid #e0e3eb !important; box-shadow: 0 12px 32px rgba(0,0,0,0.14) !important; font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif !important; width: 460px !important; max-width: calc(100% - 24px) !important; min-height: 700px !important; height: 760px !important; max-height: 92% !important; background: #ffffff !important; color: #000000 !important; }
-.vela-dsp .vela-dialog-header { padding: 16px 16px 10px 20px !important; border-bottom: none !important; }
-.vela-dsp .vela-dialog-title { font-size: 18px !important; font-weight: 600 !important; color: #000000 !important; line-height: 24px !important; }
-.vela-dsp-lab { color: #131722 !important; font-size: 13px !important; }
-.vela-dsp-tvtabs { display: flex; align-items: center; gap: 22px; padding: 0 20px; border-bottom: 1px solid #ebebeb; background: #ffffff; flex: 0 0 auto; }
-.vela-dsp-tvtab { all: unset; box-sizing: border-box; cursor: pointer; padding: 10px 0; font-size: 14px; font-weight: 500; color: #787b86; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.vela-dsp { border-radius: 16px !important; border: 1px solid #ebebeb !important; box-shadow: 0 12px 32px rgba(0,0,0,0.14) !important; font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif !important; font-size: 14px !important; width: 456px !important; max-width: calc(100% - 24px) !important; min-height: 700px !important; height: 90vh !important; max-height: 910px !important; background: #ffffff !important; color: #000000 !important; }
+.vela-dsp .vela-dialog-header { padding: 17px 16px 12px 20px !important; border-bottom: none !important; min-height: 68px !important; box-sizing: border-box !important; }
+.vela-dsp .vela-dialog-title { font-size: 20px !important; font-weight: 600 !important; color: #000000 !important; line-height: 28px !important; }
+.vela-dsp-lab { color: #131722 !important; font-size: 14px !important; min-width: 118px !important; text-align: left !important; }
+.vela-dsp-row { display: grid !important; grid-template-columns: 118px auto auto !important; justify-content: start !important; column-gap: 10px !important; min-height: 44px !important; align-items: center !important; padding: 0 !important; margin: 0 !important; box-sizing: border-box !important; }
+.vela-dsp-row > :not(.vela-dsp-lab) { justify-self: start !important; }
+.vela-dsp-tvtabs { display: flex; align-items: center; gap: 24px; padding: 0 20px; border-bottom: 1px solid #ebebeb; background: #ffffff; flex: 0 0 auto; }
+.vela-dsp-tvtab { all: unset; box-sizing: border-box; cursor: pointer; padding: 0 0 8px 0; height: 32px; font-size: 16px; line-height: 24px; font-weight: 500; color: #787b86; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .vela-dsp-tvtab:hover { color: #000000; }
 .vela-dsp-tvtab[data-active='true'] { color: #000000; border-bottom-color: #000000; font-weight: 600; }
 .vela-dsp .vela-dialog-footer { padding: 14px 20px !important; border-top: 1px solid #ebebeb !important; background: #ffffff !important; }
-.vela-dsp .vela-dialog-footer button { border-radius: 8px !important; height: 34px !important; padding: 0 14px !important; font-size: 13px !important; font-weight: 500 !important; }
+.vela-dsp .vela-dialog-footer button { border-radius: 8px !important; height: 34px !important; padding: 0 16px !important; font-size: 14px !important; font-weight: 500 !important; }
 .vela-dsp-block + .vela-dsp-block, .vela-dsp-fold { border-top: 1px solid #ebebeb !important; }
-.vela-dsp-block { padding: 14px 20px !important; gap: 10px !important; }
-.vela-dsp-lv { gap: 8px 18px !important; }
-.vela-dsp-lv-c .vela-num input { border-radius: 6px !important; border: 1px solid #d1d4dc !important; background: #ffffff !important; color: #000000 !important; font-weight: 500 !important; }
-.vela-dsp-lv-c[data-off] .vela-num input { background: #f2f3f5 !important; border-color: transparent !important; color: #787b86 !important; font-weight: 400 !important; }
-.vela-dsp-lv-c input[type='checkbox'] { accent-color: #131722 !important; width: 17px !important; height: 17px !important; border-radius: 4px !important; }
-.vela-dsp-lv-c[data-off] .vela-color-field { opacity: 0.42; }
-.vela-dsp-lv-c .vela-color-field { width: 28px !important; height: 28px !important; border-radius: 6px !important; border: 1px solid #d1d4dc !important; padding: 3px !important; }
+.vela-dsp-block { padding: 10px 20px !important; gap: 6px !important; box-sizing: border-box !important; }
+.vela-dsp-lv { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px 18px !important; padding: 8px 0 !important; }
+.vela-dsp-lv-c { display: flex !important; align-items: center !important; gap: 8px !important; min-width: 0 !important; }
+.vela-dsp-lv-c .vela-num, .vela-dsp-lv-c .vela-num:not([data-fill])[data-compact] { width: 100px !important; flex: 0 0 100px !important; }
+.vela-dsp-lv-c .vela-num input { height: 34px !important; font-size: 14px !important; line-height: 18px !important; padding: 0 8px !important; border-radius: 8px !important; border: 1px solid #ebebeb !important; background: #ffffff !important; color: #000000 !important; font-weight: 400 !important; }
+.vela-dsp-lv-c[data-off] .vela-num input { background: rgb(242, 242, 242) !important; border-color: #ebebeb !important; color: rgb(112, 112, 112) !important; font-weight: 400 !important; }
+.vela-dsp-lv-c input[type='checkbox'] { accent-color: #131722 !important; width: 18px !important; height: 18px !important; margin: 0 !important; border-radius: 4px !important; }
+.vela-dsp-lv-c[data-off] .vela-color-field { opacity: 0.48; }
+.vela-dsp-lv-c .vela-color-field { width: 34px !important; height: 34px !important; border-radius: 8px !important; border: 1px solid #ebebeb !important; padding: 4px !important; box-sizing: border-box !important; }
 .vela-dsp-tvline { display: inline-flex; align-items: center; gap: 8px; }
-.vela-dsp-tvpill { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid #d1d4dc; background: #ffffff; color: #131722; font-size: 13px; }
+.vela-dsp-tvpill { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid #ebebeb; background: #ffffff; color: #131722; font-size: 14px; }
 .vela-dsp-tvpill:hover { background: #f5f5f5; }
-.vela-dsp-tvchk { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; font-size: 13px; color: #131722; }
-.vela-dsp-tvchk input[type='checkbox'] { accent-color: #131722; width: 17px; height: 17px; margin: 0; cursor: pointer; border-radius: 4px; }
+.vela-dsp-tvchk { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; font-size: 14px; color: #131722; padding: 0; margin: 0; white-space: nowrap; }
+.vela-dsp-tvchk:has(> :nth-child(3)) > span { width: 90px; flex: 0 0 90px; box-sizing: border-box; }
+.vela-dsp-tvchk > input[type='checkbox'] { flex: 0 0 18px; }
+.vela-dsp-tvchk > span { white-space: nowrap; }
+.vela-dsp-tvchk input[type='checkbox'] { accent-color: #131722; width: 18px; height: 18px; margin: 0; cursor: pointer; border-radius: 4px; }
 .vela-dsp-tvvis-row { display: grid; grid-template-columns: 108px 72px 1fr 72px; align-items: center; gap: 10px; min-height: 36px; }
 .vela-dsp-tvvis-num { width: 100%; height: 32px; box-sizing: border-box; border-radius: 6px; border: 1px solid #d1d4dc; background: #ffffff; color: #131722; font: 13px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif; padding: 0 8px; outline: none; font-variant-numeric: tabular-nums; }
 .vela-dsp-tvvis-num:focus { border-color: #2962ff; }
@@ -17882,9 +17942,10 @@ var DrawingSettingsPanel = class {
       this.close();
     };
     const i18n = this.env.i18n?.();
+    const titleBase = live().name || (meta?.label ?? this.t(TEXT11.settings));
     const ui = new Dialog({
       host: this.host,
-      title: meta?.label ?? this.t(TEXT11.settings),
+      title: titleBase,
       ...i18n ? { i18n } : {},
       modal: false,
       contained: true,
@@ -17916,6 +17977,46 @@ var DrawingSettingsPanel = class {
     ui.positioner.style.justifyContent = "center";
     ui.positioner.style.alignItems = "center";
     ui.positioner.style.padding = "0 12px";
+    const titleEl = ui.el?.querySelector(".vela-dialog-title");
+    if (titleEl && !titleEl.dataset.renameWired) {
+      titleEl.dataset.renameWired = "1";
+      const wrapT = document.createElement("span");
+      wrapT.className = "vela-dsp-title-wrap";
+      const textNode = document.createElement("span");
+      textNode.textContent = titleBase;
+      const pen = document.createElement("button");
+      pen.type = "button";
+      pen.className = "vela-dsp-rename-btn";
+      pen.title = "Rename";
+      pen.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 3.5l2 2-8.2 8.2-2.8.8.8-2.8 8.2-8.2z"/><path d="M11 5l2 2"/></svg>';
+      pen.addEventListener("pointerdown", (e) => e.stopPropagation());
+      pen.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "vela-dsp-rename-inp";
+        inp.value = textNode.textContent || "";
+        const commit = () => {
+          const v = inp.value.trim();
+          if (v) {
+            textNode.textContent = v;
+            build.edit({ name: v });
+          }
+          wrapT.replaceChildren(textNode, pen);
+        };
+        inp.addEventListener("keydown", (ke) => {
+          ke.stopPropagation();
+          if (ke.key === "Enter") commit();
+          else if (ke.key === "Escape") wrapT.replaceChildren(textNode, pen);
+        });
+        inp.addEventListener("blur", commit);
+        wrapT.replaceChildren(inp);
+        inp.focus();
+        inp.select();
+      });
+      wrapT.append(textNode, pen);
+      titleEl.replaceChildren(wrapT);
+    }
     const styleBtn = this.styleMenuButton(build);
     styleBtn.el.firstChild && (styleBtn.el.firstChild.textContent = "Template");
     const footEl = ui.panel.querySelector(".vela-dialog-footer");
@@ -18099,7 +18200,7 @@ var DrawingSettingsPanel = class {
       ), "style"));
       out.push(tag(this.richBlock(this.t(TEXT11.position), (grid) => buildPositionSection(grid, d, b.actions, this.theme, (m, v) => this.t(m, v))), "coordinates"));
     } else {
-      const style = this.styleBlock(b, fields, has);
+      const style = d instanceof FibLevels ? null : this.styleBlock(b, fields, has);
       if (style) out.push(tag(style, "style"));
       if (d.editableLevels()) out.push(tag(this.levelsBlock(b), "style"));
       if (d instanceof FixedRangeVolumeProfile) out.push(tag(this.richBlock(this.t(TEXT11.profile), (grid) => buildProfileSection(grid, d, b.actions, this.theme, (m, v) => this.t(m, v))), "style"));
@@ -18368,6 +18469,177 @@ var DrawingSettingsPanel = class {
     b.watch(() => {
       if (!editing && key() !== last && !grid.contains(document.activeElement)) fill2();
     });
+    if (d instanceof FibLevels) {
+      const fibTop = () => b.live();
+      const mkLineSvg = (styleName, wPx = 1, width = 44, strokeColor = "currentColor") => {
+        const dash = styleName === "dashed" ? ' stroke-dasharray="5,3"' : styleName === "dotted" ? ' stroke-dasharray="1.5,3"' : "";
+        return `<svg width="${width}" height="14" viewBox="0 0 ${width} 14"><line x1="1" y1="7" x2="${width - 1}" y2="7" stroke="${strokeColor}" stroke-width="${wPx}" stroke-linecap="round"${dash}/></svg>`;
+      };
+      const openMiniPop = (anchor, items, onPick) => {
+        const ex = document.querySelector(".vela-dsp-extpop");
+        if (ex) { ex.remove(); if (ex.dataset.for === anchor.dataset.popId) return; }
+        const rect = anchor.getBoundingClientRect();
+        const pop = document.createElement("div");
+        pop.className = "vela-dsp-extpop";
+        pop.dataset.for = anchor.dataset.popId || "";
+        pop.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.bottom + 4}px;min-width:${Math.max(rect.width, 110)}px;background:#fff;border:1px solid #e0e3eb;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,0.14);padding:4px;z-index:99999;font:14px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;`;
+        for (const it of items) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.style.cssText = `all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:6px;cursor:pointer;background:${it.active ? "#1f1f1f" : "transparent"};color:${it.active ? "#fff" : "#131722"};`;
+          btn.innerHTML = it.html;
+          btn.addEventListener("mouseenter", () => { if (!it.active) btn.style.background = "#f0f3fa"; });
+          btn.addEventListener("mouseleave", () => { if (!it.active) btn.style.background = "transparent"; });
+          btn.addEventListener("click", () => { onPick(it.value); pop.remove(); });
+          pop.appendChild(btn);
+        }
+        document.body.appendChild(pop);
+        const closePop = (ev) => {
+          if (!pop.contains(ev.target) && !anchor.contains(ev.target)) {
+            pop.remove();
+            document.removeEventListener("pointerdown", closePop, true);
+          }
+        };
+        setTimeout(() => document.addEventListener("pointerdown", closePop, true), 0);
+      };
+
+      // 1. Trendline (single combined rounded pill: [swatch | ----])
+      const tlColor = buildFieldControl({
+        kind: "color",
+        theme: this.theme,
+        title: "Trendline color",
+        get: () => fibTop().trendlineColor || "#ffeb3b",
+        onChange: (v) => b.edit({ trendlineColor: v })
+      });
+      tlColor.el.style.cssText = "width:24px;height:24px;padding:0;border:none;border-radius:4px;background:transparent;";
+      const tlLineBtn = document.createElement("button");
+      tlLineBtn.type = "button";
+      tlLineBtn.dataset.popId = "tlStyle";
+      tlLineBtn.style.cssText = "all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 4px;";
+      b.watch(() => {
+        tlLineBtn.innerHTML = mkLineSvg(fibTop().trendlineStyle || "dashed", 1.5, 28, fibTop().trendlineColor || "#ffeb3b");
+      });
+      tlLineBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      tlLineBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cur = fibTop().trendlineStyle || "dashed";
+        openMiniPop(tlLineBtn, [
+          { value: "solid", active: cur === "solid", html: `${mkLineSvg("solid", 1.5, 36)}<span>Line</span>` },
+          { value: "dashed", active: cur === "dashed", html: `${mkLineSvg("dashed", 1.5, 36)}<span>Dashed</span>` },
+          { value: "dotted", active: cur === "dotted", html: `${mkLineSvg("dotted", 1.5, 36)}<span>Dotted</span>` },
+        ], (v) => b.edit({ trendlineStyle: v }));
+      });
+      const tlPill = document.createElement("div");
+      tlPill.style.cssText = "display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 8px 0 5px;border-radius:8px;border:1px solid #ebebeb;box-sizing:border-box;";
+      tlPill.append(tlColor.el, tlLineBtn);
+      b.watch(() => {
+        const on = fibTop().showTrendline !== false;
+        tlPill.style.background = on ? "#ffffff" : "#f2f2f2";
+        tlPill.style.opacity = on ? "1" : "0.65";
+      });
+      const tlChk = document.createElement("label");
+      tlChk.className = "vela-dsp-tvchk";
+      const tlBox = document.createElement("input");
+      tlBox.type = "checkbox";
+      tlBox.checked = fibTop().showTrendline !== false;
+      tlBox.addEventListener("change", () => b.edit({ showTrendline: tlBox.checked }));
+      b.watch(() => tlBox.checked = fibTop().showTrendline !== false);
+      const tlLbl = document.createElement("span");
+      tlLbl.textContent = "Trendline";
+      tlChk.append(tlBox, tlLbl, tlPill);
+      rows.push(tlChk);
+
+      // 2. Levels line (pure SVG style pill 76x34 + pure SVG width pill 34x34)
+      const llStyleBtn = document.createElement("button");
+      llStyleBtn.type = "button";
+      llStyleBtn.className = "vela-dsp-tvpill";
+      llStyleBtn.dataset.popId = "llStyle";
+      llStyleBtn.style.cssText = "width:76px;height:34px;padding:0;justify-content:center;";
+      b.watch(() => llStyleBtn.innerHTML = mkLineSvg(String(fibTop().style?.lineStyle || "solid"), 1.5, 48));
+      llStyleBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      llStyleBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cur = String(fibTop().style?.lineStyle || "solid");
+        openMiniPop(llStyleBtn, [
+          { value: "solid", active: cur === "solid", html: `${mkLineSvg("solid", 1.5, 40)}<span>Line</span>` },
+          { value: "dashed", active: cur === "dashed", html: `${mkLineSvg("dashed", 1.5, 40)}<span>Dashed</span>` },
+          { value: "dotted", active: cur === "dotted", html: `${mkLineSvg("dotted", 1.5, 40)}<span>Dotted</span>` },
+        ], (v) => b.edit({ "style.lineStyle": v }));
+      });
+
+      const llWidthBtn = document.createElement("button");
+      llWidthBtn.type = "button";
+      llWidthBtn.className = "vela-dsp-tvpill";
+      llWidthBtn.dataset.popId = "llWidth";
+      llWidthBtn.style.cssText = "width:34px;height:34px;padding:0;justify-content:center;";
+      b.watch(() => llWidthBtn.innerHTML = mkLineSvg("solid", Number(fibTop().style?.lineWidth || 1), 18));
+      llWidthBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      llWidthBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cur = Number(fibTop().style?.lineWidth || 1);
+        openMiniPop(llWidthBtn, [1, 2, 3, 4].map((w) => ({
+          value: w,
+          active: cur === w,
+          html: `${mkLineSvg("solid", w, 28)}<span>${w}px</span>`,
+        })), (v) => b.edit({ "style.lineWidth": Number(v) }));
+      });
+
+      const llWrap = document.createElement("div");
+      llWrap.className = "vela-dsp-tvline";
+      llWrap.append(llStyleBtn, llWidthBtn);
+      rows.push(row("Levels line", llWrap));
+
+      // 3. Extend (real TradingView multi-checkbox dropdown: Extend lines left / right)
+      const extBtn = document.createElement("button");
+      extBtn.type = "button";
+      extBtn.className = "vela-dsp-tvpill";
+      extBtn.style.cssText = "min-width:180px;height:34px;justify-content:space-between;padding:0 12px;";
+      const extText = () => {
+        const l = !!fibTop().style?.extendLeft;
+        const r = !!fibTop().style?.extendRight;
+        return l && r ? "Extend both" : l ? "Extend left" : r ? "Extend right" : "Don't extend";
+      };
+      const extLbl = document.createElement("span");
+      const extChev = document.createElement("span");
+      extChev.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 4.5L6 8l3.5-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      extBtn.append(extLbl, extChev);
+      b.watch(() => extLbl.textContent = extText());
+      extBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+      extBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const existingPop = document.querySelector(".vela-dsp-extpop");
+        if (existingPop) { existingPop.remove(); return; }
+        const rect = extBtn.getBoundingClientRect();
+        const pop = document.createElement("div");
+        pop.className = "vela-dsp-extpop";
+        pop.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.bottom + 4}px;min-width:${rect.width}px;background:#fff;border:1px solid #e0e3eb;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,0.14);padding:6px;z-index:99999;font:14px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif;`;
+        const mkChk = (label, keyName) => {
+          const lb = document.createElement("label");
+          lb.style.cssText = "display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;color:#131722;";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !!fibTop().style?.[keyName];
+          cb.style.cssText = "accent-color:#131722;width:16px;height:16px;margin:0;";
+          cb.addEventListener("change", () => b.edit({ [`style.${keyName}`]: cb.checked }));
+          const sp = document.createElement("span");
+          sp.textContent = label;
+          lb.append(cb, sp);
+          lb.addEventListener("mouseenter", () => lb.style.background = "#f0f3fa");
+          lb.addEventListener("mouseleave", () => lb.style.background = "transparent");
+          return lb;
+        };
+        pop.append(mkChk("Extend lines left", "extendLeft"), mkChk("Extend lines right", "extendRight"));
+        document.body.appendChild(pop);
+        const closePop = (ev) => {
+          if (!pop.contains(ev.target) && ev.target !== extBtn) {
+            pop.remove();
+            document.removeEventListener("pointerdown", closePop, true);
+          }
+        };
+        setTimeout(() => document.addEventListener("pointerdown", closePop, true), 0);
+      });
+      rows.push(row("Extend", extBtn));
+    }
     if (d instanceof MachFigure) rows.push(row(this.t(TEXT11.ratios), this.switch(b, () => b.live().showRatios !== false, (v) => b.edit({ showRatios: v }))));
     rows.push(grid);
     if (d instanceof FibRatios) {
@@ -18434,76 +18706,75 @@ var DrawingSettingsPanel = class {
       const lvFmtSel = buildFieldControl({
         kind: "select",
         options: [{ value: "values", label: "Values" }, { value: "percents", label: "Percents" }],
-        value: "values",
+        value: fib().levelsFormat ?? "values",
         fill: false,
         theme: this.theme,
-        onChange: () => {
-        }
+        onChange: (v) => b.edit({ levelsFormat: v })
       });
       lvFmtSel.el.style.minWidth = "112px";
+      b.watch(() => lvFmtSel.setValue?.(fib().levelsFormat ?? "values"));
       rows.push(chkLine("Levels", () => fib().showRatios, (on) => b.edit({ showRatios: on }), lvFmtSel.el));
       const sideSel = buildFieldControl({
         kind: "select",
-        options: [{ value: "left", label: this.t(TEXT11.left) }, { value: "right", label: this.t(TEXT11.right) }],
-        value: fib().labelSide,
+        options: [{ value: "left", label: this.t(TEXT11.left) }, { value: "center", label: "Center" }, { value: "right", label: this.t(TEXT11.right) }],
+        value: fib().labelSide ?? "left",
         fill: false,
         theme: this.theme,
         onChange: (v) => b.edit({ labelSide: v })
       });
       sideSel.el.style.minWidth = "92px";
-      b.watch(() => sideSel.setValue?.(fib().labelSide));
+      b.watch(() => sideSel.setValue?.(fib().labelSide ?? "left"));
       const vAlignSel = buildFieldControl({
         kind: "select",
         options: [{ value: "top", label: "Top" }, { value: "middle", label: "Middle" }, { value: "bottom", label: "Bottom" }],
-        value: "middle",
+        value: fib().labelVAlign ?? "top",
         fill: false,
         theme: this.theme,
-        onChange: () => {
-        }
+        onChange: (v) => b.edit({ labelVAlign: v })
       });
       vAlignSel.el.style.minWidth = "96px";
+      b.watch(() => vAlignSel.setValue?.(fib().labelVAlign ?? "top"));
       rows.push(row("Labels", sideSel.el, vAlignSel.el));
       const tHAlign = buildFieldControl({
         kind: "select",
         options: [{ value: "left", label: "Left" }, { value: "center", label: "Center" }, { value: "right", label: "Right" }],
-        value: "center",
+        value: fib().textHAlign ?? "center",
         fill: false,
         theme: this.theme,
-        onChange: () => {
-        }
+        onChange: (v) => b.edit({ textHAlign: v })
       });
       tHAlign.el.style.minWidth = "92px";
+      b.watch(() => tHAlign.setValue?.(fib().textHAlign ?? "center"));
       const tVAlign = buildFieldControl({
         kind: "select",
         options: [{ value: "top", label: "Top" }, { value: "middle", label: "Middle" }, { value: "bottom", label: "Bottom" }],
-        value: "middle",
+        value: fib().textVAlign ?? "middle",
         fill: false,
         theme: this.theme,
-        onChange: () => {
-        }
+        onChange: (v) => b.edit({ textVAlign: v })
       });
       tVAlign.el.style.minWidth = "96px";
-      rows.push(chkLine("Text", () => fib().showRatios, () => {
-      }, tHAlign.el, tVAlign.el));
+      b.watch(() => tVAlign.setValue?.(fib().textVAlign ?? "middle"));
+      rows.push(chkLine("Text", () => fib().showText !== false, (on) => b.edit({ showText: on }), tHAlign.el, tVAlign.el));
       const tvSizes = ["8", "10", "11", "12", "14", "16", "18", "20", "22", "24"];
-      const toTvSize = (sz) => sz === "small" ? "10" : sz === "large" ? "16" : sz === "huge" ? "22" : "12";
-      const fromTvSize = (px) => px <= 10 ? "small" : px <= 12 ? "normal" : px <= 16 ? "large" : "huge";
+      const toTvSize = (sz) => sz === "small" ? "12" : sz === "large" ? "16" : sz === "huge" ? "22" : "12";
+      const fromTvSize = (px) => px <= 11 ? "small" : px <= 14 ? "normal" : px <= 18 ? "large" : "huge";
       const fSel = buildFieldControl({
         kind: "select",
         options: tvSizes.map((n) => ({ value: n, label: n })),
-        value: toTvSize(b.live().numbersSize),
+        value: typeof fib().fontSizePx === "number" ? String(fib().fontSizePx) : toTvSize(b.live().numbersSize),
         fill: false,
         theme: this.theme,
         onChange: (v) => {
-          const mapped = fromTvSize(Number(v));
-          b.edit({ numbersSize: mapped, labelsSize: mapped });
+          const px = Number(v);
+          const mapped = fromTvSize(px);
+          b.edit({ numbersSize: mapped, labelsSize: mapped, fontSizePx: px });
         }
       });
       fSel.el.style.minWidth = "84px";
-      b.watch(() => fSel.setValue?.(toTvSize(b.live().numbersSize)));
+      b.watch(() => fSel.setValue?.(typeof fib().fontSizePx === "number" ? String(fib().fontSizePx) : toTvSize(b.live().numbersSize)));
       rows.push(row("Font size", fSel.el));
-      rows.push(chkLine("Fib levels based on log scale", () => false, () => {
-      }));
+      rows.push(chkLine("Fib levels based on log scale", () => !!fib().logScale, (on) => b.edit({ logScale: on })));
     }
     if (d instanceof FibRatios && !(d instanceof FibLevels)) {
       const tvSizes = ["8", "10", "11", "12", "14", "16", "18", "20", "22", "24"];
@@ -18512,16 +18783,17 @@ var DrawingSettingsPanel = class {
       const fSel = buildFieldControl({
         kind: "select",
         options: tvSizes.map((n) => ({ value: n, label: n })),
-        value: toTvSize(b.live().numbersSize),
+        value: typeof fib().fontSizePx === "number" ? String(fib().fontSizePx) : toTvSize(b.live().numbersSize),
         fill: false,
         theme: this.theme,
         onChange: (v) => {
-          const mapped = fromTvSize(Number(v));
-          b.edit({ numbersSize: mapped, labelsSize: mapped });
+          const px = Number(v);
+          const mapped = fromTvSize(px);
+          b.edit({ numbersSize: mapped, labelsSize: mapped, fontSizePx: px });
         }
       });
       fSel.el.style.minWidth = "84px";
-      b.watch(() => fSel.setValue?.(toTvSize(b.live().numbersSize)));
+      b.watch(() => fSel.setValue?.(typeof fib().fontSizePx === "number" ? String(fib().fontSizePx) : toTvSize(b.live().numbersSize)));
       rows.push(row("Font size", fSel.el));
     }
     return block(null, ...rows);
@@ -18641,7 +18913,7 @@ var DrawingSettingsPanel = class {
       this.t(TEXT11.points),
       summary,
       () => shown.map((i, n) => {
-        const key = shown.length === 1 ? this.t(free(i) === "x" ? TEXT11.pointTime : TEXT11.pointPrice) : String.fromCharCode(65 + n);
+        const key = shown.length === 1 ? this.t(free(i) === "x" ? TEXT11.pointTime : TEXT11.pointPrice) : `#${n + 1} (price, bar)`;
         const line = document.createElement("div");
         line.className = "vela-dsp-pt";
         const k = document.createElement("span");
@@ -18652,6 +18924,7 @@ var DrawingSettingsPanel = class {
           const ni = buildFieldControl({
             kind: "number",
             value: shownPrice(d.anchors[i].price),
+            step: 1,
             fill: true,
             commit: "blur",
             title: this.t(TEXT11.pointPriceTitle, { point: key }),
@@ -18665,13 +18938,47 @@ var DrawingSettingsPanel = class {
         } else {
           line.appendChild(document.createElement("span"));
         }
-        const t11 = document.createElement("span");
-        t11.className = "vela-dsp-pt-t";
-        b.watch(() => {
-          const time = b.live().anchors[i]?.time;
-          t11.textContent = time != null ? formatTimeStamp(time, this.env.timeZone(), this.env.chartBarMs()) : "";
+        const barMs = Math.max(60_000, this.env.chartBarMs?.() || 60_000);
+        const getBars = () => Array.isArray(window.__tvLastBars) ? window.__tvLastBars : [];
+        const timeToBarIdx = (ms) => {
+          const bars = getBars();
+          if (bars.length > 0 && ms != null) {
+            let best = 0;
+            let bestDiff = Infinity;
+            for (let j = 0; j < bars.length; j += 1) {
+              const df = Math.abs((bars[j].t ?? 0) - ms);
+              if (df < bestDiff) { bestDiff = df; best = j; }
+            }
+            return best;
+          }
+          return Math.round((ms ?? 0) / barMs);
+        };
+        const barIdxToTime = (idx) => {
+          const bars = getBars();
+          const nIdx = Math.round(idx);
+          if (bars.length > 0) {
+            if (nIdx >= 0 && nIdx < bars.length) return bars[nIdx].t;
+            if (nIdx < 0) return bars[0].t + nIdx * barMs;
+            return bars[bars.length - 1].t + (nIdx - (bars.length - 1)) * barMs;
+          }
+          return nIdx * barMs;
+        };
+        const bi = buildFieldControl({
+          kind: "number",
+          value: timeToBarIdx(d.anchors[i].time),
+          step: 1,
+          fill: true,
+          commit: "blur",
+          title: `Bar index for ${key}`,
+          onChange: (v) => {
+            if (Number.isFinite(v)) b.edit({ [`anchors.${i}.time`]: barIdxToTime(v) });
+          }
         });
-        line.appendChild(t11);
+        const bInput = bi.el.querySelector("input");
+        b.watch(() => {
+          if (document.activeElement !== bInput) bi.setValue?.(timeToBarIdx(b.live().anchors[i]?.time));
+        });
+        line.appendChild(bi.el);
         return line;
       })
     );
@@ -19206,7 +19513,8 @@ function ensureStyles6() {
 .vela-dpop-btn:hover{background:#f0f3fa;color:#131722;}
 .vela-dpop-btn[data-active='1'],.vela-dpop-btn[aria-expanded='true'],.vela-dpop-btn[data-open='1']{background:#e8e8e8;color:#131722;}
 .vela-dpop-btn[data-kebab='1'][aria-expanded='true'],.vela-dpop-btn[data-kebab='1'][data-open='1']{background:#e8e8e8;outline:2px solid #2962ff;outline-offset:-1px;}
-.vela-dpop-btn[data-lock='1'][data-active='1']{background:#e8e8e8;color:#000000;border-radius:4px;}
+.vela-dpop-btn[data-lock='1'][data-active='1']{background:#1f1f1f !important;color:#ffffff !important;border-radius:6px !important;}
+.vela-dpop-btn[data-lock='1'][data-active='1']:hover{background:#2c2c2c !important;color:#ffffff !important;}
 /* Mixed (a multi-selection disagrees): the active fill at half strength behind a dashed ring. */
 .vela-dpop-btn[data-active='mixed']{background:#f0f3fa;color:#131722;outline:1px dashed ${t.fg.muted};outline-offset:-2px;}
 .vela-dpop-menu{background:#ffffff !important;border:1px solid #e0e3eb !important;border-radius:8px !important;box-shadow:0 2px 8px rgba(0,0,0,0.08) !important;color:#131722 !important;font:14px -apple-system,BlinkMacSystemFont,"Trebuchet MS",Roboto,Ubuntu,sans-serif !important;overflow:hidden;}
@@ -20469,8 +20777,8 @@ var CREATE_ORDER_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28
 var TYPE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none"><g transform="translate(7.5 6.5)"><path stroke="currentColor" stroke-width="1.2" d="M4 14.5h2.5m2.5 0H6.5m0 0V.5m0 0h-5a1 1 0 0 0-1 1V4m6-3.5h5a1 1 0 0 1 1 1V4"></path></g></svg>';
 var PRICE_DELTA_ICON = icon("price-delta");
 var DATE_DELTA_ICON = icon("date-delta");
-var LOCK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none"><rect x="8" y="12.5" width="12" height="9" rx="2" stroke="currentColor" stroke-width="1.15"/><path d="M11 10.5V9a3 3 0 0 1 6 0v3.5" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/><path d="M14 16v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-var UNLOCK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28"><path fill="currentColor" fill-rule="evenodd" d="M14 6a3 3 0 0 0-3 3v1H9.5V9a4.5 4.5 0 0 1 9 0v3H19a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 19 24H9a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 9 12h8V9a3 3 0 0 0-3-3ZM9 13.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H9Zm5 3a1 1 0 0 1 1 1v1.5a1 1 0 1 1-2 0v-1.5a1 1 0 0 1 1-1Z"></path></svg>';
+var LOCK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none"><rect x="8" y="12.5" width="12" height="9" rx="2" stroke="currentColor" stroke-width="1.35"/><path d="M11 12.5V9a3 3 0 0 1 6 0v3.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path d="M14 16v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+var UNLOCK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none"><rect x="8" y="12.5" width="12" height="9" rx="2" stroke="currentColor" stroke-width="1.35"/><path d="M17 12.5V9a3 3 0 0 0-5.8-1" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path d="M14 16v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 var ALERT_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28"><path fill="currentColor" d="m19.54 4.5 3.96 4.32-.74.68-3.96-4.32.74-.68ZM7.46 4.5 3.5 8.82l.74.68L8.2 5.18l-.74-.68ZM19.74 10.33A7.5 7.5 0 0 1 21 14.5v.5h1v-.5a8.5 8.5 0 1 0-8.5 8.5h.5v-1h-.5a7.5 7.5 0 1 1 6.24-11.67Z"></path><path fill="currentColor" d="M13 9v5h-3v1h4V9h-1ZM19 20v-4h1v4h4v1h-4v4h-1v-4h-4v-1h4Z"></path></svg>';
 var FRONT_ICON = icon("bring-front");
 var BACK_ICON = icon("send-back");

@@ -1137,7 +1137,7 @@ var FibRatios = class extends Drawing {
     super(init);
     if (!this.levels) this.levels = this.defaultLevels().map((l) => ({ ...l }));
     if (!this.numbersSize) this.numbersSize = "small";
-    if (!this.labelsSize) this.labelsSize = "normal";
+    if (!this.labelsSize) this.labelsSize = "small";
   }
   /** Optional fill bands between entries (retracement/extension override); default none. */
   fillBands(_proj) {
@@ -1210,7 +1210,17 @@ var FibLevels = class extends FibRatios {
     if (this.showRatios === void 0) this.showRatios = true;
     if (this.showPrices === void 0) this.showPrices = true;
     if (this.labelSide === void 0) this.labelSide = "left";
+    if (this.labelVAlign === void 0) this.labelVAlign = "top";
+    if (this.levelsFormat === void 0) this.levelsFormat = "values";
+    if (this.showText === void 0) this.showText = true;
+    if (this.textHAlign === void 0) this.textHAlign = "center";
+    if (this.textVAlign === void 0) this.textVAlign = "middle";
     if (this.background === void 0) this.background = true;
+    if (this.bgOpacity === void 0) this.bgOpacity = 0.15;
+    if (this.logScale === void 0) this.logScale = false;
+    if (this.showTrendline === void 0) this.showTrendline = true;
+    if (this.trendlineColor === void 0) this.trendlineColor = "#787b86";
+    if (this.trendlineStyle === void 0) this.trendlineStyle = "dashed";
   }
   /** Price of a level for the two anchor prices; subclasses override to change which anchor ratio 0 sits on. */
   levelPrice(ratio, p1, p2) {
@@ -1238,28 +1248,32 @@ var FibLevels = class extends FibRatios {
   entryLines(proj) {
     const lines = this.levelLines(proj);
     if (!lines) return null;
-    const right = this.labelSide === "right";
+    const hSide = this.labelSide === "right" ? "right" : this.labelSide === "center" ? "center" : "left";
+    const vOff = this.labelVAlign === "bottom" ? 9 : this.labelVAlign === "middle" ? 0 : -7;
+    const tAlign = this.textHAlign === "right" ? "right" : this.textHAlign === "left" ? "left" : "center";
+    const tVOff = this.textVAlign === "bottom" ? 9 : this.textVAlign === "top" ? -7 : 0;
     const decimals = proj.priceDecimals?.(this.paneId) ?? 2;
     return lines.map((l) => ({
       color: l.color,
-      label: l.label,
+      label: this.showText !== false ? l.label : void 0,
       x1: l.x1,
       y1: l.y,
       x2: l.x2,
       y2: l.y,
       numberText: this.levelText(l.ratio, l.price, decimals),
-      numberX: right ? l.x2 - 4 : l.x1 + 4,
-      numberY: l.y - 7,
-      numberAlign: right ? "right" : "left",
-      labelX: (l.x1 + l.x2) / 2,
-      labelY: l.y - 7
+      numberX: hSide === "right" ? l.x2 - 4 : hSide === "center" ? (l.x1 + l.x2) / 2 : l.x1 + 4,
+      numberY: l.y + vOff,
+      numberAlign: hSide,
+      labelX: tAlign === "right" ? l.x2 - 4 : tAlign === "left" ? l.x1 + 4 : (l.x1 + l.x2) / 2,
+      labelY: l.y + tVOff
     }));
   }
-  /** The text beside a level: its ratio, its price, both, or nothing. */
+  /** The text beside a level: its ratio (or percent), its price, both, or nothing. */
   levelText(ratio, price, decimals) {
     const p = price.toFixed(decimals);
-    if (this.showRatios && this.showPrices) return `${ratio} (${p})`;
-    if (this.showRatios) return String(ratio);
+    const r = this.levelsFormat === "percents" ? `${(ratio * 100).toFixed(2)}%` : String(ratio);
+    if (this.showRatios && this.showPrices) return `${r} (${p})`;
+    if (this.showRatios) return r;
     return this.showPrices ? p : "";
   }
   fillBands(proj) {
@@ -1293,14 +1307,42 @@ var FibLevels = class extends FibRatios {
     };
   }
   writeProps() {
-    return { ...super.writeProps(), showRatios: this.showRatios, showPrices: this.showPrices, labelSide: this.labelSide, background: this.background };
+    return {
+      ...super.writeProps(),
+      showRatios: this.showRatios,
+      showPrices: this.showPrices,
+      labelSide: this.labelSide,
+      labelVAlign: this.labelVAlign,
+      levelsFormat: this.levelsFormat,
+      showText: this.showText,
+      textHAlign: this.textHAlign,
+      textVAlign: this.textVAlign,
+      background: this.background,
+      bgOpacity: this.bgOpacity,
+      fontSizePx: this.fontSizePx,
+      logScale: this.logScale,
+      showTrendline: this.showTrendline,
+      trendlineColor: this.trendlineColor,
+      trendlineStyle: this.trendlineStyle
+    };
   }
   readProps(props) {
     super.readProps(props);
     if (typeof props.showRatios === "boolean") this.showRatios = props.showRatios;
     if (typeof props.showPrices === "boolean") this.showPrices = props.showPrices;
-    if (props.labelSide === "left" || props.labelSide === "right") this.labelSide = props.labelSide;
+    if (props.labelSide === "left" || props.labelSide === "center" || props.labelSide === "right") this.labelSide = props.labelSide;
+    if (props.labelVAlign === "top" || props.labelVAlign === "middle" || props.labelVAlign === "bottom") this.labelVAlign = props.labelVAlign;
+    if (props.levelsFormat === "values" || props.levelsFormat === "percents") this.levelsFormat = props.levelsFormat;
+    if (typeof props.showText === "boolean") this.showText = props.showText;
+    if (props.textHAlign === "left" || props.textHAlign === "center" || props.textHAlign === "right") this.textHAlign = props.textHAlign;
+    if (props.textVAlign === "top" || props.textVAlign === "middle" || props.textVAlign === "bottom") this.textVAlign = props.textVAlign;
     if (typeof props.background === "boolean") this.background = props.background;
+    if (typeof props.bgOpacity === "number" && Number.isFinite(props.bgOpacity)) this.bgOpacity = Math.max(0, Math.min(1, props.bgOpacity));
+    if (typeof props.fontSizePx === "number" && Number.isFinite(props.fontSizePx)) this.fontSizePx = Math.max(8, Math.min(36, props.fontSizePx));
+    if (typeof props.logScale === "boolean") this.logScale = props.logScale;
+    if (typeof props.showTrendline === "boolean") this.showTrendline = props.showTrendline;
+    if (typeof props.trendlineColor === "string") this.trendlineColor = props.trendlineColor;
+    if (props.trendlineStyle === "solid" || props.trendlineStyle === "dashed" || props.trendlineStyle === "dotted") this.trendlineStyle = props.trendlineStyle;
   }
 };
 
@@ -3960,6 +4002,11 @@ var FibRetracement = class extends FibLevels {
     return LEVELS;
   }
   levelPrice(ratio, p1, p2) {
+    if (this.logScale && p1 > 0 && p2 > 0) {
+      const lp1 = Math.log(p1);
+      const lp2 = Math.log(p2);
+      return Math.exp(this.reverse ? lp1 + ratio * (lp2 - lp1) : lp2 + ratio * (lp1 - lp2));
+    }
     return this.reverse ? p1 + ratio * (p2 - p1) : p2 + ratio * (p1 - p2);
   }
   writeProps() {

@@ -24,6 +24,7 @@ scripts/push_to_github.py
 .gev-logs/
 
 /data/
+.data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal

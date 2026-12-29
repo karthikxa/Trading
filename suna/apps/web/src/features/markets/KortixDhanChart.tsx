@@ -24,7 +24,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@kortix-components/popo
 import { Separator } from '@kortix-components/separator';
 import {
   createChart,
-  generateBars,
   lightTheme,
   type Bar,
   type Chart,
@@ -324,6 +323,58 @@ function mapIntervalToDhan(interval: string) {
   return { mode: 'daily' as const, dhanInterval: 'D', stepSec: 86400, lookbackDays: 365 };
 }
 
+async function fetchDhanChartBars(symbol: string, exchange: string, interval: string): Promise<Bar[]> {
+  const { mode, dhanInterval, lookbackDays } = mapIntervalToDhan(interval);
+  const now = new Date();
+  const from = new Date(now.getTime() - lookbackDays * 86_400_000);
+  const wl = DEFAULT_WATCHLIST.find((w) => w.symbol === symbol);
+  const body = mode === 'intraday'
+    ? {
+        symbol,
+        securityId: wl?.securityId,
+        exchangeSegment: wl?.segment || (exchange === 'BSE' ? 'BSE_EQ' : 'NSE_EQ'),
+        instrument: wl?.segment === 'IDX_I' ? 'INDEX' : 'EQUITY',
+        interval: dhanInterval,
+        oi: false,
+        fromDate: formatIstDateTime(from),
+        toDate: formatIstDateTime(now),
+      }
+    : {
+        symbol,
+        securityId: wl?.securityId,
+        exchangeSegment: wl?.segment || (exchange === 'BSE' ? 'BSE_EQ' : 'NSE_EQ'),
+        instrument: wl?.segment === 'IDX_I' ? 'INDEX' : 'EQUITY',
+        expiryCode: 0,
+        oi: false,
+        fromDate: from.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+        toDate: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+      };
+  const res = await fetch(`/api/dhan?action=${mode === 'intraday' ? 'intraday_charts' : 'historical_charts'}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`Dhan chart request failed (${res.status})`);
+  const json = await res.json().catch(() => null);
+  const data = json?.data;
+  if (!data || !Array.isArray(data.open) || !Array.isArray(data.high) || !Array.isArray(data.low) || !Array.isArray(data.close)) {
+    throw new Error('Dhan returned no candle arrays');
+  }
+  const bars: Bar[] = [];
+  const seen = new Set<number>();
+  const len = Math.min(data.open.length, data.high.length, data.low.length, data.close.length);
+  for (let i = 0; i < len; i += 1) {
+    const rawTs = Number(data.timestamp?.[i] || 0);
+    const sec = rawTs > 1e12 ? Math.floor(rawTs / 1000) : Math.floor(rawTs);
+    const values = [data.open[i], data.high[i], data.low[i], data.close[i]].map(Number);
+    if (!sec || seen.has(sec) || values.some((value) => !Number.isFinite(value))) continue;
+    seen.add(sec);
+    bars.push({ time: sec as Bar['time'], open: values[0], high: values[1], low: values[2], close: values[3], volume: Number(data.volume?.[i] || 0) });
+  }
+  return bars.sort((a, b) => Number(a.time) - Number(b.time));
+}
+
 function fmtTimeIst(sec: number): string {
   return new Date(sec * 1000).toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -350,6 +401,7 @@ export default function KortixDhanChart({
   const [chartType, setChartType] = useState<'candlestick' | 'line' | 'area'>('candlestick');
 
   const [allBars, setAllBars] = useState<Bar[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [hoveredBar, setHoveredBar] = useState<Bar | null>(null);
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [magnet, setMagnet] = useState(false);
@@ -433,75 +485,22 @@ export default function KortixDhanChart({
   useEffect(() => {
     let active = true;
     const loadBars = async () => {
-      const { mode, dhanInterval, stepSec, lookbackDays } = mapIntervalToDhan(interval);
-      const toMs = Date.now();
-      const fromMs = toMs - lookbackDays * 86_400_000;
       let loaded: Bar[] = [];
 
       try {
-        const wl = DEFAULT_WATCHLIST.find((w) => w.symbol === symbol);
-        const action = mode === 'intraday' ? 'intraday_charts' : 'historical_charts';
-        const body =
-          mode === 'intraday'
-            ? {
-                symbol,
-                securityId: wl?.securityId,
-                exchangeSegment: wl?.segment || (exchange === 'BSE' ? 'BSE_EQ' : 'NSE_EQ'),
-                instrument: wl?.segment === 'IDX_I' ? 'INDEX' : 'EQUITY',
-                interval: dhanInterval,
-                oi: false,
-                fromDate: formatIstDateTime(new Date(fromMs)),
-                toDate: formatIstDateTime(new Date(toMs)),
-              }
-            : {
-                symbol,
-                securityId: wl?.securityId,
-                exchangeSegment: wl?.segment || (exchange === 'BSE' ? 'BSE_EQ' : 'NSE_EQ'),
-                instrument: wl?.segment === 'IDX_I' ? 'INDEX' : 'EQUITY',
-                expiryCode: 0,
-                oi: false,
-                fromDate: new Date(fromMs).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-                toDate: new Date(toMs).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-              };
-
-        const res = await fetch(`/api/dhan?action=${action}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        if (res.ok) {
-          const json = await res.json().catch(() => null);
-          const d = json?.data;
-          if (d && Array.isArray(d.close) && Array.isArray(d.open)) {
-            const seen = new Set<number>();
-            const len = Math.min(d.open.length, d.high.length, d.low.length, d.close.length);
-            for (let i = 0; i < len; i++) {
-              const rawTs = Number(d.timestamp?.[i] || 0);
-              const sec = rawTs > 1e12 ? Math.floor(rawTs / 1000) : Math.floor(rawTs);
-              if (!sec || seen.has(sec)) continue;
-              seen.add(sec);
-              loaded.push({
-                time: sec as Bar['time'],
-                open: Number(d.open[i]),
-                high: Number(d.high[i]),
-                low: Number(d.low[i]),
-                close: Number(d.close[i]),
-                volume: Number(d.volume?.[i] || 0),
-              });
-            }
-            loaded.sort((a, b) => Number(a.time) - Number(b.time));
-          }
-        }
-      } catch {}
-
-      if (loaded.length === 0) {
-        const endSec = Math.floor(toMs / 1000);
-        const count = 220;
-        const startSec = endSec - count * stepSec;
-        loaded = generateBars(startSec, count, stepSec);
+        loaded = await fetchDhanChartBars(symbol, exchange, interval);
+      } catch (error) {
+        if (!active) return;
+        setLoadError(error instanceof Error ? error.message : 'Unable to load Dhan candles');
       }
 
       if (!active) return;
+      if (loaded.length === 0) {
+        setAllBars([]);
+        setLoadError('Dhan returned no candles for this symbol and timeframe.');
+        return;
+      }
+      setLoadError(null);
       setAllBars(loaded);
       setReplayIndex(loaded.length);
       setReplayMode(false);
@@ -620,11 +619,17 @@ export default function KortixDhanChart({
       if (symbolDeals.length > 0) {
         const markers = symbolDeals
           .map((deal) => {
-            const dealSec = Math.floor(new Date(`${deal.dealDate}T15:30:00+05:30`).getTime() / 1000);
-            let targetBar = visible[0];
-            for (const b of visible) {
-              if (Number(b.time) <= dealSec) targetBar = b;
-            }
+            const dateOnly = String(deal.dealDate || '').trim();
+            const timeOnly = String(deal.executionWindow || '').match(/\b([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\b/)?.[0] || '15:30:00';
+            const dealDate = /^\d{4}-\d{2}-\d{2}$/.test(dateOnly)
+              ? dateOnly
+              : dateOnly.replace(/^(\d{2})[/-](\d{2})[/-](\d{4})$/, '$3-$2-$1');
+            const dealSec = Date.parse(`${dealDate}T${timeOnly}+05:30`) / 1000;
+            if (!Number.isFinite(dealSec)) return null;
+            const targetBar = visible.reduce<Bar | null>((best, bar) => {
+              if (!best) return bar;
+              return Math.abs(Number(bar.time) - dealSec) < Math.abs(Number(best.time) - dealSec) ? bar : best;
+            }, null);
             if (!targetBar) return null;
             const isBuy = deal.action === 'Buy';
             return {
@@ -636,6 +641,15 @@ export default function KortixDhanChart({
             };
           })
           .filter(Boolean)
+          .reduce((groups: any[], marker: any) => {
+            const existing = groups.find((item) => item.time === marker.time && item.position === marker.position);
+            if (existing) {
+              existing.text = `${existing.text} · ${marker.text}`;
+              return groups;
+            }
+            groups.push(marker);
+            return groups;
+          }, [])
           .sort((a: any, b: any) => Number(a.time) - Number(b.time));
         try {
           series.setMarkers(markers);
@@ -808,7 +822,7 @@ export default function KortixDhanChart({
     });
   }, []);
 
-  const handleToggleCompare = (sym: string) => {
+  const handleToggleCompare = async (sym: string) => {
     const chart = chartRef.current as any;
     if (!chart) return;
     if (compareSeriesRef.current) {
@@ -822,14 +836,19 @@ export default function KortixDhanChart({
       setCompareOpen(false);
       return;
     }
-    const line = chart.addSeries('line', { color: '#2962ff', lineWidth: 1.5 }) as any;
-    if (line && typeof line.setData === 'function') {
-      const compBars = allBars.map((b, i) => ({
-        time: b.time,
-        value: Number((b.close * (1 + Math.sin(i / 8) * 0.015)).toFixed(2)),
-      }));
-      line.setData(compBars);
+    try {
+      const compBars = await fetchDhanChartBars(sym, exchange, interval);
+      if (compBars.length === 0) return;
+      const base = compBars[0].close;
+      const line = chart.addSeries('line', { color: '#2962ff', lineWidth: 1.5 }) as any;
+      if (!line || typeof line.setData !== 'function' || !base) return;
+      line.setData(compBars.map((bar) => ({
+        time: bar.time,
+        value: Number(((bar.close / base) * 100).toFixed(4)),
+      })));
       compareSeriesRef.current = line;
+    } catch {
+      return;
     }
     setCompareSymbol(sym);
     setCompareOpen(false);
@@ -1693,6 +1712,14 @@ export default function KortixDhanChart({
           )}
 
           <div ref={chartHostRef} className="w-full h-full" />
+          {loadError && !displayBar && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+              <Card className="max-w-sm border-rose-200 bg-white/95 p-4 text-center shadow-lg">
+                <p className="text-sm font-semibold text-rose-700">Dhan chart data unavailable</p>
+                <p className="mt-1 text-xs text-muted-foreground">{loadError}</p>
+              </Card>
+            </div>
+          )}
         </div>
 
         {/* Right Panel: Watchlist / Data Window / Objects */}

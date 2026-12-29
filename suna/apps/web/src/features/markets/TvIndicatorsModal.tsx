@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Vela } from '@luxalgo/vela';
 import { cn } from '@/lib/utils';
-import TvPineEditor, { loadSavedScripts, saveScripts, type SavedPineScript } from './TvPineEditor';
+import TvPineEditor, { loadSavedScripts, saveScripts, syncScriptsFromDb, type SavedPineScript } from './TvPineEditor';
 
 interface IndicatorItem {
   type: string;
@@ -64,9 +64,24 @@ export default function TvIndicatorsModal({
 
   useEffect(() => {
     setSavedScripts(loadSavedScripts());
+    void syncScriptsFromDb().then(setSavedScripts);
     const onUpdated = () => setSavedScripts(loadSavedScripts());
+    const onOpenPine = (e: Event) => {
+      const detail = (e as CustomEvent<{ id?: string; title?: string }>).detail;
+      const list = loadSavedScripts();
+      const match =
+        list.find((s) => s.id === detail?.id) ||
+        list.find((s) => detail?.title && s.name.toLowerCase() === detail.title.toLowerCase()) ||
+        null;
+      setEditingScript(match);
+      setPineOpen(true);
+    };
     window.addEventListener('tv-scripts-updated', onUpdated);
-    return () => window.removeEventListener('tv-scripts-updated', onUpdated);
+    window.addEventListener('tv-open-pine-editor', onOpenPine);
+    return () => {
+      window.removeEventListener('tv-scripts-updated', onUpdated);
+      window.removeEventListener('tv-open-pine-editor', onOpenPine);
+    };
   }, []);
   const [items, setItems] = useState<IndicatorItem[]>([]);
   const [favs, setFavs] = useState<string[]>([]);
@@ -340,14 +355,15 @@ export default function TvIndicatorsModal({
                     <button
                       type="button"
                       onClick={() => openPine(null)}
-                      className="rounded-[6px] bg-[#1f1f1f] px-3 py-1.5 text-[13px] font-medium text-white hover:bg-[#000000] cursor-pointer"
+                      style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif' }}
+                      className="rounded-[8px] bg-[#1f1f1f] px-3.5 py-1.5 text-[13.5px] font-medium tracking-normal text-white hover:bg-[#000000] cursor-pointer"
                     >
                       + Create script
                     </button>
                   </div>
                   <div className="space-y-1">
                     {savedScripts.map((sc) => (
-                      <div key={sc.id} className="group flex items-center justify-between rounded-[8px] px-3 py-2.5 hover:bg-[#f0f3fa]">
+                      <div key={sc.id} className="group flex items-center justify-between rounded-[8px] px-3 py-2.5 hover:bg-[#e8f0fe] transition-colors">
                         <button
                           type="button"
                           onClick={async () => {
@@ -355,6 +371,7 @@ export default function TvIndicatorsModal({
                             if (ch?.runScript) {
                               try {
                                 await ch.runScript(sc.code);
+                                saveScripts(savedScripts.map((x) => (x.id === sc.id ? { ...x, active: true } : x)));
                                 setNotice(`Added ${sc.name}`);
                                 window.setTimeout(() => setNotice(null), 1600);
                               } catch {
@@ -364,32 +381,52 @@ export default function TvIndicatorsModal({
                               openPine(sc);
                             }
                           }}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[14px] font-medium text-[#131722] truncate cursor-pointer"
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left text-[14px] font-medium text-[#131722] truncate cursor-pointer"
                         >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-[#787b86]">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="shrink-0 text-[#787b86] opacity-0 group-hover:opacity-100 transition-opacity">
                             <path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z" strokeLinejoin="round" />
                           </svg>
                           <span className="truncate">{sc.name}</span>
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#131722" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                            <path d="M3 12c2.5-3.2 5.5-3.2 9 0s6.5 3.2 9 0" />
+                            <path d="M7.5 2.5v4.5m-2-2 2 2 2-2" />
+                            <path d="M16.5 21.5V17m-2 2 2-2 2 2" />
+                          </svg>
                         </button>
                         <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button
-                            type="button"
-                            title="Open in Pine Editor"
-                            onClick={() => openPine(sc)}
-                            className="flex h-7 w-7 items-center justify-center rounded text-[#5d606b] hover:bg-[#e0e3eb] hover:text-[#131722] cursor-pointer"
-                          >
-                            <span className="font-mono text-[13px] font-semibold">{'{}'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete script"
-                            onClick={() => setPendingDelete(sc)}
-                            className="flex h-7 w-7 items-center justify-center rounded text-[#5d606b] hover:bg-[#f23645]/10 hover:text-[#f23645] cursor-pointer"
-                          >
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-                              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" strokeLinecap="round" strokeLinejoin="round" />
-                            </svg>
-                          </button>
+                          <div className="relative group/src">
+                            <button
+                              type="button"
+                              aria-label="Source code"
+                              onClick={() => openPine(sc)}
+                              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#5d606b] hover:bg-[#bbdefb] hover:text-[#131722] cursor-pointer"
+                            >
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M9 4H8a2 2 0 0 0-2 2v3.5A2.5 2.5 0 0 1 3.5 12 2.5 2.5 0 0 1 6 14.5V18a2 2 0 0 0 2 2h1" />
+                                <path d="M15 4h1a2 2 0 0 1 2 2v3.5a2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0-2.5 2.5V18a2 2 0 0 1-2 2h-1" />
+                              </svg>
+                            </button>
+                            <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[#1f1f1f] px-2.5 py-1 text-[12px] font-medium text-white opacity-0 shadow-md transition-opacity group-hover/src:opacity-100">
+                              Source code
+                              <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-[#1f1f1f]" />
+                            </div>
+                          </div>
+                          <div className="relative group/del">
+                            <button
+                              type="button"
+                              aria-label="Delete"
+                              onClick={() => setPendingDelete(sc)}
+                              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#5d606b] hover:bg-[#f23645]/15 hover:text-[#f23645] cursor-pointer"
+                            >
+                              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            </button>
+                            <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[#1f1f1f] px-2.5 py-1 text-[12px] font-medium text-white opacity-0 shadow-md transition-opacity group-hover/del:opacity-100">
+                              Delete
+                              <span className="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-[#1f1f1f]" />
+                            </div>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -400,8 +437,7 @@ export default function TvIndicatorsModal({
           ) : (
           <div className="flex-1 overflow-y-auto px-3 py-3">
             <div className="flex items-center justify-between px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
-              <span>Name</span>
-              <span>Source</span>
+              <span>Script name</span>
             </div>
 
             {filtered.map((item) => {
@@ -448,7 +484,6 @@ export default function TvIndicatorsModal({
                       </span>
                     )}
                   </div>
-                  <span className="text-[12px] text-[#2962ff] shrink-0">Vela Built-in</span>
                 </button>
               );
             })}
@@ -478,14 +513,14 @@ export default function TvIndicatorsModal({
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setPendingDelete(null);
           }}
-          className="fixed inset-0 z-[260] flex items-center justify-center bg-black/15 p-4"
+          className="pointer-events-auto fixed inset-0 z-[260] flex items-center justify-center bg-transparent p-4"
         >
           <div
             style={{
               fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
               boxShadow: '0 12px 40px rgba(19, 23, 34, 0.2)',
             }}
-            className="relative w-[420px] max-w-full rounded-[16px] bg-white p-6 text-[#131722]"
+            className="pointer-events-auto relative w-[420px] max-w-full rounded-[16px] border border-[#e0e3eb] bg-white p-6 text-[#131722]"
           >
             <button
               type="button"

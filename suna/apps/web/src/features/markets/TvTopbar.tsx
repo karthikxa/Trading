@@ -112,6 +112,8 @@ export default function TvTopbar({
 }: TvTopbarProps) {
   const [openMenu, setOpenMenu] = useState<'symbol' | 'tf' | 'style' | 'layout' | 'grid' | 'alert' | 'replayScope' | 'trade' | null>(null);
   const [brokersOpen, setBrokersOpen] = useState(false);
+  const [kronosOpen, setKronosOpen] = useState(false);
+  const [kronosHorizon, setKronosHorizon] = useState(12);
   const [syncOpts, setSyncOpts] = useState({ Symbol: false, Interval: false, Crosshair: true, Time: false, 'Date range': false });
   const [selectedGrid, setSelectedGrid] = useState('1-0');
   const [replayScope, setReplayScope] = useState<'single' | 'all'>('single');
@@ -286,18 +288,44 @@ export default function TvTopbar({
   };
 
   const handleReplay = () => {
-    const ch = getChart();
+    const ch = getChart() as (ReturnType<typeof getChart> & {
+      getVisibleRange?: () => { from: number; to: number } | null;
+      setVisibleRange?: (r: { from: number; to: number }) => void;
+    }) | null;
     if (!ch) return;
+    const savedRange = (() => {
+      try {
+        return ch.getVisibleRange?.() ?? null;
+      } catch {
+        return null;
+      }
+    })();
+    const restoreRange = () => {
+      if (!savedRange || !ch.setVisibleRange) return;
+      requestAnimationFrame(() => {
+        try {
+          ch.setVisibleRange?.(savedRange);
+        } catch { /* ignore */ }
+      });
+    };
     try {
       if (replayOn || ch.replay.state.active) {
         ch.replay.stop();
         setReplayOn(false);
+        restoreRange();
       } else {
         const bounds = ch.replay.bounds;
         if (!bounds) return;
-        const from = bounds.first + Math.floor((bounds.last - bounds.first) * 0.7);
-        void ch.replay.start({ from });
+        // Start right at the current visible candle (never jump 30% back in history!)
+        const target = savedRange && Number.isFinite(savedRange.to) ? savedRange.to : bounds.last;
+        const from = Math.max(bounds.first, Math.min(bounds.last, Math.round(target)));
+        const res = ch.replay.start({ from });
         setReplayOn(true);
+        if (res && typeof (res as Promise<void>).then === 'function') {
+          void (res as Promise<void>).then(restoreRange, () => setReplayOn(false));
+        } else {
+          restoreRange();
+        }
       }
     } catch {
       setReplayOn(false);
@@ -1144,6 +1172,79 @@ export default function TvTopbar({
             </svg>
           </button>
         )}
+
+        {/* Kronos + Laya AI Candle Beam Predictor */}
+        <div className="relative ml-1">
+          <button
+            type="button"
+            title="Kronos + Laya Predict Candles"
+            onClick={() => setKronosOpen((v) => !v)}
+            className={cn(
+              'flex h-[28px] items-center gap-1 rounded-[14px] px-2.5 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap border',
+              kronosOpen
+                ? 'border-[#2962ff] bg-[#2962ff]/10 text-[#2962ff]'
+                : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
+            )}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2l2.1 6.2L20.3 10l-6.2 2.1L12 18.3l-2.1-6.2L3.7 10l6.2-1.8L12 2z" />
+            </svg>
+            <span>Predict</span>
+          </button>
+          {kronosOpen && (
+            <div
+              style={{ ...TV_TEXT_STYLE, boxShadow: '0 6px 24px rgba(0, 0, 0, 0.14)' }}
+              className="fixed right-4 top-[46px] z-[999] w-[240px] rounded-[12px] border border-[#e0e3eb] bg-white p-3 text-[#131722]"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[12.5px] font-semibold">Kronos + Laya</span>
+                <span className="rounded bg-[#f0f3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#2962ff]">Full History</span>
+              </div>
+              <div className="mb-1.5 text-[11.5px] text-[#787b86]">Predicted candles ahead</div>
+              <div className="mb-2.5 grid grid-cols-3 gap-1.5">
+                {[6, 12, 18, 24, 36, 48].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setKronosHorizon(n)}
+                    className={cn(
+                      'h-[28px] rounded-[6px] border text-[12px] font-medium cursor-pointer transition-colors',
+                      kronosHorizon === n
+                        ? 'border-[#1f1f1f] bg-[#1f1f1f] text-white'
+                        : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
+                    )}
+                  >
+                    +{n}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('tv-kronos-predict', { detail: { horizon: kronosHorizon } }),
+                    );
+                    setKronosOpen(false);
+                  }}
+                  className="h-[32px] flex-1 rounded-[8px] bg-[#2962ff] text-[12.5px] font-semibold text-white hover:bg-[#1e53e5] cursor-pointer"
+                >
+                  Predict +{kronosHorizon}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('tv-kronos-predict', { detail: { clear: true } }));
+                    setKronosOpen(false);
+                  }}
+                  className="h-[32px] rounded-[8px] border border-[#e0e3eb] px-2.5 text-[12px] text-[#787b86] hover:bg-[#f0f3fa] hover:text-[#131722] cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {onToggleChat && (
           <button

@@ -1,13 +1,42 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Vela } from '@luxalgo/vela';
+
+export interface PineLogEntry {
+  time: string;
+  level: 'info' | 'warn' | 'error';
+  text: string;
+}
+
+const LOGS_KEY_PREFIX = 'tv_pine_logs_v1_';
+
+function loadScriptLogs(id: string | null): PineLogEntry[] {
+  if (!id) return [];
+  try {
+    const raw = window.localStorage.getItem(LOGS_KEY_PREFIX + id);
+    return raw ? (JSON.parse(raw) as PineLogEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveScriptLogs(id: string | null, entries: PineLogEntry[]): void {
+  if (!id) return;
+  try {
+    window.localStorage.setItem(LOGS_KEY_PREFIX + id, JSON.stringify(entries.slice(-80)));
+  } catch {
+    // ignore quota errors
+  }
+}
 
 export interface SavedPineScript {
   id: string;
   name: string;
   code: string;
   updatedAt: number;
+  active?: boolean;
 }
 
 export const PINE_SCRIPTS_KEY = 'tv_my_scripts_v1';
@@ -33,8 +62,36 @@ export function saveScripts(list: SavedPineScript[]): void {
   try {
     window.localStorage.setItem(PINE_SCRIPTS_KEY, JSON.stringify(list));
     window.dispatchEvent(new CustomEvent('tv-scripts-updated', { detail: list }));
+    void fetch('/api/charts/supabase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: 'trading', scripts: list }),
+    }).catch(() => {});
   } catch {
     // Ignore quota errors
+  }
+}
+
+export async function syncScriptsFromDb(): Promise<SavedPineScript[]> {
+  const local = loadSavedScripts();
+  try {
+    const res = await fetch('/api/charts/supabase?projectId=trading', { cache: 'no-store' });
+    if (!res.ok) return local;
+    const data = (await res.json()) as { ok?: boolean; scripts?: SavedPineScript[] };
+    if (!data?.ok || !Array.isArray(data.scripts)) return local;
+    // Merge by id keeping newest updatedAt
+    const byId = new Map<string, SavedPineScript>();
+    for (const s of data.scripts) byId.set(s.id, s);
+    for (const s of local) {
+      const prev = byId.get(s.id);
+      if (!prev || s.updatedAt > prev.updatedAt) byId.set(s.id, s);
+    }
+    const merged = [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    window.localStorage.setItem(PINE_SCRIPTS_KEY, JSON.stringify(merged));
+    window.dispatchEvent(new CustomEvent('tv-scripts-updated', { detail: merged }));
+    return merged;
+  } catch {
+    return local;
   }
 }
 
@@ -51,22 +108,29 @@ function nowTime(): string {
 
 function highlightPine(code: string): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const BLUE = new Set(['indicator','strategy','study','library','plot','plotshape','plotcandle','hline','fill','if','else','for','while','and','or','not','var','varip','true','false','na','import','export','input','ta','math','str','color','syminfo','timeframe','barstate','request','runtime','timestamp','hour','minute']);
-  const RED = new Set(['close','open','high','low','volume','hl2','hlc3','ohlc4','bar_index','time','time_close']);
+  const KEYWORDS = new Set(['if', 'else', 'for', 'while', 'switch', 'and', 'or', 'not', 'var', 'varip', 'import', 'export', 'return', 'to', 'by', 'in']);
+  const TYPES = new Set(['bool', 'float', 'int', 'string', 'color', 'label', 'line', 'box', 'table', 'array']);
+  const BUILTINS = new Set(['close', 'open', 'high', 'low', 'volume', 'hl2', 'hlc3', 'ohlc4', 'bar_index', 'time', 'time_close', 'true', 'false', 'na', 'strategy', 'barstate', 'syminfo', 'timeframe']);
+  const FUNCS = new Set(['indicator', 'study', 'library', 'plot', 'plotshape', 'plotcandle', 'hline', 'fill', 'input', 'ta', 'math', 'str', 'request', 'runtime', 'timestamp', 'nz', 'fixnan']);
   return code
     .split('\n')
     .map((line) => {
+      if (/^\s*\/\/@version\s*=\s*\d+/.test(line)) {
+        return `<span style="color:#787b86;text-decoration:wavy underline #f59e0b;text-underline-offset:3px">${esc(line)}</span>`;
+      }
       const cIdx = line.indexOf('//');
       const codePart = cIdx >= 0 ? line.slice(0, cIdx) : line;
       const commentPart = cIdx >= 0 ? line.slice(cIdx) : '';
       const out = codePart.replace(/("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*\b)/g, (tok) => {
-        if (tok.startsWith('"') || tok.startsWith("'")) return `<span style="color:#1a8c45">${esc(tok)}</span>`;
+        if (tok.startsWith('"') || tok.startsWith("'")) return `<span style="color:#2e7d32">${esc(tok)}</span>`;
         if (/^\d/.test(tok)) return `<span style="color:#f57c00">${esc(tok)}</span>`;
-        if (BLUE.has(tok)) return `<span style="color:#2962ff">${esc(tok)}</span>`;
-        if (RED.has(tok)) return `<span style="color:#d93025">${esc(tok)}</span>`;
+        if (TYPES.has(tok)) return `<span style="color:#00695c;font-weight:600">${esc(tok)}</span>`;
+        if (KEYWORDS.has(tok)) return `<span style="color:#2962ff;font-weight:500">${esc(tok)}</span>`;
+        if (BUILTINS.has(tok)) return `<span style="color:#d93025">${esc(tok)}</span>`;
+        if (FUNCS.has(tok)) return `<span style="color:#1565c0">${esc(tok)}</span>`;
         return esc(tok);
       });
-      return (out + (commentPart ? `<span style="color:#8c8f99">${esc(commentPart)}</span>` : '')) || ' ';
+      return (out + (commentPart ? `<span style="color:#787b86">${esc(commentPart)}</span>` : '')) || ' ';
     })
     .join('\n');
 }
@@ -76,8 +140,13 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
   const [name, setName] = useState('Untitled script');
   const [code, setCode] = useState(DEFAULT_CODE);
   const [savedList, setSavedList] = useState<SavedPineScript[]>([]);
-  const [logs, setLogs] = useState<string[]>([]);
+  const [logs, setLogs] = useState<PineLogEntry[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(true);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const consoleEndRef = useRef<HTMLDivElement | null>(null);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
+  const [selRange, setSelRange] = useState<{ startLine: number; endLine: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState<'script' | 'more' | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
@@ -88,7 +157,26 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const pushLog = (msg: string) => setLogs((prev) => [...prev.slice(-19), `${nowTime()} ${msg}`]);
+  const pushLog = (text: string, level: PineLogEntry['level'] = 'info', forceId?: string | null) => {
+    const entry: PineLogEntry = { time: nowTime(), level, text };
+    setLogs((prev) => {
+      const next = [...prev.slice(-79), entry];
+      saveScriptLogs(forceId ?? scriptId, next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    setDirty(false);
+  }, [scriptId, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    window.dispatchEvent(new CustomEvent('tv-pine-editor-open', { detail: { open: !minimized, width: 640 } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('tv-pine-editor-open', { detail: { open: false, width: 0 } }));
+    };
+  }, [open, minimized]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,12 +191,18 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
       setScriptId(initialScript.id);
       setName(initialScript.name);
       setCode(initialScript.code);
-      setLogs([`${nowTime()} "${initialScript.name}" opened`]);
+      setLastSavedAt(initialScript.updatedAt || null);
+      const prevLogs = loadScriptLogs(initialScript.id);
+      const opened: PineLogEntry = { time: nowTime(), level: 'info', text: `"${initialScript.name}" opened` };
+      const merged = [...prevLogs.slice(-79), opened];
+      setLogs(merged);
+      saveScriptLogs(initialScript.id, merged);
     } else {
       setScriptId(null);
       setName('Untitled script');
       setCode(DEFAULT_CODE);
-      setLogs([`${nowTime()} "Untitled script" opened`]);
+      setLastSavedAt(null);
+      setLogs([{ time: nowTime(), level: 'info', text: '"Untitled script" opened' }]);
     }
   }, [open, initialScript]);
 
@@ -127,31 +221,51 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
   const handleSave = (forceName?: string) => {
     const finalName = (forceName ?? name).trim() || 'Untitled script';
     const id = scriptId ?? `script-${Date.now()}`;
-    const entry: SavedPineScript = { id, name: finalName, code, updatedAt: Date.now() };
+    const now = Date.now();
+    const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now };
     const prev = loadSavedScripts();
     const next = [entry, ...prev.filter((s) => s.id !== id)];
     saveScripts(next);
     setSavedList(next);
     setScriptId(id);
     setName(finalName);
-    pushLog(`"${finalName}" saved`);
+    setLastSavedAt(now);
+    setDirty(false);
+    pushLog('Compiling...', 'info', id);
+    if (!/^\s*\/\/@version\s*=\s*\d+/m.test(code)) {
+      pushLog("The Pine version of this script is unspecified, so it will compile as Pine v1. To use another version of Pine, add '//@version={versionNumber}' to the top of the script. E.g., '//@version=5' for Pine v5.", 'warn', id);
+    }
+    pushLog(`"${finalName}" saved.`, 'info', id);
   };
 
   const handleRun = async () => {
     const ch = getChart() as unknown as {
       runScript?: (src: string) => Promise<unknown> | unknown;
     } | null;
-    handleSave();
+    const finalName = name.trim() || 'Untitled script';
+    const id = scriptId ?? `script-${Date.now()}`;
+    const now = Date.now();
+    const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now, active: true };
+    const next = [entry, ...loadSavedScripts().filter((s) => s.id !== id)];
+    saveScripts(next);
+    setSavedList(next);
+    setScriptId(id);
+    setLastSavedAt(now);
+    setConsoleOpen(true);
+    pushLog('Compiling...', 'info', id);
+    if (!/^\s*\/\/@version\s*=\s*\d+/m.test(code)) {
+      pushLog("The Pine version of this script is unspecified, so it will compile as Pine v1. To use another version of Pine, add '//@version={versionNumber}' to the top of the script. E.g., '//@version=5' for Pine v5.", 'warn', id);
+    }
     if (!ch?.runScript) {
-      pushLog(`Saved "${name}". Chart is not ready yet.`);
+      pushLog('Chart engine is not ready yet.', 'error', id);
       return;
     }
-    pushLog(`Compiling "${name}"...`);
     try {
       await ch.runScript(code);
-      pushLog(`Added "${name}" to chart`);
+      pushLog('Compiled.', 'info', id);
+      pushLog('Added to chart.', 'info', id);
     } catch (err) {
-      pushLog(`Compile error: ${err instanceof Error ? err.message : String(err)}`);
+      pushLog(err instanceof Error ? err.message : String(err), 'error', id);
     }
   };
 
@@ -191,9 +305,17 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
   const updateCursor = () => {
     const el = taRef.current;
     if (!el) return;
-    const before = el.value.slice(0, el.selectionStart ?? 0);
+    const s = el.selectionStart ?? 0;
+    const e = el.selectionEnd ?? s;
+    const before = el.value.slice(0, s);
     const lines = before.split('\n');
     setCursor({ line: lines.length, col: lines[lines.length - 1].length + 1 });
+    if (e > s) {
+      const endLine = el.value.slice(0, e).split('\n').length;
+      setSelRange({ startLine: lines.length, endLine });
+    } else {
+      setSelRange(null);
+    }
   };
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -288,24 +410,15 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
 
               <button
                 type="button"
-                title="Add to chart"
+                title="Update on chart"
                 onClick={() => void handleRun()}
-                className="flex h-[36px] w-[36px] items-center justify-center rounded-[8px] border border-[#e0e3eb] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                className={`flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-[8px] border border-[#e0e3eb] cursor-pointer ${dirty ? 'text-[#131722] hover:bg-[#f0f3fa]' : 'text-[#b2b5be] hover:bg-[#f5f5f5]'}`}
               >
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
-                  <path d="M4.5 3l8 5-8 5V3z" />
-                </svg>
-              </button>
-
-              <button
-                type="button"
-                title="Save script (Ctrl+S)"
-                onClick={() => handleSave()}
-                className="flex h-[36px] w-[36px] items-center justify-center rounded-[8px] text-[#2962ff] hover:bg-[#f0f3fa] cursor-pointer"
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17.5 19H9a5 5 0 0 1-.8-9.93A6 6 0 0 1 19.7 11 4 4 0 0 1 17.5 19Z" />
-                  <path d="M12 17v-6m0 0-2.5 2.5M12 11l2.5 2.5" />
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12a9 9 0 0 1-15.5 6.3L3 16" />
+                  <path d="M3 12a9 9 0 0 1 15.5-6.3L21 8" />
+                  <path d="M3 20v-4h4" />
+                  <path d="M21 4v4h-4" />
                 </svg>
               </button>
 
@@ -388,33 +501,31 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
               )}
             </div>
 
-            <div className="relative flex items-center gap-2" data-pine-menu="1">
+            <div className="relative flex shrink-0 items-center gap-2" data-pine-menu="1">
               <button
                 type="button"
-                onClick={() => {
-                  handleSave();
-                  pushLog(`"${name}" published locally to My scripts`);
-                }}
-                className="flex h-[36px] items-center gap-2 rounded-[8px] border border-[#e0e3eb] px-4 text-[15px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                title="Add to chart"
+                onClick={() => void handleRun()}
+                className="flex h-[36px] w-[36px] items-center justify-center rounded-[8px] border border-[#e0e3eb] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
                   <path d="M12 3l9 16H3L12 3z" />
                   <path d="M12 10.5v5.5M9.25 13.25h5.5" strokeLinecap="round" />
                 </svg>
-                <span>Publish script</span>
               </button>
 
               <button
                 type="button"
+                title="More"
                 onClick={() => setMenuOpen((m) => (m === 'more' ? null : 'more'))}
-                className={`relative flex h-[36px] w-[36px] items-center justify-center rounded-[8px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer ${menuOpen === 'more' ? 'bg-[#e8e8e8]' : ''}`}
+                className={`relative flex h-[36px] w-[36px] items-center justify-center rounded-[8px] border border-[#e0e3eb] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer ${menuOpen === 'more' ? 'bg-[#e8e8e8]' : ''}`}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                  <circle cx="6" cy="12" r="1.7" />
-                  <circle cx="12" cy="12" r="1.7" />
-                  <circle cx="18" cy="12" r="1.7" />
+                  <circle cx="6" cy="12" r="1.6" />
+                  <circle cx="12" cy="12" r="1.6" />
+                  <circle cx="18" cy="12" r="1.6" />
                 </svg>
-                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#f23645]" />
+                {dirty && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-[#f23645] ring-2 ring-white" />}
               </button>
 
               {menuOpen === 'more' && (
@@ -479,90 +590,151 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
             </div>
           </div>
 
-          {/* Code Editor with live Pine syntax highlighting (full height, single scrollbar) */}
+          {/* Code Editor with live Pine syntax highlighting (1:1 synced pre + textarea inside single scroll box) */}
           <div className="flex flex-1 min-h-0 bg-white font-mono text-[13px] leading-[21px]">
-            <div className="w-[46px] shrink-0 select-none bg-white py-3 pr-2.5 text-right text-[#9598a1]">
-              {Array.from({ length: lineCount }, (_, i) => (
-                <div key={i + 1}>{i + 1}</div>
-              ))}
-            </div>
-            <div className="relative flex-1 min-w-0 overflow-auto bg-white">
-              {/* Active cursor line highlight band (TradingView style) */}
-              <div
-                aria-hidden="true"
-                style={{ top: `${12 + (cursor.line - 1) * 21}px` }}
-                className="pointer-events-none absolute left-0 right-0 h-[21px] bg-[#2962ff]/[0.10]"
-              />
-              <pre
-                aria-hidden="true"
-                className="pointer-events-none relative m-0 min-h-full whitespace-pre py-3 pr-4 font-mono text-[13px] leading-[21px] text-[#131722]"
-                dangerouslySetInnerHTML={{ __html: highlightPine(code) + '\n' }}
-              />
-              <textarea
-                ref={taRef}
-                value={code}
-                spellCheck={false}
-                wrap="off"
-                onChange={(e) => {
-                  setCode(e.target.value);
-                  updateCursor();
-                }}
-                onClick={updateCursor}
-                onKeyUp={updateCursor}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                    e.preventDefault();
-                    handleSave();
-                  }
-                }}
-                className="absolute inset-0 h-full w-full resize-none overflow-hidden whitespace-pre bg-transparent py-3 pr-4 font-mono text-[13px] leading-[21px] text-transparent caret-[#131722] outline-none selection:bg-[#2962ff]/20"
-              />
-            </div>
-            {/* Right-side TradingView code minimap */}
-            <div aria-hidden="true" className="w-[46px] shrink-0 select-none border-l border-[#f0f3fa] bg-white px-1.5 py-3 overflow-hidden">
-              <div className="space-y-[3px]">
-                {code.split('\n').slice(0, 40).map((ln, idx) => (
-                  <div
-                    key={idx}
-                    style={{ width: `${Math.min(100, Math.max(ln.trim() ? 18 : 0, ln.length * 1.8))}%` }}
-                    className={`h-[2px] rounded-full ${
-                      ln.trim().startsWith('//')
-                        ? 'bg-[#b2b5be]/60'
-                        : /\b(indicator|strategy|plot)\b/.test(ln)
-                          ? 'bg-[#2962ff]/60'
-                          : 'bg-[#787b86]/45'
-                    }`}
-                  />
+            <div className="flex flex-1 min-w-0 overflow-auto bg-white">
+              <div className="w-[46px] shrink-0 select-none bg-white py-3 pr-2.5 text-right text-[#9598a1]">
+                {Array.from({ length: lineCount }, (_, i) => (
+                  <div key={i + 1} className="h-[21px] leading-[21px]">{i + 1}</div>
                 ))}
               </div>
+              <div
+                style={{ height: `${lineCount * 21 + 24}px` }}
+                className="relative flex-1 min-w-max"
+              >
+                {/* Active cursor line highlight band */}
+                <div
+                  aria-hidden="true"
+                  style={{ top: `${12 + (cursor.line - 1) * 21}px` }}
+                  className="pointer-events-none absolute left-0 right-0 h-[21px] bg-[#2962ff]/[0.10]"
+                />
+                <pre
+                  aria-hidden="true"
+                  style={{ tabSize: 4, letterSpacing: '0px', fontVariantLigatures: 'none', height: `${lineCount * 21 + 24}px` }}
+                  className="pointer-events-none relative m-0 whitespace-pre py-3 pr-6 font-mono text-[13px] leading-[21px] text-[#131722]"
+                  dangerouslySetInnerHTML={{ __html: highlightPine(code) + '\n' }}
+                />
+                <textarea
+                  ref={taRef}
+                  value={code}
+                  spellCheck={false}
+                  wrap="off"
+                  style={{ tabSize: 4, letterSpacing: '0px', fontVariantLigatures: 'none', height: `${lineCount * 21 + 24}px`, overflow: 'hidden' }}
+                  onChange={(e) => {
+                    setCode(e.target.value);
+                    setDirty(true);
+                    updateCursor();
+                  }}
+                  onClick={updateCursor}
+                  onSelect={updateCursor}
+                  onMouseUp={updateCursor}
+                  onKeyUp={updateCursor}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                      e.preventDefault();
+                      handleSave();
+                    }
+                  }}
+                  className="absolute inset-0 m-0 w-full resize-none whitespace-pre border-0 bg-transparent py-3 pr-6 font-mono text-[13px] leading-[21px] text-transparent caret-[#131722] outline-none selection:bg-[#2962ff]/20"
+                />
+              </div>
+            </div>
+            {/* Right-side TradingView real code minimap with live blue selection band */}
+            <div aria-hidden="true" className="relative w-[60px] shrink-0 select-none overflow-hidden border-l border-[#f0f3fa] bg-white px-1 py-2">
+              {selRange && (
+                <div
+                  style={{
+                    top: `${8 + (selRange.startLine - 1) * 3.4}px`,
+                    height: `${Math.max(4, (selRange.endLine - selRange.startLine + 1) * 3.4)}px`,
+                  }}
+                  className="pointer-events-none absolute left-0 right-0 bg-[#2962ff]/25"
+                />
+              )}
+              <pre
+                className="relative m-0 origin-top-left whitespace-pre font-mono"
+                style={{
+                  fontSize: '2.4px',
+                  lineHeight: '3.4px',
+                  maxWidth: '100%',
+                  overflow: 'hidden',
+                }}
+                dangerouslySetInnerHTML={{ __html: highlightPine(code) }}
+              />
+              <div
+                className="pointer-events-none absolute right-0.5 top-2 h-1.5 w-1.5 rounded-[1px]"
+                style={{ background: /^\s*\/\/@version\s*=\s*\d+/m.test(code) ? '#f59e0b' : '#f23645' }}
+              />
             </div>
           </div>
 
-          {/* Console Log */}
-          <div className="max-h-[72px] overflow-y-auto border-t border-[#ebebeb] bg-[#fafafa] px-4 py-1.5 font-mono text-[12px] text-[#787b86]">
-            {logs.map((l, idx) => (
-              <div key={idx}>{l}</div>
-            ))}
-          </div>
+          {/* Real timestamped Pine Console Log (TradingView style) */}
+          {consoleOpen && (
+            <div className="max-h-[170px] min-h-[76px] overflow-y-auto border-t border-[#ebebeb] bg-white px-4 py-2 font-mono text-[12px] leading-[19px]">
+              {logs.map((l, idx) => (
+                <div key={idx} className="flex gap-3">
+                  <span className="shrink-0 text-[#9598a1] tabular-nums">{l.time}</span>
+                  <span
+                    className={
+                      l.level === 'error'
+                        ? 'text-[#f23645]'
+                        : l.level === 'warn'
+                          ? 'text-[#f57c00]'
+                          : 'text-[#787b86]'
+                    }
+                  >
+                    {l.text}
+                  </span>
+                </div>
+              ))}
+              <div ref={consoleEndRef} />
+            </div>
+          )}
 
-          {/* Footer status bar */}
-          <div className="flex h-[30px] items-center justify-between border-t border-[#ebebeb] bg-white px-4 text-[12px] text-[#5d606b]">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#f0f3fa] font-mono text-[11px]">&gt;_</span>
-            <div className="flex items-center gap-4">
+          {/* Footer status bar with real Console toggle */}
+          <div className="flex h-[32px] items-center justify-between border-t border-[#ebebeb] bg-white px-4 text-[12px] text-[#5d606b]">
+            <button
+              type="button"
+              title={consoleOpen ? 'Hide console' : 'Show console'}
+              onClick={() => setConsoleOpen((o) => !o)}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-[5px] cursor-pointer transition-colors ${consoleOpen ? 'bg-[#f0f3fa] text-[#131722]' : 'text-[#5d606b] hover:bg-[#f0f3fa] hover:text-[#131722]'}`}
+            >
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2.5" y="3.5" width="15" height="13" rx="3" />
+                <path d="M6.5 7.5l3 2.5-3 2.5" />
+                <path d="M11 12.5h2.5" />
+              </svg>
+            </button>
+            <div className="flex items-center gap-4 tabular-nums">
+              {lastSavedAt && (
+                <span>
+                  {logs.length} · {new Date(lastSavedAt).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
               <span>Line {cursor.line}, Col {cursor.col}</span>
-              <span>Pine Script® v6</span>
             </div>
           </div>
         </>
       )}
 
-      {/* TradingView-style Rename script dialog */}
-      {renameOpen && (
+      {/* TradingView-style Rename script dialog (portaled to body so it ALWAYS centers over the full screen with NO side blur!) */}
+      {renameOpen && typeof document !== 'undefined' && createPortal(
         <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[220] flex items-center justify-center bg-black/25"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) setRenameOpen(false);
+          }}
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-transparent p-4"
         >
-          <div className="w-[420px] max-w-[90vw] rounded-[14px] bg-white p-6 shadow-[0_12px_40px_rgba(19,23,34,0.18)]">
+          <div
+            style={{
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              boxShadow: '0 12px 40px rgba(19,23,34,0.22)',
+              textTransform: 'none',
+              fontVariant: 'normal',
+              fontVariantCaps: 'normal',
+              fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+            }}
+            className="w-[420px] max-w-[90vw] rounded-[14px] border border-[#e0e3eb] bg-white p-6"
+          >
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[20px] font-semibold text-[#131722]">Rename script</h3>
               <button
@@ -605,7 +777,8 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

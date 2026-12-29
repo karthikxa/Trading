@@ -326,7 +326,63 @@ interface TvPositionLinesProps {
   getPriceToY: () => ((price: number) => number) | null;
   getPriceScale: () => { min: number; max: number; height: number } | null;
   getLastPrice: () => number | null;
+  getLastBar?: () => { open: number; high: number; low: number; close: number; time?: number } | null;
   onNotify?: (msg: string) => void;
+}
+
+function checkBracketTriggers(
+  sym: string,
+  price: number,
+  high?: number,
+  low?: number,
+  barTime?: number,
+  onFill?: (msg: string) => void,
+) {
+  const hi = typeof high === 'number' && Number.isFinite(high) && high > 0 ? Math.max(high, price) : price;
+  const lo = typeof low === 'number' && Number.isFinite(low) && low > 0 ? Math.min(low, price) : price;
+  const currentList = loadPaperPositions();
+  for (const p of currentList) {
+    if (normSymbol(p.symbol) !== sym) continue;
+    // Never trigger on a historical candle from before the trade was opened
+    // (only apply when barTime is a close timestamp clearly predating createdAt by > 2s)
+    if (typeof barTime === 'number' && Number.isFinite(barTime) && barTime > 0 && barTime < p.createdAt - 2000) {
+      continue;
+    }
+    if (p.side === 'BUY') {
+      // Conservative fill order: if a single candle touches both SL and TP, SL executes first
+      const slHit = p.slPrice != null && lo <= p.slPrice;
+      const tpHit = p.tpPrice != null && hi >= p.tpPrice;
+      if (slHit) {
+        const closed = closePaperPosition(p.id, p.slPrice!, 'Stop Loss');
+        if (closed) {
+          const pnl = (p.slPrice! - p.entryPrice) * p.qty;
+          onFill?.(`SL hit · BUY ${fmtQty(p.qty)} ${sym} @ ${fmtPrice(p.slPrice!)} (${fmtUsd(pnl, p.currency || 'USD')})`);
+        }
+      } else if (tpHit) {
+        const closed = closePaperPosition(p.id, p.tpPrice!, 'Take Profit');
+        if (closed) {
+          const pnl = (p.tpPrice! - p.entryPrice) * p.qty;
+          onFill?.(`TP hit · BUY ${fmtQty(p.qty)} ${sym} @ ${fmtPrice(p.tpPrice!)} (${fmtUsd(pnl, p.currency || 'USD')})`);
+        }
+      }
+    } else {
+      const slHit = p.slPrice != null && hi >= p.slPrice;
+      const tpHit = p.tpPrice != null && lo <= p.tpPrice;
+      if (slHit) {
+        const closed = closePaperPosition(p.id, p.slPrice!, 'Stop Loss');
+        if (closed) {
+          const pnl = (p.entryPrice - p.slPrice!) * p.qty;
+          onFill?.(`SL hit · SELL ${fmtQty(p.qty)} ${sym} @ ${fmtPrice(p.slPrice!)} (${fmtUsd(pnl, p.currency || 'USD')})`);
+        }
+      } else if (tpHit) {
+        const closed = closePaperPosition(p.id, p.tpPrice!, 'Take Profit');
+        if (closed) {
+          const pnl = (p.entryPrice - p.tpPrice!) * p.qty;
+          onFill?.(`TP hit · SELL ${fmtQty(p.qty)} ${sym} @ ${fmtPrice(p.tpPrice!)} (${fmtUsd(pnl, p.currency || 'USD')})`);
+        }
+      }
+    }
+  }
 }
 
 export default function TvPositionLines({
@@ -335,11 +391,14 @@ export default function TvPositionLines({
   getPriceToY,
   getPriceScale,
   getLastPrice,
+  getLastBar,
   onNotify,
 }: TvPositionLinesProps) {
   const [positions, setPositions] = useState<PaperChartPosition[]>([]);
   const [, setTick] = useState(0);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [fillToast, setFillToast] = useState<{ msg: string; isTp: boolean } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const livePricesRef = useRef<Record<string, number>>({});
   const dragRef = useRef<{
     id: string;
@@ -348,33 +407,24 @@ export default function TvPositionLines({
     entryPrice: number;
   } | null>(null);
 
+  const showFill = (msg: string) => {
+    onNotify?.(msg);
+    setFillToast({ msg, isTp: msg.startsWith('TP') });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setFillToast(null), 4000);
+  };
+
   useEffect(() => {
     const sync = () => setPositions(loadPaperPositions());
     const onPrice = (e: Event) => {
-      const detail = (e as CustomEvent<{ symbol?: string; price?: number }>).detail;
+      const detail = (e as CustomEvent<{ symbol?: string; price?: number; high?: number; low?: number; time?: number }>).detail;
       if (!detail?.symbol || typeof detail.price !== 'number' || !Number.isFinite(detail.price) || detail.price <= 0) {
         return;
       }
       const sym = normSymbol(detail.symbol);
       livePricesRef.current[sym] = detail.price;
-      // Auto-trigger SL / TP on every real tick immediately.
-      const currentList = loadPaperPositions();
-      for (const p of currentList) {
-        if (normSymbol(p.symbol) !== sym) continue;
-        if (p.side === 'BUY') {
-          if (p.tpPrice != null && detail.price >= p.tpPrice) {
-            closePaperPosition(p.id, p.tpPrice, 'Take Profit');
-          } else if (p.slPrice != null && detail.price <= p.slPrice) {
-            closePaperPosition(p.id, p.slPrice, 'Stop Loss');
-          }
-        } else {
-          if (p.tpPrice != null && detail.price <= p.tpPrice) {
-            closePaperPosition(p.id, p.tpPrice, 'Take Profit');
-          } else if (p.slPrice != null && detail.price >= p.slPrice) {
-            closePaperPosition(p.id, p.slPrice, 'Stop Loss');
-          }
-        }
-      }
+      // Auto-trigger SL / TP on every real tick & OHLC wick immediately
+      checkBracketTriggers(sym, detail.price, detail.high, detail.low, detail.time, showFill);
       if (sym === normSymbol(symbol)) {
         setTick((t) => t + 1);
       }
@@ -387,6 +437,7 @@ export default function TvPositionLines({
       window.removeEventListener(EVENT_NAME, sync);
       window.removeEventListener('tv-paper-price', onPrice);
       window.removeEventListener('storage', sync);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, [symbol]);
 
@@ -400,33 +451,26 @@ export default function TvPositionLines({
     let lastBroadcast = 0;
     let lastBroadcastPx = 0;
     const loop = (now: number) => {
-      const last = getLastPrice();
+      const bar = getLastBar?.() ?? null;
+      const last = bar && Number.isFinite(bar.close) && bar.close > 0 ? bar.close : getLastPrice();
       if (last != null && Number.isFinite(last) && last > 0) {
-        if (now - lastBroadcast > 300 && last !== lastBroadcastPx) {
+        if (now - lastBroadcast > 250 && last !== lastBroadcastPx) {
           lastBroadcast = now;
           lastBroadcastPx = last;
           window.dispatchEvent(
-            new CustomEvent('tv-paper-price', { detail: { symbol: activeSym, price: last } }),
+            new CustomEvent('tv-paper-price', {
+              detail: {
+                symbol: activeSym,
+                price: last,
+                high: bar?.high,
+                low: bar?.low,
+                time: bar?.time,
+              },
+            }),
           );
         }
-        // Auto-trigger SL / TP when live price crosses bracket levels.
-        const currentList = loadPaperPositions();
-        for (const p of currentList) {
-          if (normSymbol(p.symbol) !== activeSym) continue;
-          if (p.side === 'BUY') {
-            if (p.tpPrice != null && last >= p.tpPrice) {
-              closePaperPosition(p.id, p.tpPrice, 'Take Profit');
-            } else if (p.slPrice != null && last <= p.slPrice) {
-              closePaperPosition(p.id, p.slPrice, 'Stop Loss');
-            }
-          } else {
-            if (p.tpPrice != null && last <= p.tpPrice) {
-              closePaperPosition(p.id, p.tpPrice, 'Take Profit');
-            } else if (p.slPrice != null && last >= p.slPrice) {
-              closePaperPosition(p.id, p.slPrice, 'Stop Loss');
-            }
-          }
-        }
+        // Auto-trigger SL / TP on real OHLC candle high/low wicks (SL-first conservative fill)
+        checkBracketTriggers(activeSym, last, bar?.high, bar?.low, bar?.time, showFill);
       }
       if (visible.length > 0) {
         const sc = getPriceScale();
@@ -890,6 +934,18 @@ export default function TvPositionLines({
           </div>
         );
       })}
+      {fillToast && (
+        <div
+          className="pointer-events-none absolute left-1/2 top-12 -translate-x-1/2 rounded-[6px] px-3 py-1.5 text-[12px] font-medium text-white shadow-md whitespace-nowrap"
+          style={{
+            zIndex: 40,
+            backgroundColor: fillToast.isTp ? '#089981' : '#f23645',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+          }}
+        >
+          {fillToast.msg}
+        </div>
+      )}
     </div>
   );
 }

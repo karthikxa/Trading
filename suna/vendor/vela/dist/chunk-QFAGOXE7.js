@@ -325,9 +325,11 @@ function formatTimeTick(ms, options, settings) {
   if (settings.english) {
     if (isClockUnit(unit)) return englishClock(wall, settings, withSeconds);
     const month = EN_MONTHS_SHORT[wall.getUTCMonth()];
+    const day = wall.getUTCDate();
     if (unit === "year") return localizeAscii(String(wall.getUTCFullYear()), settings);
-    if (unit === "month") return month;
-    return localizeAscii(`${month} ${wall.getUTCDate()}`, settings);
+    if (unit === "month") return day === 1 && wall.getUTCMonth() === 0 ? localizeAscii(String(wall.getUTCFullYear()), settings) : month;
+    if (unit === "day" && day === 1) return month;
+    return localizeAscii(String(day), settings);
   }
   const opts = isClockUnit(unit) ? clockOptions(settings, withSeconds) : TICK_OPTIONS[unit];
   return stripBidiMarks(dateFormat(settings, opts).format(wall));

@@ -294,7 +294,9 @@ export default function TvQuickTradeBar({
             setOhlc(bar);
             if (Number.isFinite(bar.c) && bar.c > 0) {
               window.dispatchEvent(
-                new CustomEvent('tv-paper-price', { detail: { symbol: clean, price: bar.c } }),
+                new CustomEvent('tv-paper-price', {
+                  detail: { symbol: clean, price: bar.c, high: bar.h, low: bar.l, open: bar.o, time: bar.t },
+                }),
               );
             }
           }

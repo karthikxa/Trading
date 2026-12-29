@@ -102,6 +102,14 @@ export interface RenderLlmError {
   error: string;
 }
 
+export interface RenderLlmStream {
+  ok: true;
+  response: Response;
+  model: string;
+  resolved_model: string;
+  provider: string;
+}
+
 function classifyErrorStatus(err: unknown, httpStatus?: number): 502 | 503 | 504 {
   const msg = err instanceof Error ? err.message.toLowerCase() : '';
   const name = err instanceof Error ? err.name : '';
@@ -284,4 +292,75 @@ export async function invokeRenderChatCompletion(params: {
           : 'MODEL_GATEWAY_ERROR',
     error: lastError,
   };
+}
+
+/**
+ * Opens the real upstream SSE response. Callers must consume `response.body`.
+ * This is intentionally separate from invokeRenderChatCompletion: parsing the
+ * whole response first defeats the purpose of streaming in the chat UI.
+ */
+export async function openRenderChatCompletionStream(params: {
+  messages: ChatCompletionMessage[];
+  requestedModel?: unknown;
+  temperature?: number;
+  max_tokens?: number;
+}): Promise<RenderLlmStream | RenderLlmError> {
+  const upstreamModel = resolveUpstreamModel(params.requestedModel);
+  const payload: Record<string, unknown> = {
+    model: upstreamModel,
+    messages: params.messages,
+    stream: true,
+    ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
+    ...(typeof params.max_tokens === 'number' ? { max_tokens: params.max_tokens } : {}),
+  };
+  if (!isRenderWarm()) prewarmRenderLlm();
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    };
+    if (process.env.FLM_REMOTE_API_KEY) {
+      headers.Authorization = `Bearer ${process.env.FLM_REMOTE_API_KEY}`;
+    }
+    const connectionAbort = new AbortController();
+    const connectionTimer = setTimeout(
+      () => connectionAbort.abort(),
+      isRenderWarm() ? WARM_STEADY_TIMEOUT_MS : COLD_WAKE_TIMEOUT_MS,
+    );
+    const response = await fetch(`${getRenderLlmBaseUrl()}/v1/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: connectionAbort.signal,
+      cache: 'no-store',
+    });
+    clearTimeout(connectionTimer);
+    if (!response.ok || !response.body) {
+      const detail = await response.text().catch(() => '');
+      const status = classifyErrorStatus(null, response.status);
+      return {
+        ok: false,
+        status,
+        code: status === 504 ? 'MODEL_TIMEOUT' : status === 503 ? 'MODEL_UNAVAILABLE' : 'MODEL_GATEWAY_ERROR',
+        error: detail.slice(0, 300) || `Upstream returned HTTP ${response.status}`,
+      };
+    }
+    lastWarmSuccessAt = Date.now();
+    return {
+      ok: true,
+      response,
+      model: isZedModelAlias(params.requestedModel) ? 'zed' : String(params.requestedModel).trim(),
+      resolved_model: upstreamModel,
+      provider: 'render-freellmapi',
+    };
+  } catch (err) {
+    const status = classifyErrorStatus(err);
+    return {
+      ok: false,
+      status,
+      code: status === 504 ? 'MODEL_TIMEOUT' : status === 503 ? 'MODEL_UNAVAILABLE' : 'MODEL_GATEWAY_ERROR',
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
