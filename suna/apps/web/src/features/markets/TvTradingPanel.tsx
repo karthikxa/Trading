@@ -12,6 +12,7 @@ import {
   type PaperBalanceRecord,
   type PaperTradeRecord,
 } from './TvPositionLines';
+import { STRATEGIES, TvStrategyTesterBody, type BacktestBar } from './TvStrategyTester';
 
 const PANEL_TABS = [
   'Positions',
@@ -73,7 +74,7 @@ interface OrderHistoryRow {
 }
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',
@@ -103,13 +104,19 @@ export interface TvTradingPanelProps {
   symbol?: string;
   onOpenSettings?: () => void;
   onOpenBrokers?: () => void;
+  getBars?: () => BacktestBar[];
 }
 
 export default function TvTradingPanel({
   symbol,
   onOpenSettings,
   onOpenBrokers,
+  getBars,
 }: TvTradingPanelProps) {
+  const [activeLane, setActiveLane] = useState<'strategy' | 'broker'>('broker');
+  const [stratId, setStratId] = useState<string>('donchian');
+  const [stratMenuOpen, setStratMenuOpen] = useState(false);
+  const stratMenuRef = useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [panelHeight, setPanelHeight] = useState(320);
@@ -191,6 +198,7 @@ export default function TvTradingPanel({
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
+      if (stratMenuOpen && !stratMenuRef.current?.contains(t) && !(t as HTMLElement)?.closest?.('[data-tv-strat-btn]')) setStratMenuOpen(false);
       if (brokerMenuOpen && !brokerMenuRef.current?.contains(t) && !(t as HTMLElement)?.closest?.('[data-tv-broker-btn]')) setBrokerMenuOpen(false);
       if (histFilterOpen && !histMenuRef.current?.contains(t) && !(t as HTMLElement)?.closest?.('[data-tv-hist-filter]')) setHistFilterOpen(false);
       if (scaleMenuOpen && !scaleMenuRef.current?.contains(t) && !(t as HTMLElement)?.closest?.('[data-tv-perf-gear]')) setScaleMenuOpen(false);
@@ -198,7 +206,7 @@ export default function TvTradingPanel({
     };
     window.addEventListener('mousedown', onDown, true);
     return () => window.removeEventListener('mousedown', onDown, true);
-  }, [brokerMenuOpen, histFilterOpen, scaleMenuOpen, colMenuOpen]);
+  }, [stratMenuOpen, brokerMenuOpen, histFilterOpen, scaleMenuOpen, colMenuOpen]);
 
   useEffect(() => {
     try {
@@ -432,7 +440,8 @@ export default function TvTradingPanel({
     <div
       style={{
         ...TV_TEXT_STYLE,
-        height: maximized ? undefined : expanded ? `${panelHeight}px` : '42px',
+        height: maximized ? undefined : expanded ? `${activeLane === 'strategy' ? Math.max(panelHeight, 520) : panelHeight}px` : '42px',
+        maxHeight: maximized ? undefined : expanded ? '100%' : undefined,
       }}
       className={cn(
         'flex w-full shrink-0 flex-col rounded-t-[6px] bg-white text-[#131722] select-none',
@@ -455,20 +464,174 @@ export default function TvTradingPanel({
           )}
         />
       )}
-      {/* Top / Collapsed lane bar */}
+      {/* Top / Collapsed lane bar (single unified TradingView bottom bar) */}
       <div className="relative flex h-[42px] shrink-0 items-center justify-between px-3">
-        <div className="relative flex items-center">
+        <div className="relative flex items-center gap-1">
+          <div className="relative flex items-center">
+            <button
+              type="button"
+              data-tv-strat-btn="1"
+              onClick={() => {
+                if (activeLane === 'strategy' && expanded) {
+                  setStratMenuOpen((v) => !v);
+                } else {
+                  setActiveLane('strategy');
+                  setExpanded(true);
+                  setStratMenuOpen(false);
+                }
+              }}
+              className={cn(
+                'flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[14px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer',
+                (stratMenuOpen || (activeLane === 'strategy' && expanded)) && 'bg-[#f0f3fa]',
+              )}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8.5 19H5v-3h3.5zm5 0H10v-5h3.5zm5 0H15v-7h3.5zM18 9l-1.45-1.45-3.52 3.64c-.69.71-1.83.71-2.52 0L8.85 9.47a.25.25 0 0 0-.36 0L5.08 13 4 11.96l3.41-3.54a1.75 1.75 0 0 1 2.52 0l1.66 1.73c.1.1.26.1.36 0l3.54-3.66L14 5l5-1z"/></svg>
+              <span>{STRATEGIES.find((s) => s.id === stratId)?.label ?? 'BTC Donchian Ensemble'}</span>
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setStratMenuOpen((v) => !v);
+                }}
+                className={cn('ml-0.5 text-[#787b86] transition-transform', stratMenuOpen && 'rotate-180')}
+              >
+                <path d="M2.5 4.5 6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+
+            {stratMenuOpen && (
+              <div
+                ref={stratMenuRef}
+                style={{
+                  fontFamily: '"Trebuchet MS", Arial, sans-serif',
+                  textTransform: 'none',
+                  fontVariant: 'normal',
+                  fontVariantCaps: 'normal',
+                  fontFeatureSettings: '"smcp" 0, "c2sc" 0',
+                  boxShadow: '0 4px 20px rgba(0, 0, 0, 0.14)',
+                }}
+                className={cn(
+                  'absolute left-0 z-[260] min-w-[260px] overflow-hidden rounded-[12px] border border-[#e0e3eb] bg-white py-1.5',
+                  expanded ? 'top-[36px]' : 'bottom-[38px]',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStratMenuOpen(false);
+                    window.dispatchEvent(new CustomEvent('tv-open-alert-modal'));
+                  }}
+                  className="flex w-full items-center gap-3 px-3.5 py-2 text-[14px] font-normal text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="22" height="22" fill="currentColor" className="shrink-0"><path d="m19.54 4.5 3.96 4.32-.74.68-3.96-4.32.74-.68ZM7.46 4.5 3.5 8.82l.74.68L8.2 5.18l-.74-.68ZM19.74 10.33A7.5 7.5 0 0 1 21 14.5v.5h1v-.5a8.5 8.5 0 1 0-8.5 8.5h.5v-1h-.5a7.5 7.5 0 1 1 6.24-11.67Z"/><path d="M13 9v5h-3v1h4V9h-1ZM19 20v-4h1v4h4v1h-4v4h-1v-4h-4v-1h4Z"/></svg>
+                  <span>Add alert…</span>
+                  <span className="ml-auto text-[12px] text-[#787b86]">Alt + A</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStratMenuOpen(false);
+                    setActiveLane('strategy');
+                    setExpanded(true);
+                    onOpenSettings?.();
+                  }}
+                  className="flex w-full items-center gap-3 px-3.5 py-2 text-[14px] font-normal text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="22" height="22" fill="currentColor" className="shrink-0"><path fillRule="evenodd" d="M18 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/><path fillRule="evenodd" d="M8.5 5h11l5 9-5 9h-11l-5-9 5-9Zm-3.86 9L9.1 6h9.82l4.45 8-4.45 8H9.1l-4.45-8Z"/></svg>
+                  <span>Settings…</span>
+                  <span className="ml-auto text-[12px] text-[#787b86]">Ctrl + P</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStratMenuOpen(false);
+                    const bars = getBars?.() ?? [];
+                    if (!bars.length) return;
+                    const csv = ['time,open,high,low,close,volume', ...bars.map((b) => `${new Date(b.time).toISOString()},${b.open},${b.high},${b.low},${b.close},${b.volume ?? 0}`)].join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${(symbol || 'strategy')}_bars.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="flex w-full items-center gap-3 px-3.5 py-2 text-[14px] font-normal text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                    <path d="M12 4v11M7.5 11.5 12 16l4.5-4.5M5 20h14" />
+                  </svg>
+                  <span>Download…</span>
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="ml-auto text-[#787b86]">
+                    <path d="M4.5 2.5 8 6l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <div className="my-1 h-px bg-[#ebebeb]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStratMenuOpen(false);
+                    window.dispatchEvent(new CustomEvent('tv-open-indicators-modal'));
+                  }}
+                  className="flex w-full items-center gap-3 px-3.5 py-2 text-[14px] font-normal text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+                    <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                  </svg>
+                  <span>Add strategy…</span>
+                  <span className="ml-auto text-[12px] text-[#787b86]">Ctrl + O</span>
+                </button>
+                <div className="my-1 h-px bg-[#ebebeb]" />
+                {STRATEGIES.map((s) => {
+                  const active = s.id === stratId;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setStratId(s.id);
+                        setActiveLane('strategy');
+                        setExpanded(true);
+                        setStratMenuOpen(false);
+                      }}
+                      className={cn(
+                        'flex w-full items-center justify-between px-3.5 py-1.5 text-[13.5px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer',
+                        active && 'bg-[#f0f3fa] font-medium',
+                      )}
+                    >
+                      <span>{s.label}</span>
+                      {active && <span className="text-[11px] font-semibold text-[#089981]">Active</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <span className="mx-1 h-4 w-px bg-[#e0e3eb]" />
+
           <button
             type="button"
             data-tv-broker-btn="1"
-            onClick={() => setBrokerMenuOpen((v) => !v)}
+            onClick={() => {
+              setActiveLane('broker');
+              setBrokerMenuOpen((v) => !v);
+            }}
             className={cn(
               'flex items-center gap-2 rounded-[6px] px-2 py-1 hover:bg-[#f0f3fa] cursor-pointer',
               brokerMenuOpen && 'bg-[#f0f0f0]',
             )}
           >
             {isPaper ? (
-              <span className="flex h-[18px] w-[18px] items-center justify-center rounded-[4px] bg-[#131722] text-[11px] font-bold leading-none text-white">Z</span>
+              <span className="relative flex h-[18px] w-[18px] items-center justify-center rounded-[4px] bg-[#131722] text-[11px] font-bold leading-none text-white">
+                Z
+                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#089981] ring-1 ring-white" />
+              </span>
             ) : (
               <img
                 src="/logos/dhan.svg"
@@ -606,7 +769,14 @@ export default function TvTradingPanel({
       </div>
 
       {/* Expanded Content */}
-      {expanded && (
+      {expanded && activeLane === 'strategy' && (
+        <TvStrategyTesterBody
+          symbol={symbol || 'BTCUSDT'}
+          stratId={stratId}
+          getBars={getBars ?? (() => [])}
+        />
+      )}
+      {expanded && activeLane === 'broker' && (
         <div className="flex flex-1 min-h-0 flex-col">
           {/* Account summary strip (collapses to compact pill when hidden) */}
           <div className="flex items-center px-4 pt-1 pb-2.5">

@@ -141,7 +141,7 @@ export default function TvPriceAxisPlus({
   return (
     <div
       style={{
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        fontFamily: '"Trebuchet MS", Arial, sans-serif',
         textTransform: 'none',
         fontVariant: 'normal',
         fontVariantCaps: 'normal',

@@ -5,7 +5,7 @@ import type { Vela } from '@luxalgo/vela';
 import { cn } from '@/lib/utils';
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',

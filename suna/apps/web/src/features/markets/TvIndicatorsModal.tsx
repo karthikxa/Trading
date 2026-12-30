@@ -72,6 +72,8 @@ export default function TvIndicatorsModal({
       const match =
         list.find((s) => s.id === detail?.id) ||
         list.find((s) => detail?.title && s.name.toLowerCase() === detail.title.toLowerCase()) ||
+        list.find((s) => s.active) ||
+        list[0] ||
         null;
       setEditingScript(match);
       setPineOpen(true);
@@ -83,6 +85,12 @@ export default function TvIndicatorsModal({
       window.removeEventListener('tv-open-pine-editor', onOpenPine);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setSavedScripts(loadSavedScripts());
+    void syncScriptsFromDb().then(setSavedScripts);
+  }, [open, tab]);
   const [items, setItems] = useState<IndicatorItem[]>([]);
   const [favs, setFavs] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -190,7 +198,7 @@ export default function TvIndicatorsModal({
         role="dialog"
         aria-label="Indicators, metrics, and strategies"
         style={{
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+          fontFamily: '"Trebuchet MS", Arial, sans-serif',
           textTransform: 'none',
           fontVariant: 'normal',
           fontVariantCaps: 'normal',
@@ -209,11 +217,6 @@ export default function TvIndicatorsModal({
             Indicators, metrics, and strategies
           </h2>
           <div className="flex items-center gap-3">
-            {notice && (
-              <span className="rounded-full bg-[#131722] px-3 py-1 text-[12px] font-medium text-white dark:bg-white dark:text-[#131722]">
-                {notice}
-              </span>
-            )}
             <button
               type="button"
               onClick={onClose}
@@ -355,7 +358,7 @@ export default function TvIndicatorsModal({
                     <button
                       type="button"
                       onClick={() => openPine(null)}
-                      style={{ fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif' }}
+                      style={{ fontFamily: '"Trebuchet MS", Arial, sans-serif' }}
                       className="rounded-[8px] bg-[#1f1f1f] px-3.5 py-1.5 text-[13.5px] font-medium tracking-normal text-white hover:bg-[#000000] cursor-pointer"
                     >
                       + Create script
@@ -517,7 +520,7 @@ export default function TvIndicatorsModal({
         >
           <div
             style={{
-              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              fontFamily: '"Trebuchet MS", Arial, sans-serif',
               boxShadow: '0 12px 40px rgba(19, 23, 34, 0.2)',
             }}
             className="pointer-events-auto relative w-[420px] max-w-full rounded-[16px] border border-[#e0e3eb] bg-white p-6 text-[#131722]"
@@ -558,6 +561,17 @@ export default function TvIndicatorsModal({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {notice && (
+        <div
+          style={{ fontFamily: '"Trebuchet MS", Arial, sans-serif' }}
+          className="pointer-events-none fixed bottom-6 left-1/2 z-[100010] flex -translate-x-1/2 items-center gap-2.5 rounded-[12px] bg-[#1f1f1f] px-4 py-2.5 text-[14px] font-medium text-white shadow-[0_10px_28px_rgba(0,0,0,0.28)]"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#089981" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+            <path d="M3 8.5l3.2 3.2L13 4.8" />
+          </svg>
+          <span>{notice}</span>
         </div>
       )}
     </div>

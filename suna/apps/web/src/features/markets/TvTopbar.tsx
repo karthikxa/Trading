@@ -63,7 +63,7 @@ function StyleGlyph({ id }: { id: string }) {
 }
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',
@@ -113,6 +113,7 @@ export default function TvTopbar({
   const [openMenu, setOpenMenu] = useState<'symbol' | 'tf' | 'style' | 'layout' | 'grid' | 'alert' | 'replayScope' | 'trade' | null>(null);
   const [brokersOpen, setBrokersOpen] = useState(false);
   const [kronosOpen, setKronosOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [kronosHorizon, setKronosHorizon] = useState(12);
   const [syncOpts, setSyncOpts] = useState({ Symbol: false, Interval: false, Crosshair: true, Time: false, 'Date range': false });
   const [selectedGrid, setSelectedGrid] = useState('1-0');
@@ -179,13 +180,166 @@ export default function TvTopbar({
   const [autosave, setAutosave] = useState(true);
   const [shareLayout, setShareLayout] = useState(false);
   const [layoutName, setLayoutName] = useState('Unnamed');
+  const [activeLayoutId, setActiveLayoutId] = useState('default');
+  const [savedLayouts, setSavedLayouts] = useState<Array<{
+    id: string;
+    name: string;
+    symbol: string;
+    timeframe: string;
+    style: string;
+    grid: string;
+    updatedAt: number;
+  }>>([]);
+  const [openLayoutModal, setOpenLayoutModal] = useState(false);
+  const [layoutToast, setLayoutToast] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('Unnamed');
+
+  const showLayoutToast = (msg: string) => {
+    setLayoutToast(msg);
+    window.setTimeout(() => setLayoutToast((cur) => (cur === msg ? null : cur)), 2000);
+  };
+
+  useEffect(() => {
+    try {
+      const rawLayouts = window.localStorage.getItem('vela-tv-saved-layouts-v1');
+      if (rawLayouts) {
+        const parsed = JSON.parse(rawLayouts);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSavedLayouts(parsed);
+          setActiveLayoutId(parsed[0].id);
+          setLayoutName(parsed[0].name);
+        }
+      }
+      const rawAuto = window.localStorage.getItem('vela-tv-autosave');
+      if (rawAuto != null) setAutosave(rawAuto === '1');
+      const rawShare = window.localStorage.getItem('vela-tv-share-layout');
+      if (rawShare != null) setShareLayout(rawShare === '1');
+    } catch { /* ignore */ }
+    void fetch('/api/charts/state?kind=layouts&key=trading')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.ok && Array.isArray(j.items) && j.items.length > 0) {
+          setSavedLayouts(j.items);
+          setActiveLayoutId(j.items[0].id);
+          setLayoutName(j.items[0].name);
+          try { window.localStorage.setItem('vela-tv-saved-layouts-v1', JSON.stringify(j.items)); } catch { /* ignore */ }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistLayouts = (next: typeof savedLayouts) => {
+    setSavedLayouts(next);
+    try {
+      window.localStorage.setItem('vela-tv-saved-layouts-v1', JSON.stringify(next));
+    } catch { /* ignore */ }
+    void fetch('/api/charts/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'layouts', key: 'trading', items: next }),
+    }).catch(() => {});
+  };
+
+  const saveCurrentLayout = (overrideName?: string, overrideId?: string, silent = false) => {
+    const id = overrideId ?? activeLayoutId;
+    const name = (overrideName ?? layoutName).trim() || 'Unnamed';
+    const entry = {
+      id,
+      name,
+      symbol,
+      timeframe,
+      style: activeStyle,
+      grid: selectedGrid,
+      updatedAt: Date.now(),
+    };
+    setSavedLayouts((prev) => {
+      const rest = prev.filter((x) => x.id !== id);
+      const next = [entry, ...rest].slice(0, 20);
+      try {
+        window.localStorage.setItem('vela-tv-saved-layouts-v1', JSON.stringify(next));
+      } catch { /* ignore */ }
+      void fetch('/api/charts/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'layouts', key: 'trading', items: next }),
+      }).catch(() => {});
+      return next;
+    });
+    if (!silent) showLayoutToast(`Saved "${name}"`);
+  };
+
+  const loadSavedLayout = (entry: (typeof savedLayouts)[number]) => {
+    setActiveLayoutId(entry.id);
+    setLayoutName(entry.name);
+    setSelectedGrid(entry.grid || '1-0');
+    setActiveStyle(entry.style || 'candles');
+    handleSymbolPick(entry.symbol);
+    handleTfPick(entry.timeframe);
+    setOpenMenu(null);
+    setOpenLayoutModal(false);
+    showLayoutToast(`Loaded "${entry.name}"`);
+  };
+
+  const downloadChartCsv = () => {
+    try {
+      const ch = getChart() as unknown as {
+        bars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+        visibleBars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+      } | null;
+      const rows = ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+      if (!rows.length) {
+        showLayoutToast('No chart bars to export');
+        return;
+      }
+      const csv = [
+        'time,open,high,low,close,volume',
+        ...rows.map((b) => `${new Date(b.time).toISOString()},${b.open},${b.high},${b.low},${b.close},${b.volume ?? 0}`),
+      ].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${symbol.replace(/[^a-zA-Z0-9_-]/g, '_')}_${timeframe}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showLayoutToast(`Exported ${rows.length} bars`);
+    } catch {
+      showLayoutToast('Export failed');
+    }
+  };
+
+  const [activeStyle, setActiveStyle] = useState('candles');
+
+  useEffect(() => {
+    if (!autosave) return;
+    const t = window.setTimeout(() => {
+      saveCurrentLayout(layoutName, activeLayoutId, true);
+    }, 600);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autosave, symbol, timeframe, activeStyle, selectedGrid, layoutName, activeLayoutId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const editing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        if (editing) return;
+        e.preventDefault();
+        saveCurrentLayout();
+      } else if (!editing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '.') {
+        setOpenLayoutModal(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutName, activeLayoutId, symbol, timeframe, activeStyle, selectedGrid]);
   const [searchText, setSearchText] = useState('');
   const [replayOn, setReplayOn] = useState(false);
   const [indicatorsOpen, setIndicatorsOpen] = useState(false);
   const [tfSearch, setTfSearch] = useState('');
-  const [activeStyle, setActiveStyle] = useState('candles');
   const [favStyles, setFavStyles] = useState<string[]>(['candles']);
 
   useEffect(() => {
@@ -981,7 +1135,11 @@ export default function TvTopbar({
                     <button
                       key={lbl}
                       type="button"
-                      onClick={() => setSyncOpts((prev) => ({ ...prev, [lbl]: !prev[lbl] }))}
+                      onClick={() => setSyncOpts((prev) => {
+                        const next = { ...prev, [lbl]: !prev[lbl] };
+                        window.dispatchEvent(new CustomEvent('tv-sync-opts', { detail: next }));
+                        return next;
+                      })}
                       className="flex w-full items-center justify-between px-1 py-1 text-[13.5px] text-[#131722] cursor-pointer"
                     >
                       <span className="flex items-center gap-1.5">
@@ -1096,23 +1254,60 @@ export default function TvTopbar({
             style={TV_TEXT_STYLE}
             className="absolute right-[44px] top-[42px] z-50 w-[264px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
           >
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#9ea2ae] hover:bg-[#f0f3fa] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { saveCurrentLayout(); setOpenMenu(null); }}
+              className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
               <span>Save layout</span>
-              <span className="text-[12px]">Ctrl + S</span>
+              <span className="text-[12px] text-[#787b86]">Ctrl + S</span>
             </button>
             <div className="flex items-center justify-between px-3 py-2 text-[14px] text-[#131722]">
               <span>Autosave</span>
-              <button type="button" onClick={() => setAutosave((v) => !v)} className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', autosave ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}>
+              <button
+                type="button"
+                onClick={() => setAutosave((v) => {
+                  const next = !v;
+                  try { window.localStorage.setItem('vela-tv-autosave', next ? '1' : '0'); } catch { /* ignore */ }
+                  return next;
+                })}
+                className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', autosave ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}
+              >
                 <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', autosave ? 'left-4.5' : 'left-0.5')} />
               </button>
             </div>
             <div className="flex items-center justify-between px-3 py-2 text-[14px] text-[#131722]">
               <span>Share layout</span>
-              <button type="button" onClick={() => setShareLayout((v) => !v)} className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', shareLayout ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}>
+              <button
+                type="button"
+                onClick={() => setShareLayout((v) => {
+                  const next = !v;
+                  try { window.localStorage.setItem('vela-tv-share-layout', next ? '1' : '0'); } catch { /* ignore */ }
+                  if (next && navigator.clipboard) {
+                    void navigator.clipboard.writeText(window.location.href).catch(() => {});
+                    showLayoutToast('Share link copied');
+                  }
+                  return next;
+                })}
+                className={cn('relative h-5 w-9 rounded-full transition-colors cursor-pointer', shareLayout ? 'bg-[#1f1f1f]' : 'bg-[#b2b5be]')}
+              >
                 <span className={cn('absolute top-0.5 size-4 rounded-full bg-white transition-all', shareLayout ? 'left-4.5' : 'left-0.5')} />
               </button>
             </div>
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => {
+                const newId = `layout_${Date.now()}`;
+                const copyName = `${layoutName} copy`;
+                setActiveLayoutId(newId);
+                setLayoutName(copyName);
+                saveCurrentLayout(copyName, newId, true);
+                setRenameDraft(copyName);
+                setRenameOpen(true);
+                setOpenMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
               <span>Make a copy...</span>
             </button>
             <button
@@ -1126,21 +1321,58 @@ export default function TvTopbar({
             >
               <span>Rename...</span>
             </button>
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { downloadChartCsv(); setOpenMenu(null); }}
+              className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
               <span>Download chart data...</span>
             </button>
             <div className="my-1 h-px bg-[#ebebeb]" />
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => {
+                const newId = `layout_${Date.now()}`;
+                const newName = `Layout ${savedLayouts.length + 1}`;
+                setActiveLayoutId(newId);
+                setLayoutName(newName);
+                setSelectedGrid('1-0');
+                saveCurrentLayout(newName, newId, true);
+                setRenameDraft(newName);
+                setRenameOpen(true);
+                setOpenMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
               <span>+ Create new layout...</span>
             </button>
             <div className="my-1 h-px bg-[#ebebeb]" />
             <div className="px-3 pt-1.5 pb-1 text-[11px] font-medium tracking-wide text-[#787b86]">RECENTLY USED</div>
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full flex-col rounded-[8px] bg-[#1f1f1f] px-3 py-2 text-left text-white cursor-pointer">
-              <span className="text-[14px] font-semibold">{layoutName}</span>
-              <span className="text-[12px] text-white/75">{symbol}, {timeframe}</span>
-            </button>
+            <div className="max-h-[180px] space-y-1 overflow-y-auto">
+              {(savedLayouts.length > 0 ? savedLayouts.slice(0, 5) : [{ id: activeLayoutId, name: layoutName, symbol, timeframe, style: activeStyle, grid: selectedGrid, updatedAt: Date.now() }]).map((item) => {
+                const active = item.id === activeLayoutId;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => loadSavedLayout(item)}
+                    className={cn(
+                      'flex w-full flex-col rounded-[8px] px-3 py-2 text-left cursor-pointer transition-colors',
+                      active ? 'bg-[#1f1f1f] text-white' : 'text-[#131722] hover:bg-[#f0f3fa]',
+                    )}
+                  >
+                    <span className="text-[14px] font-semibold truncate">{item.name}</span>
+                    <span className={cn('text-[12px]', active ? 'text-white/75' : 'text-[#787b86]')}>{item.symbol}, {item.timeframe}</span>
+                  </button>
+                );
+              })}
+            </div>
             <div className="my-1 h-px bg-[#ebebeb]" />
-            <button type="button" onClick={() => setOpenMenu(null)} className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+            <button
+              type="button"
+              onClick={() => { setOpenLayoutModal(true); setOpenMenu(null); }}
+              className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            >
               <span>Open layout...</span>
               <span className="text-[12px] text-[#787b86]">Dot</span>
             </button>
@@ -1172,6 +1404,54 @@ export default function TvTopbar({
             </svg>
           </button>
         )}
+
+        {/* Compare / SMT Divergence Overlay */}
+        <div className="relative ml-1">
+          <button
+            type="button"
+            title="Compare / Overlay Symbol (SMT Divergence)"
+            onClick={() => setCompareOpen((v) => !v)}
+            className={cn(
+              'flex h-[28px] items-center gap-1 rounded-[14px] px-2.5 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap border',
+              compareOpen
+                ? 'border-[#2962ff] bg-[#2962ff]/10 text-[#2962ff]'
+                : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
+            )}
+          >
+            <span>+ Compare</span>
+          </button>
+          {compareOpen && (
+            <div
+              style={{ ...TV_TEXT_STYLE, boxShadow: '0 6px 24px rgba(0, 0, 0, 0.14)' }}
+              className="fixed right-24 top-[46px] z-[999] w-[190px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 text-[#131722]"
+            >
+              {['ETHUSDT', 'BTCUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'PAXGUSDT'].map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('tv-compare-symbol', { detail: { symbol: sym } }));
+                    setCompareOpen(false);
+                  }}
+                  className="flex w-full items-center rounded-[6px] px-3 py-1.5 text-[13px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  {sym}
+                </button>
+              ))}
+              <div className="my-1 h-px bg-[#ebebeb]" />
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(new CustomEvent('tv-compare-symbol', { detail: { clear: true } }));
+                  setCompareOpen(false);
+                }}
+                className="flex w-full items-center rounded-[6px] px-3 py-1.5 text-[12.5px] text-[#f23645] hover:bg-[#fee2e2]/60 cursor-pointer"
+              >
+                Clear overlay
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Kronos + Laya AI Candle Beam Predictor */}
         <div className="relative ml-1">
@@ -1331,7 +1611,9 @@ export default function TvTopbar({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setRenameOpen(false);
                   if (e.key === 'Enter' && renameDraft.trim()) {
-                    setLayoutName(renameDraft.trim());
+                    const nextName = renameDraft.trim();
+                    setLayoutName(nextName);
+                    saveCurrentLayout(nextName, activeLayoutId, true);
                     setRenameOpen(false);
                   }
                 }}
@@ -1349,7 +1631,11 @@ export default function TvTopbar({
               <button
                 type="button"
                 onClick={() => {
-                  if (renameDraft.trim()) setLayoutName(renameDraft.trim());
+                  if (renameDraft.trim()) {
+                    const nextName = renameDraft.trim();
+                    setLayoutName(nextName);
+                    saveCurrentLayout(nextName, activeLayoutId, true);
+                  }
                   setRenameOpen(false);
                 }}
                 className="h-[36px] rounded-[8px] bg-[#1f1f1f] px-5 text-[14px] font-medium text-white hover:bg-[#000000] cursor-pointer"
@@ -1358,6 +1644,70 @@ export default function TvTopbar({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {openLayoutModal && (
+        <div
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setOpenLayoutModal(false);
+          }}
+          className="fixed inset-0 z-[280] flex items-center justify-center bg-black/15 p-4"
+        >
+          <div
+            style={{
+              ...TV_TEXT_STYLE,
+              boxShadow: '0 12px 40px rgba(19, 23, 34, 0.18), 0 0 0 1px rgba(0,0,0,0.04)',
+            }}
+            className="relative w-[480px] max-w-full rounded-[16px] bg-white p-5 text-[#131722]"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-[18px] font-semibold text-[#000000]">Load layout</h3>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setOpenLayoutModal(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+              >
+                <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                  <path d="M4 4l10 10M14 4L4 14" strokeLinecap="round" />
+                </svg>
+              </button>
+            </div>
+            <div className="max-h-[320px] divide-y divide-[#f0f0f0] overflow-y-auto">
+              {(savedLayouts.length > 0 ? savedLayouts : [{ id: activeLayoutId, name: layoutName, symbol, timeframe, style: activeStyle, grid: selectedGrid, updatedAt: Date.now() }]).map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-2 py-2.5 px-2 hover:bg-[#f0f3fa] rounded-[8px]">
+                  <button type="button" onClick={() => loadSavedLayout(item)} className="flex flex-1 flex-col text-left cursor-pointer">
+                    <span className="text-[14px] font-semibold text-[#131722]">{item.name}</span>
+                    <span className="text-[12px] text-[#787b86]">
+                      {item.symbol}, {item.timeframe} · {new Date(item.updatedAt).toLocaleString()}
+                    </span>
+                  </button>
+                  {savedLayouts.length > 1 && (
+                    <button
+                      type="button"
+                      title="Delete layout"
+                      onClick={() => persistLayouts(savedLayouts.filter((x) => x.id !== item.id))}
+                      className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[#787b86] hover:bg-[#fee2e2] hover:text-[#dc2626] cursor-pointer"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {layoutToast && (
+        <div
+          style={TV_TEXT_STYLE}
+          className="fixed bottom-12 left-1/2 z-[300] -translate-x-1/2 rounded-[8px] bg-[#1f1f1f] px-3.5 py-2 text-[12.5px] font-medium text-white shadow-lg"
+        >
+          {layoutToast}
         </div>
       )}
     </header>

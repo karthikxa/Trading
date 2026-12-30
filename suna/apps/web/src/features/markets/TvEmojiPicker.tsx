@@ -9,7 +9,7 @@ interface Props {
   onPickMarker: (id: string) => void;
 }
 
-const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
+const FONT = '"Trebuchet MS", Arial, sans-serif';
 
 export default function TvEmojiPicker({ onPickEmoji, onPickMarker }: Props) {
   const [catIdx, setCatIdx] = useState(0);

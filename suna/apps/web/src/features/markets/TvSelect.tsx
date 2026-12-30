@@ -103,7 +103,7 @@ export default function TvSelect<T extends string = string>({
               bottom: pos.openUp ? window.innerHeight - pos.top : undefined,
               width: pos.width,
               boxShadow: '0 4px 20px rgba(0, 0, 0, 0.14)',
-              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              fontFamily: '"Trebuchet MS", Arial, sans-serif',
             }}
             className="fixed z-[1000] overflow-hidden rounded-[8px] border border-[#e0e3eb] bg-white py-1.5"
           >

@@ -13,7 +13,7 @@ interface Props {
   onCreated?: (alert: { symbol: string; condition: string; value: number; message: string }) => void;
 }
 
-const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
+const FONT = '"Trebuchet MS", Arial, sans-serif';
 const PCTS = [-5, -3, -1, 0, 1, 3, 5];
 
 const PRIMARY_OPS = ['Crossing', 'Crossing up', 'Crossing down'];

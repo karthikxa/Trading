@@ -455,7 +455,7 @@ export default function TvQuickTradeBar({
   return (
     <div
       style={{
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        fontFamily: '"Trebuchet MS", Arial, sans-serif',
         textTransform: 'none',
         fontVariant: 'normal',
         fontVariantCaps: 'normal',
@@ -718,7 +718,7 @@ export default function TvQuickTradeBar({
             style={{
               left: indMenu.left,
               top: indMenu.top,
-              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              fontFamily: '"Trebuchet MS", Arial, sans-serif',
               textTransform: 'none',
               fontVariant: 'normal',
               fontVariantCaps: 'normal',

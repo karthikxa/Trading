@@ -20,6 +20,9 @@ import TvChartContextMenu from './TvChartContextMenu';
 import TvPriceAxisPlus from './TvPriceAxisPlus';
 import TvPositionLines from './TvPositionLines';
 import TvKronosBeamOverlay from './TvKronosBeamOverlay';
+import TvAlertEngine from './TvAlertEngine';
+import TvCompareOverlay from './TvCompareOverlay';
+import TvExposureSubpane from './TvExposureSubpane';
 import { syncScriptsFromDb } from './TvPineEditor';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
@@ -650,6 +653,74 @@ export default function VelaChartView({
   const [chatOpen, setChatOpen] = useState<boolean>(false);
   const [watchlistOpen, setWatchlistOpen] = useState<boolean>(false);
   const [objectTreeOpen, setObjectTreeOpen] = useState<boolean>(false);
+  const syncOptsRef = useRef({ Symbol: true, Interval: false, Crosshair: true, Time: false, 'Date range': false });
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<Record<string, boolean>>).detail;
+      if (detail) syncOptsRef.current = { ...syncOptsRef.current, ...detail };
+    };
+    window.addEventListener('tv-sync-opts', onSync);
+    return () => window.removeEventListener('tv-sync-opts', onSync);
+  }, []);
+
+  // Multi-chart layout sync: propagate active symbol/interval to sibling cells
+  useEffect(() => {
+    const ws = wsRef.current as unknown as { cells?: Array<{ chart?: { setMarket?: (m: { symbol?: string; timeframe?: string }) => unknown } }> } | null;
+    if (!ws?.cells || ws.cells.length < 2) return;
+    const routed = routeVelaSymbol(activeSymbol);
+    for (const cell of ws.cells) {
+      if (!cell?.chart?.setMarket) continue;
+      if (syncOptsRef.current.Symbol) void cell.chart.setMarket({ symbol: routed });
+      if (syncOptsRef.current.Interval) void cell.chart.setMarket({ timeframe: activeTimeframe });
+    }
+  }, [activeSymbol, activeTimeframe]);
+
+  // Auto-save & restore drawings per symbol via /api/charts/state?kind=drawings
+  useEffect(() => {
+    let cancelled = false;
+    let lastJson = '';
+    const key = activeSymbol.replace(/[^a-zA-Z0-9_-]/g, '_').toUpperCase() || 'DEFAULT';
+    const restore = async () => {
+      try {
+        const res = await fetch(`/api/charts/state?kind=drawings&key=${encodeURIComponent(key)}`);
+        if (!res.ok || cancelled) return;
+        const j = await res.json();
+        const items = Array.isArray(j?.items) ? j.items : [];
+        if (!items.length || cancelled) return;
+        const ch = wsRef.current?.chart as unknown as {
+          drawings?: { all?: () => unknown[]; add?: (d: unknown) => unknown };
+        } | undefined;
+        if (!ch?.drawings?.add) return;
+        if ((ch.drawings.all?.() ?? []).length === 0) {
+          for (const d of items) {
+            try { ch.drawings.add(d); } catch { /* ignore invalid shape */ }
+          }
+          lastJson = JSON.stringify(ch.drawings.all?.() ?? []);
+        }
+      } catch { /* ignore */ }
+    };
+    const t = window.setTimeout(() => void restore(), 1200);
+    const saveTimer = window.setInterval(() => {
+      try {
+        const ch = wsRef.current?.chart as unknown as { drawings?: { all?: () => unknown[] } } | undefined;
+        const list = ch?.drawings?.all?.();
+        if (!Array.isArray(list)) return;
+        const json = JSON.stringify(list);
+        if (json === lastJson) return;
+        lastJson = json;
+        void fetch('/api/charts/state', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ kind: 'drawings', key, items: list }),
+        }).catch(() => {});
+      } catch { /* ignore */ }
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      window.clearInterval(saveTimer);
+    };
+  }, [activeSymbol]);
   useEffect(() => {
     const open = () => {
       setWatchlistOpen(false);
@@ -768,20 +839,36 @@ export default function VelaChartView({
         'pine',
         new PineEngine(),
       );
-      // Restore saved Pine scripts from Supabase & auto-mount active scripts on chart load
+      // Restore saved Pine scripts from DB/local & auto-mount active scripts once bars are loaded
       void syncScriptsFromDb().then((scripts) => {
         if (wsRef.current !== ws) return;
-        try {
-          const ch = ws.chart as unknown as { runScript?: (src: string) => Promise<unknown> | unknown };
-          if (!ch?.runScript) return;
-          for (const sc of scripts) {
-            if (sc.active && sc.code) {
+        const activeScripts = scripts.filter((sc) => sc.active !== false && sc.code);
+        if (activeScripts.length === 0) return;
+
+        let attempts = 0;
+        const mountWhenReady = () => {
+          if (wsRef.current !== ws) return;
+          try {
+            const ch = ws.chart as unknown as {
+              runScript?: (src: string) => Promise<unknown> | unknown;
+              getBars?: () => unknown[];
+              data?: { bars?: unknown[] };
+            };
+            if (!ch?.runScript) return;
+            const barCount = (ch.getBars?.()?.length ?? 0) || (ch.data?.bars?.length ?? 0);
+            if (barCount < 1 && attempts < 16) {
+              attempts += 1;
+              window.setTimeout(mountWhenReady, 400);
+              return;
+            }
+            for (const sc of activeScripts) {
               try {
                 void ch.runScript(sc.code);
               } catch { /* ignore compile error on auto-restore */ }
             }
-          }
-        } catch { /* ignore if workspace was destroyed during React StrictMode remount */ }
+          } catch { /* ignore if workspace was destroyed during React StrictMode remount */ }
+        };
+        window.setTimeout(mountWhenReady, 300);
       });
     } catch { /* ignore */ }
 
@@ -815,7 +902,7 @@ export default function VelaChartView({
       const candlePatch = {
         candles: {
           bodyVisible: true,
-          borderVisible: true,
+          borderVisible: false,
           borderUpColor: '#089981',
           borderDownColor: '#f23645',
           wickVisible: true,
@@ -824,7 +911,7 @@ export default function VelaChartView({
         },
         candle: {
           bodyVisible: true,
-          borderVisible: true,
+          borderVisible: false,
           borderUpColor: '#089981',
           borderDownColor: '#f23645',
           wickVisible: true,
@@ -1644,12 +1731,14 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             className="group/nav relative flex-1 min-w-0 min-h-0 overflow-hidden bg-white dark:bg-[#131722] [&_.vela-cell-active]:!outline [&_.vela-cell-active]:!outline-1 [&_.vela-cell-active]:!outline-[#2962ff] [&_.vela-cell-active]:!-outline-offset-1 [&_.vela-cell]:border [&_.vela-cell]:border-[#e0e3eb]"
             onContextMenuCapture={(e) => {
               if ((e.target as HTMLElement)?.closest('.vela-dpop, .vela-dsp, .vela-dpop-menu, .vela-dsp-menu, .vela-popover')) return;
-              e.preventDefault();
-              e.stopPropagation();
               const rect = chartBoxRef.current?.getBoundingClientRect();
               if (!rect) return;
               const rx = e.clientX - rect.left;
               const ry = e.clientY - rect.top;
+              // Let Vela's native Price Axis & Time Axis context menus handle right-clicks on the axes
+              if (rx > rect.width - 78 || ry > rect.height - 30) return;
+              e.preventDefault();
+              e.stopPropagation();
               let clickedPrice: number | null = null;
               const sc = priceScaleRef.current;
               const p2y = priceToYRef.current;
@@ -1691,13 +1780,13 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             <div
               ref={containerRef}
               style={{
-                fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+                fontFamily: '"Trebuchet MS", Arial, sans-serif',
                 textTransform: 'none',
                 fontVariant: 'normal',
                 fontVariantCaps: 'normal',
                 fontFeatureSettings: '"smcp" 0, "c2sc" 0',
               }}
-              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_[data-vela-pane-at-top]]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!hidden [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden [&_[data-vela-ctl]]:!h-[20px] [&_[data-vela-ctl]]:!w-[20px] [&_[data-vela-ctl]]:!rounded-[4px] [&_[data-vela-ctl]]:!text-[#131722] [&_[data-vela-ctl]:hover]:!bg-[#f0f3fa] [&_[data-vela-ctl='remove']:hover]:!text-[#f23645] [&_div:has([data-vela-ctl])]:!shadow-none [&_div:has(>[data-vela-ctl])]:!gap-0.5 [&_div:has(>div>[data-vela-ctl])]:!border [&_div:has(>div>[data-vela-ctl])]:!border-[#e0e3eb] [&_div:has(>div>[data-vela-ctl])]:!bg-white/95 [&_div:has(>div>[data-vela-ctl])]:!rounded-[6px] [&_div:has(>div>[data-vela-ctl])]:!shadow-[0_1px_4px_rgba(19,23,34,0.06)] [&_div:has(>div>[data-vela-ctl])]:!px-1.5 [&_div:has(>div>[data-vela-ctl])]:!py-0.5 [&_div:has(>div>[data-vela-ctl])]:!text-[12.5px] [&_div:has(>div>[data-vela-ctl])]:!font-sans"
+              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!h-[26px] [&_.vela-pc-btn]:!w-[26px] [&_.vela-pc-btn]:!rounded-[6px] [&_.vela-pc-btn]:!border [&_.vela-pc-btn]:!border-[#e0e3eb] [&_.vela-pc-btn]:!bg-white [&_.vela-pc-btn]:!text-[#131722] [&_.vela-pc-btn:hover]:!bg-[#f0f3fa] [&_.vela-pc-btn[data-role='remove']:hover]:!text-[#f23645] [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden [&_[data-vela-ctl]]:!h-[20px] [&_[data-vela-ctl]]:!w-[20px] [&_[data-vela-ctl]]:!rounded-[4px] [&_[data-vela-ctl]]:!text-[#131722] [&_[data-vela-ctl]:hover]:!bg-[#f0f3fa] [&_[data-vela-ctl='remove']:hover]:!text-[#f23645] [&_div:has([data-vela-ctl])]:!shadow-none [&_div:has(>[data-vela-ctl])]:!gap-0.5 [&_div:has(>div>[data-vela-ctl])]:!border [&_div:has(>div>[data-vela-ctl])]:!border-[#e0e3eb] [&_div:has(>div>[data-vela-ctl])]:!bg-white/95 [&_div:has(>div>[data-vela-ctl])]:!rounded-[6px] [&_div:has(>div>[data-vela-ctl])]:!shadow-[0_1px_4px_rgba(19,23,34,0.06)] [&_div:has(>div>[data-vela-ctl])]:!px-1.5 [&_div:has(>div>[data-vela-ctl])]:!py-0.5 [&_div:has(>div>[data-vela-ctl])]:!text-[12.5px] [&_div:has(>div>[data-vela-ctl])]:!font-sans"
             />
             {/* Clean white mask softening Vela's horizontal time-axis divider line */}
             <div className="pointer-events-none absolute inset-x-0 bottom-[22px] z-10 h-[2px] bg-white dark:bg-[#131722]" />
@@ -1741,17 +1830,6 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
                 </button>
               </div>
-              <button
-                type="button"
-                title="Fullscreen"
-                onClick={() => {
-                  if (document.fullscreenElement) void document.exitFullscreen();
-                  else void rootWrapRef.current?.requestFullscreen?.();
-                }}
-                className="pointer-events-auto flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h5v5M9 20H4v-5" /></svg>
-              </button>
               <div className="pointer-events-auto flex items-center gap-1.5">
                 <button
                   type="button"
@@ -1821,7 +1899,7 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             <div
               title="Zed"
               style={{
-                fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+                fontFamily: '"Trebuchet MS", Arial, sans-serif',
                 textTransform: 'none',
                 fontVariant: 'normal',
               }}
@@ -2034,6 +2112,27 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                   setWatchlistOpen(false);
                   setObjectTreeOpen(true);
                 }}
+                onGetBars={() => {
+                  try {
+                    const ch = wsRef.current?.chart as unknown as {
+                      bars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+                      visibleBars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+                    } | undefined;
+                    return ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+                  } catch {
+                    return [];
+                  }
+                }}
+                onApplyTemplate={(style) => {
+                  try {
+                    const ch = wsRef.current?.chart as unknown as {
+                      setSeriesStyle?: (s: string) => void;
+                      renderer?: { set?: (k: string, v: unknown) => void };
+                    } | undefined;
+                    ch?.setSeriesStyle?.(style);
+                    ch?.renderer?.set?.('style', style);
+                  } catch { /* ignore */ }
+                }}
                 onOpenSettings={() => setSettingsOpen(true)}
               />
             )}
@@ -2126,6 +2225,7 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             })}
 
           </div>
+          <TvExposureSubpane />
           <TvBottombar
             getChart={() => wsRef.current?.chart ?? null}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -2135,6 +2235,17 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             symbol={activeSymbol}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenBrokers={() => window.dispatchEvent(new CustomEvent('tv-open-brokers-modal'))}
+            getBars={() => {
+              try {
+                const ch = wsRef.current?.chart as unknown as {
+                  bars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+                  visibleBars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+                } | undefined;
+                return ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+              } catch {
+                return [];
+              }
+            }}
           />
           </div>
         </div>
@@ -2389,6 +2500,28 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
         </aside>
       )}
         </div>
+
+      <TvCompareOverlay
+        getChart={() => wsRef.current?.chart ?? null}
+        timeframe={activeTimeframe}
+      />
+
+      <TvAlertEngine
+        symbol={activeSymbol}
+        getLastPrice={() => {
+          try {
+            const ch = wsRef.current?.chart as unknown as {
+              bars?: () => Array<{ close?: number }>;
+              visibleBars?: () => Array<{ close?: number }>;
+            } | undefined;
+            const list = ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+            const last = list[list.length - 1]?.close;
+            return typeof last === 'number' && Number.isFinite(last) ? last : null;
+          } catch {
+            return null;
+          }
+        }}
+      />
 
       <TvSettingsModal
         open={settingsOpen}

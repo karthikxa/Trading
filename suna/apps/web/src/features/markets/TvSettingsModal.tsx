@@ -87,7 +87,7 @@ const CHECKER_BG =
   'linear-gradient(45deg,#d1d4dc 25%,transparent 25%),linear-gradient(-45deg,#d1d4dc 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#d1d4dc 75%),linear-gradient(-45deg,transparent 75%,#d1d4dc 75%)';
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',

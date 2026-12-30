@@ -342,4 +342,23 @@
     color: #f23645;
 }
 
+/* Universal strict TradingView Trebuchet MS font inside charts & dropdowns */
+.terminal-shell,
+.terminal-shell *,
+.vela-widget,
+.vela-widget *,
+.vela-dpop,
+.vela-dpop *,
+.vela-dsp,
+.vela-dsp *,
+.vela-popover,
+.vela-popover *,
+[style*="Trebuchet MS"],
+[style*="Trebuchet MS"] * {
+    font-family: "Trebuchet MS", Arial, sans-serif !important;
+    font-variant: normal !important;
+    font-variant-caps: normal !important;
+    font-feature-settings: "smcp" 0, "c2sc" 0 !important;
+}
+
 

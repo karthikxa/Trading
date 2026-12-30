@@ -708,7 +708,7 @@ export default function TvKronosBeamOverlay({
         className="pointer-events-none absolute right-[76px] top-2.5 text-[11px] font-medium text-[#5d606b]"
         style={{
           zIndex: 28,
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+          fontFamily: '"Trebuchet MS", Arial, sans-serif',
         }}
       >
         Running Kronos-small + Laya…
@@ -734,7 +734,7 @@ export default function TvKronosBeamOverlay({
       className="pointer-events-auto absolute right-[76px] top-2.5 flex flex-col items-end gap-0.5 whitespace-nowrap text-[11px] font-medium"
       style={{
         zIndex: 28,
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        fontFamily: '"Trebuchet MS", Arial, sans-serif',
         textTransform: 'none',
         fontVariant: 'normal',
       }}

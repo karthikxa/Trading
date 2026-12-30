@@ -242,7 +242,7 @@ export default function TvReplayBar({ open, timeframeLabel, getChart, onClose }:
         data-tv-replay-bar="1"
         onPointerDown={(e) => e.stopPropagation()}
         style={{
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+          fontFamily: '"Trebuchet MS", Arial, sans-serif',
           textTransform: 'none',
           fontVariant: 'normal',
           fontVariantCaps: 'normal',

@@ -216,14 +216,45 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
     return () => window.removeEventListener('mousedown', onDown);
   }, [menuOpen]);
 
+  // Auto-save edits/renames after 600ms so scripts never disappear on refresh
+  useEffect(() => {
+    if (!open || !dirty) return;
+    const t = window.setTimeout(() => {
+      const m = code.match(/^\s*(?:indicator|strategy|study)\s*\(\s*(?:title\s*=\s*)?["']([^"']+)["']/m);
+      const autoName = (name.trim() === 'Untitled script' || !name.trim()) ? m?.[1]?.trim() : null;
+      const finalName = (autoName ?? name).trim() || 'Untitled script';
+      const id = scriptId ?? `script-${Date.now()}`;
+      const now = Date.now();
+      const prev = loadSavedScripts();
+      const existing = prev.find((s) => s.id === id);
+      const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now, active: existing?.active ?? true };
+      const next = [entry, ...prev.filter((s) => s.id !== id)];
+      saveScripts(next);
+      setSavedList(next);
+      setScriptId(id);
+      setName(finalName);
+      setLastSavedAt(now);
+      setDirty(false);
+    }, 600);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, dirty, code, name, scriptId]);
+
   if (!open) return null;
 
+  const detectTitleFromCode = (src: string): string | null => {
+    const m = src.match(/^\s*(?:indicator|strategy|study)\s*\(\s*(?:title\s*=\s*)?["']([^"']+)["']/m);
+    return m?.[1]?.trim() || null;
+  };
+
   const handleSave = (forceName?: string) => {
-    const finalName = (forceName ?? name).trim() || 'Untitled script';
+    const autoName = !forceName && (name.trim() === 'Untitled script' || !name.trim()) ? detectTitleFromCode(code) : null;
+    const finalName = (forceName ?? autoName ?? name).trim() || 'Untitled script';
     const id = scriptId ?? `script-${Date.now()}`;
     const now = Date.now();
-    const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now };
     const prev = loadSavedScripts();
+    const existing = prev.find((s) => s.id === id);
+    const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now, active: existing?.active ?? true };
     const next = [entry, ...prev.filter((s) => s.id !== id)];
     saveScripts(next);
     setSavedList(next);
@@ -242,7 +273,8 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
     const ch = getChart() as unknown as {
       runScript?: (src: string) => Promise<unknown> | unknown;
     } | null;
-    const finalName = name.trim() || 'Untitled script';
+    const autoName = name.trim() === 'Untitled script' || !name.trim() ? detectTitleFromCode(code) : null;
+    const finalName = (autoName ?? name).trim() || 'Untitled script';
     const id = scriptId ?? `script-${Date.now()}`;
     const now = Date.now();
     const entry: SavedPineScript = { id, name: finalName, code, updatedAt: now, active: true };
@@ -250,7 +282,9 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
     saveScripts(next);
     setSavedList(next);
     setScriptId(id);
+    setName(finalName);
     setLastSavedAt(now);
+    setDirty(false);
     setConsoleOpen(true);
     pushLog('Compiling...', 'info', id);
     if (!/^\s*\/\/@version\s*=\s*\d+/m.test(code)) {
@@ -349,21 +383,16 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       style={{
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        fontFamily: '"Trebuchet MS", Arial, sans-serif',
         textTransform: 'none',
         fontVariant: 'normal',
         fontVariantCaps: 'normal',
         fontFeatureSettings: '"smcp" 0, "c2sc" 0',
-        transform: `translate(${offset.x}px, ${offset.y}px)`,
       }}
       className={`pointer-events-auto fixed right-0 z-[200] flex w-[min(700px,48vw)] flex-col overflow-hidden border-l border-[#e0e3eb] bg-white ${minimized ? 'bottom-0 h-[44px] rounded-tl-[8px] border-t shadow-[-2px_0_12px_rgba(19,23,34,0.08)]' : 'top-0 bottom-0'}`}
     >
-      {/* Header */}
-      <div
-        onPointerDown={startDrag}
-        style={{ cursor: dragging ? 'grabbing' : 'grab' }}
-        className="flex h-[48px] items-center justify-between border-b border-[#ebebeb] px-5 select-none"
-      >
+      {/* Header (docked, non-draggable) */}
+      <div className="flex h-[48px] items-center justify-between border-b border-[#ebebeb] px-5 select-none">
         <span className="text-[15px] font-medium text-[#131722]">Pine Editor</span>
         <div className="flex items-center gap-2">
           <button
@@ -632,6 +661,7 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
                   onKeyDown={(e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                       e.preventDefault();
+                      e.stopPropagation();
                       handleSave();
                     }
                   }}
@@ -726,7 +756,7 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
         >
           <div
             style={{
-              fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+              fontFamily: '"Trebuchet MS", Arial, sans-serif',
               boxShadow: '0 12px 40px rgba(19,23,34,0.22)',
               textTransform: 'none',
               fontVariant: 'normal',

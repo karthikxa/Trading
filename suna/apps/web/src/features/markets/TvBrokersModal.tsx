@@ -77,7 +77,7 @@ export default function TvBrokersModal({
         if (e.target === e.currentTarget) onClose();
       }}
       style={{
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+        fontFamily: '"Trebuchet MS", Arial, sans-serif',
         textTransform: 'none',
         fontVariant: 'normal',
         fontVariantCaps: 'normal',

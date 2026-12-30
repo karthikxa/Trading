@@ -21,7 +21,7 @@ interface TickerSnap {
 }
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',
@@ -35,6 +35,15 @@ export interface TvWatchlistDrawerProps {
   onClose: () => void;
 }
 
+const FLAG_COLORS = [
+  { id: 'red', hex: '#f23645' },
+  { id: 'blue', hex: '#2962ff' },
+  { id: 'green', hex: '#089981' },
+  { id: 'orange', hex: '#ff9800' },
+] as const;
+
+type FlagId = (typeof FLAG_COLORS)[number]['id'];
+
 export default function TvWatchlistDrawer({
   open,
   activeSymbol,
@@ -42,6 +51,29 @@ export default function TvWatchlistDrawer({
   onClose,
 }: TvWatchlistDrawerProps) {
   const [tickers, setTickers] = useState<Record<string, TickerSnap>>({});
+  const [flags, setFlags] = useState<Record<string, FlagId>>({});
+  const [filterFlag, setFilterFlag] = useState<FlagId | 'all'>('all');
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('tv_watchlist_flags_v1');
+      if (raw) setFlags(JSON.parse(raw));
+    } catch { /* ignore */ }
+  }, []);
+
+  const cycleFlag = (sym: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const order: Array<FlagId | undefined> = [undefined, 'red', 'blue', 'green', 'orange'];
+    setFlags((prev) => {
+      const cur = prev[sym];
+      const nextFlag = order[(order.indexOf(cur) + 1) % order.length];
+      const next = { ...prev };
+      if (nextFlag) next[sym] = nextFlag;
+      else delete next[sym];
+      try { window.localStorage.setItem('tv_watchlist_flags_v1', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -118,6 +150,34 @@ export default function TvWatchlistDrawer({
         </button>
       </div>
 
+      {/* Color Flag Filter */}
+      <div className="flex items-center gap-1.5 border-b border-[#f0f3fa] dark:border-[#2a2e39] px-3 py-1.5">
+        <button
+          type="button"
+          onClick={() => setFilterFlag('all')}
+          className={cn(
+            'rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium cursor-pointer',
+            filterFlag === 'all' ? 'bg-[#1f1f1f] text-white' : 'text-[#787b86] hover:bg-[#f0f3fa]',
+          )}
+        >
+          All
+        </button>
+        {FLAG_COLORS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            title={`Filter ${f.id}`}
+            onClick={() => setFilterFlag((cur) => (cur === f.id ? 'all' : f.id))}
+            className={cn(
+              'flex h-5 w-5 items-center justify-center rounded-full cursor-pointer transition-transform',
+              filterFlag === f.id ? 'ring-2 ring-[#1f1f1f] scale-110' : 'opacity-70 hover:opacity-100',
+            )}
+          >
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: f.hex }} />
+          </button>
+        ))}
+      </div>
+
       {/* Column Headers */}
       <div className="grid grid-cols-[1fr_72px_58px] px-3 py-1.5 text-[11px] font-medium text-[#787b86] border-b border-[#f0f3fa] dark:border-[#2a2e39]">
         <span>Symbol</span>
@@ -127,10 +187,11 @@ export default function TvWatchlistDrawer({
 
       {/* Rows */}
       <div className="flex-1 overflow-y-auto py-1">
-        {DEFAULT_SYMBOLS.map((item) => {
+        {DEFAULT_SYMBOLS.filter((item) => filterFlag === 'all' || flags[item.symbol] === filterFlag).map((item) => {
           const snap = tickers[item.symbol];
           const isUp = (snap?.chgPct ?? 0) >= 0;
           const active = activeSymbol.toUpperCase() === item.symbol;
+          const flagHex = FLAG_COLORS.find((f) => f.id === flags[item.symbol])?.hex;
           const priceStr = snap
             ? snap.last >= 1000
               ? snap.last.toFixed(2)
@@ -153,6 +214,21 @@ export default function TvWatchlistDrawer({
               )}
             >
               <div className="flex items-center gap-2 min-w-0 pr-1">
+                <span
+                  role="button"
+                  tabIndex={0}
+                  title="Cycle color flag"
+                  onClick={(e) => cycleFlag(item.symbol, e)}
+                  className="flex h-4 w-3 shrink-0 items-center justify-center cursor-pointer"
+                >
+                  <span
+                    className="h-2.5 w-2 rounded-[2px] border"
+                    style={{
+                      backgroundColor: flagHex ?? 'transparent',
+                      borderColor: flagHex ?? '#d1d4dc',
+                    }}
+                  />
+                </span>
                 <TvSymbolIcon symbol={item.symbol} size={20} />
                 <div className="min-w-0">
                   <div className="truncate font-semibold text-[#131722] dark:text-white leading-tight">

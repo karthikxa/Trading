@@ -581,7 +581,7 @@ export default function TvPositionLines({
   };
 
   const fontStyle: React.CSSProperties = {
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+    fontFamily: '"Trebuchet MS", Arial, sans-serif',
     textTransform: 'none',
     fontVariant: 'normal',
     fontFeatureSettings: '"tnum" 1, "lnum" 1, "smcp" 0, "c2sc" 0',
@@ -940,7 +940,7 @@ export default function TvPositionLines({
           style={{
             zIndex: 40,
             backgroundColor: fillToast.isTp ? '#089981' : '#f23645',
-            fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+            fontFamily: '"Trebuchet MS", Arial, sans-serif',
           }}
         >
           {fillToast.msg}

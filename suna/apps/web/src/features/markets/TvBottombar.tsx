@@ -18,7 +18,7 @@ const RANGE_PRESETS = [
 ];
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',
@@ -60,6 +60,21 @@ export default function TvBottombar({
   const [scaleMenuOpen, setScaleMenuOpen] = useState<boolean>(false);
   const [scaleMode, setScaleMode] = useState<'regular' | 'percent' | 'indexed' | 'log'>('regular');
   const [invertScale, setInvertScale] = useState<boolean>(false);
+  const [lockRatio, setLockRatio] = useState<boolean>(false);
+  const [scalePriceOnly, setScalePriceOnly] = useState<boolean>(false);
+  const [scaleLeft, setScaleLeft] = useState<boolean>(false);
+  const [subMenu, setSubMenu] = useState<'labels' | 'lines' | null>(null);
+  const [labelOpts, setLabelOpts] = useState({
+    indicatorNameLabels: false,
+    indicatorValueLabels: true,
+    priceLabel: true,
+    bidAskLabels: false,
+  });
+  const [lineOpts, setLineOpts] = useState({
+    currentPriceLine: true,
+    countdown: true,
+    bidAskLines: false,
+  });
   const [plusBtn, setPlusBtn] = useState<boolean>(true);
   const [goToOpen, setGoToOpen] = useState<boolean>(false);
   const [tzOpen, setTzOpen] = useState<boolean>(false);
@@ -106,6 +121,80 @@ export default function TvBottombar({
       window.removeEventListener('keydown', onKey);
     };
   }, [scaleMenuOpen, tzOpen]);
+
+  // TradingView global chart keyboard shortcuts
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (key === 'l') {
+          e.preventDefault();
+          setLogOn((prev) => {
+            const next = !prev;
+            setScaleMode(next ? 'log' : 'regular');
+            try {
+              const r = getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void };
+              r?.set?.('logScale', next);
+              if (!next) r?.set?.('scaleMode', 'price');
+            } catch {}
+            return next;
+          });
+        } else if (key === 'i') {
+          e.preventDefault();
+          setInvertScale((prev) => {
+            const next = !prev;
+            try { (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('invertScale', next); } catch {}
+            return next;
+          });
+        } else if (key === 'p') {
+          e.preventDefault();
+          setScaleMode((prev) => {
+            const next = prev === 'percent' ? 'regular' : 'percent';
+            setLogOn(false);
+            try {
+              const r = getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void };
+              r?.set?.('logScale', false);
+              r?.set?.('scaleMode', next === 'percent' ? 'percent' : 'price');
+            } catch {}
+            return next;
+          });
+        } else if (key === 'r') {
+          e.preventDefault();
+          setAutoOn(true);
+          try {
+            const ch = getChart() as unknown as {
+              renderer?: { set?: (k: string, v: unknown) => void };
+              bars?: () => Array<{ time: number }>;
+              visibleBars?: () => Array<{ time: number }>;
+              setVisibleRange?: (r: { from: number; to: number }) => void;
+              resetView?: () => void;
+              fit?: () => void;
+            } | null;
+            ch?.renderer?.set?.('autoScale', true);
+            const list = ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+            if (list.length > 2 && ch?.setVisibleRange) {
+              const from = list[Math.max(0, list.length - 120)].time;
+              const last = list[list.length - 1].time;
+              ch.setVisibleRange({ from, to: last + Math.max(1, last - from) * 0.08 });
+            } else {
+              ch?.resetView?.();
+              ch?.fit?.();
+            }
+          } catch {}
+        } else if (key === 'a') {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('tv-open-alert-modal'));
+        }
+      } else if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && key === 't') {
+        e.preventDefault();
+        document.querySelector<HTMLElement>('[data-tv-quick-trade="buy"]')?.click();
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [getChart]);
 
   const handleRange = (preset: (typeof RANGE_PRESETS)[number]) => {
     setActiveRange(preset.id);
@@ -301,16 +390,39 @@ export default function TvBottombar({
               {chk(autoOn)}
               <span>Auto (fits data to screen)</span>
             </button>
-            <button type="button" className={rowCls} onClick={() => setScaleMenuOpen(false)}>
+            <button
+              type="button"
+              disabled
+              title="Not supported by Vela renderer"
+              className={`${rowCls} opacity-50 cursor-not-allowed`}
+            >
               <span className="w-4" />
               <span>Lock price to bar ratio</span>
-              <span className="ml-auto text-[12px] text-[#9598a1]">0.0001</span>
+              <span className="ml-auto text-[11px] text-[#9598a1]">N/A</span>
             </button>
-            <button type="button" className={rowCls} onClick={() => setScaleMenuOpen(false)}>
-              <span className="w-4" />
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => {
+                const next = !scalePriceOnly;
+                setScalePriceOnly(next);
+                try { (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('scalePriceOnly', next); } catch {}
+                setScaleMenuOpen(false);
+              }}
+            >
+              {chk(scalePriceOnly)}
               <span>Scale price chart only</span>
             </button>
-            <button type="button" className={rowCls} onClick={() => { setInvertScale((v) => !v); setScaleMenuOpen(false); }}>
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => {
+                const next = !invertScale;
+                setInvertScale(next);
+                try { (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('invertScale', next); } catch {}
+                setScaleMenuOpen(false);
+              }}
+            >
               {chk(invertScale)}
               <span>Invert scale</span>
               <span className="ml-auto text-[12px] text-[#9598a1]">Alt + I</span>
@@ -324,19 +436,46 @@ export default function TvBottombar({
               onClick={() => {
                 setScaleMode('regular');
                 setLogOn(false);
-                try { getChart()?.renderer.set('logScale', false); } catch {}
+                try {
+                  getChart()?.renderer.set('logScale', false);
+                  (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('scaleMode', 'price');
+                } catch {}
                 setScaleMenuOpen(false);
               }}
             >
               {chk(scaleMode === 'regular')}
               <span>Regular</span>
             </button>
-            <button type="button" className={rowCls} onClick={() => { setScaleMode('percent'); setScaleMenuOpen(false); }}>
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => {
+                setScaleMode('percent');
+                setLogOn(false);
+                try {
+                  getChart()?.renderer.set('logScale', false);
+                  (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('scaleMode', 'percent');
+                } catch {}
+                setScaleMenuOpen(false);
+              }}
+            >
               {chk(scaleMode === 'percent')}
               <span>Percent</span>
               <span className="ml-auto text-[12px] text-[#9598a1]">Alt + P</span>
             </button>
-            <button type="button" className={rowCls} onClick={() => { setScaleMode('indexed'); setScaleMenuOpen(false); }}>
+            <button
+              type="button"
+              className={rowCls}
+              onClick={() => {
+                setScaleMode('indexed');
+                setLogOn(false);
+                try {
+                  getChart()?.renderer.set('logScale', false);
+                  (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.('scaleMode', 'indexed');
+                } catch {}
+                setScaleMenuOpen(false);
+              }}
+            >
               {chk(scaleMode === 'indexed')}
               <span>Indexed to 100</span>
             </button>
@@ -357,27 +496,92 @@ export default function TvBottombar({
 
             <div className="my-1 border-t border-[#f0f0f0]" />
 
-            <button type="button" className={rowCls} onClick={() => setScaleMenuOpen(false)}>
+            <button
+              type="button"
+              disabled
+              title="Not supported by Vela renderer"
+              className={`${rowCls} opacity-50 cursor-not-allowed`}
+            >
               <span className="w-4" />
               <span>Move scale to left</span>
+              <span className="ml-auto text-[11px] text-[#9598a1]">N/A</span>
             </button>
 
             <div className="my-1 border-t border-[#f0f0f0]" />
 
-            <button type="button" className={rowCls} onClick={() => setScaleMenuOpen(false)}>
-              <span className="w-4" />
-              <span>Labels</span>
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className="ml-auto text-[#787b86]">
-                <path d="M4.5 2.5 8 6l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <button type="button" className={rowCls} onClick={() => setScaleMenuOpen(false)}>
-              <span className="w-4" />
-              <span>Lines</span>
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className="ml-auto text-[#787b86]">
-                <path d="M4.5 2.5 8 6l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            <div
+              className="relative"
+              onMouseEnter={() => setSubMenu('labels')}
+              onMouseLeave={() => setSubMenu((cur) => (cur === 'labels' ? null : cur))}
+            >
+              <button type="button" className={rowCls} onClick={() => setSubMenu((cur) => (cur === 'labels' ? null : 'labels'))}>
+                <span className="w-4" />
+                <span>Labels</span>
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className="ml-auto text-[#787b86]">
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {subMenu === 'labels' && (
+                <div className="absolute right-full bottom-0 mr-1 w-[210px] rounded-[8px] border border-[#e0e3eb] bg-white py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+                  {([
+                    ['priceLabel', 'Symbol last price'],
+                    ['indicatorNameLabels', 'Indicator name'],
+                    ['indicatorValueLabels', 'Indicator value'],
+                    ['bidAskLabels', 'Bid and ask'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={rowCls}
+                      onClick={() => {
+                        const next = !labelOpts[key];
+                        setLabelOpts((p) => ({ ...p, [key]: next }));
+                        try { (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.(key, next); } catch {}
+                      }}
+                    >
+                      {chk(labelOpts[key])}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div
+              className="relative"
+              onMouseEnter={() => setSubMenu('lines')}
+              onMouseLeave={() => setSubMenu((cur) => (cur === 'lines' ? null : cur))}
+            >
+              <button type="button" className={rowCls} onClick={() => setSubMenu((cur) => (cur === 'lines' ? null : 'lines'))}>
+                <span className="w-4" />
+                <span>Lines</span>
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" className="ml-auto text-[#787b86]">
+                  <path d="M4.5 2.5 8 6l-3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {subMenu === 'lines' && (
+                <div className="absolute right-full bottom-0 mr-1 w-[220px] rounded-[8px] border border-[#e0e3eb] bg-white py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]">
+                  {([
+                    ['currentPriceLine', 'Price line'],
+                    ['countdown', 'Countdown to bar close'],
+                    ['bidAskLines', 'Bid and ask lines'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={rowCls}
+                      onClick={() => {
+                        const next = !lineOpts[key];
+                        setLineOpts((p) => ({ ...p, [key]: next }));
+                        try { (getChart()?.renderer as unknown as { set?: (k: string, v: unknown) => void })?.set?.(key, next); } catch {}
+                      }}
+                    >
+                      {chk(lineOpts[key])}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button type="button" className={rowCls} onClick={() => { setPlusBtn((v) => !v); setScaleMenuOpen(false); }}>
               {chk(plusBtn)}
               <span>Plus button</span>
@@ -387,9 +591,9 @@ export default function TvBottombar({
 
             <button type="button" className={rowCls} onClick={() => { setScaleMenuOpen(false); onOpenSettings(); }}>
               <span className="flex w-4 items-center justify-center">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3L12 3z" strokeLinejoin="round" />
-                  <circle cx="12" cy="12" r="2.6" />
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z" />
                 </svg>
               </span>
               <span>More settings...</span>

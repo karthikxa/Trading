@@ -17,9 +17,11 @@ interface Props {
   onRemoveIndicators: () => void;
   onOpenSettings: () => void;
   onOpenObjectTree: () => void;
+  onGetBars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
+  onApplyTemplate?: (style: string) => void;
 }
 
-const FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
+const FONT = '"Trebuchet MS", Arial, sans-serif';
 
 function fmtPrice(p: number | null): string {
   if (p == null || !Number.isFinite(p)) return '—';
@@ -43,12 +45,58 @@ export default function TvChartContextMenu({
   onRemoveIndicators,
   onOpenSettings,
   onOpenObjectTree,
+  onGetBars,
+  onApplyTemplate,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const [dragging, setDragging] = useState(false);
   const [lockCursor, setLockCursor] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string; style: string }>>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('vela-tv-chart-templates-v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/charts/state?kind=templates&key=trading')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.ok && Array.isArray(j.items) && j.items.length > 0) {
+          setTemplates(j.items);
+          try { window.localStorage.setItem('vela-tv-chart-templates-v1', JSON.stringify(j.items)); } catch { /* ignore */ }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const persistTemplates = (next: Array<{ id: string; name: string; style: string }>) => {
+    setTemplates(next);
+    try {
+      window.localStorage.setItem('vela-tv-chart-templates-v1', JSON.stringify(next));
+    } catch { /* ignore */ }
+    void fetch('/api/charts/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'templates', key: 'trading', items: next }),
+    }).catch(() => {});
+  };
+
+  const saveTemplate = () => {
+    const name = window.prompt('Template name', `${symbol} template`);
+    if (!name?.trim()) return;
+    const next = [{ id: `tpl_${Date.now()}`, name: name.trim(), style: 'candles' }, ...templates].slice(0, 12);
+    persistTemplates(next);
+  };
+
+  const bars = tableOpen ? (onGetBars?.() ?? []).slice(-200).reverse() : [];
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -232,7 +280,7 @@ export default function TvChartContextMenu({
 
       {sep}
 
-      <button type="button" className={itemCls} onClick={run(() => {})}>
+      <button type="button" className={itemCls} onClick={() => setTableOpen(true)}>
         <span className="size-7 shrink-0" />
         <span>Table view</span>
       </button>
@@ -240,15 +288,151 @@ export default function TvChartContextMenu({
         <span className="size-7 shrink-0" />
         <span>Object tree</span>
       </button>
-      <button type="button" className={itemCls} onClick={run(() => {})}>
-        <span className="size-7 shrink-0" />
-        <span>Chart template</span>
-        <span className="ml-auto pl-5 flex text-[#787b86]">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-            <path d="m6 3.5 4.5 4.5L6 12.5" />
-          </svg>
-        </span>
-      </button>
+      <div
+        className="relative"
+        onMouseEnter={() => setTemplateMenuOpen(true)}
+        onMouseLeave={() => setTemplateMenuOpen(false)}
+      >
+        <button
+          type="button"
+          className={itemCls}
+          onClick={() => setTemplateMenuOpen((v) => !v)}
+        >
+          <span className="size-7 shrink-0" />
+          <span>Chart template</span>
+          <span className="ml-auto pl-5 flex text-[#787b86]">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m6 3.5 4.5 4.5L6 12.5" />
+            </svg>
+          </span>
+        </button>
+        {templateMenuOpen && (
+          <div
+            style={{ fontFamily: FONT }}
+            className="absolute left-full top-0 ml-1 min-w-[210px] rounded-[8px] border border-[#e0e3eb] bg-white py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)] z-[70]"
+          >
+            <button type="button" className={itemCls} onClick={saveTemplate}>
+              <span>Save as template…</span>
+            </button>
+            <button
+              type="button"
+              className={itemCls}
+              onClick={run(() => {
+                onApplyTemplate?.('candles');
+                onResetView();
+              })}
+            >
+              <span>Reset to default</span>
+            </button>
+            {templates.length > 0 && sep}
+            {templates.map((tpl) => (
+              <div key={tpl.id} className="flex items-center justify-between px-3 py-1 hover:bg-[#f0f3fa]">
+                <button
+                  type="button"
+                  className="flex-1 text-left text-[13.5px] text-[#131722] truncate cursor-pointer"
+                  onClick={run(() => onApplyTemplate?.(tpl.style))}
+                >
+                  {tpl.name}
+                </button>
+                <button
+                  type="button"
+                  title="Delete template"
+                  className="ml-2 text-[#787b86] hover:text-[#dc2626] cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const next = templates.filter((t) => t.id !== tpl.id);
+                    persistTemplates(next);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {tableOpen && (
+        <div
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) {
+              setTableOpen(false);
+              onClose();
+            }
+          }}
+          className="fixed inset-0 z-[290] flex items-center justify-center bg-black/20 p-4"
+        >
+          <div
+            style={{ fontFamily: FONT }}
+            className="w-[720px] max-w-[94vw] max-h-[80vh] flex flex-col rounded-[12px] border border-[#e0e3eb] bg-white shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-center justify-between border-b border-[#ebebeb] px-4 py-3">
+              <div className="text-[15px] font-semibold text-[#131722]">{symbol} — OHLCV Table ({bars.length} bars)</div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!bars.length) return;
+                    const csv = [
+                      'time,open,high,low,close,volume',
+                      ...bars.map((b) => `${new Date(b.time).toISOString()},${b.open},${b.high},${b.low},${b.close},${b.volume ?? 0}`),
+                    ].join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${symbol}_ohlcv.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="rounded-[6px] border border-[#e0e3eb] px-2.5 py-1 text-[12px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  Download CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setTableOpen(false); onClose(); }}
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto">
+              <table className="w-full text-[12.5px] tabular-nums">
+                <thead className="sticky top-0 bg-[#f8f9fd] text-[#787b86]">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">Date/Time</th>
+                    <th className="px-3 py-2 text-right font-medium">Open</th>
+                    <th className="px-3 py-2 text-right font-medium">High</th>
+                    <th className="px-3 py-2 text-right font-medium">Low</th>
+                    <th className="px-3 py-2 text-right font-medium">Close</th>
+                    <th className="px-3 py-2 text-right font-medium">Volume</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f0f0f0]">
+                  {bars.map((b, idx) => (
+                    <tr key={`${b.time}-${idx}`} className="hover:bg-[#f0f3fa]/60">
+                      <td className="px-3 py-1.5 text-[#131722] whitespace-nowrap">{new Date(b.time).toLocaleString()}</td>
+                      <td className="px-3 py-1.5 text-right text-[#131722]">{fmtPrice(b.open)}</td>
+                      <td className="px-3 py-1.5 text-right text-[#089981]">{fmtPrice(b.high)}</td>
+                      <td className="px-3 py-1.5 text-right text-[#f23645]">{fmtPrice(b.low)}</td>
+                      <td className="px-3 py-1.5 text-right text-[#131722]">{fmtPrice(b.close)}</td>
+                      <td className="px-3 py-1.5 text-right text-[#787b86]">{(b.volume ?? 0).toLocaleString()}</td>
+                    </tr>
+                  ))}
+                  {bars.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-8 text-center text-[#787b86]">No bar data available.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {sep}
 

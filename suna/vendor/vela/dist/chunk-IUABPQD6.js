@@ -5198,7 +5198,7 @@ var InputsUI = class {
       eye.type = "button";
       eye.setAttribute("aria-label", this.t(TEXT4.hide));
       this.tip(this.rowTips, id, eye, () => this.t(this.rows.get(id)?.hidden ? TEXT4.show : TEXT4.hide));
-      eye.innerHTML = EYE_SVG;
+      eye.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" fill-rule="evenodd" d="M12 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm-1 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"></path><path fill="currentColor" d="M16.91 8.8C15.31 4.99 12.18 3 9 3 5.82 3 2.7 4.98 1.08 8.8L1 9l.08.2C2.7 13.02 5.82 15 9 15c3.18 0 6.3-1.97 7.91-5.8L17 9l-.09-.2ZM9 14c-2.69 0-5.42-1.63-6.91-5 1.49-3.37 4.22-5 6.9-5 2.7 0 5.43 1.63 6.92 5-1.5 3.37-4.23 5-6.91 5Z"></path></svg>';
       eye.className = "vela-ind-ctl";
       eye.style.cssText = LEGEND_CTL_CSS;
       eye.addEventListener("click", () => {
@@ -5214,10 +5214,16 @@ var InputsUI = class {
       gear.setAttribute("aria-label", this.t(TEXT4.settings));
       gear.dataset.velaCtl = "settings";
       this.tip(this.rowTips, id, gear, () => this.t(TEXT4.settings));
-      gear.innerHTML = GEAR_SVG;
+      gear.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" fill-rule="evenodd" d="m3.1 9 2.28-5h7.24l2.28 5-2.28 5H5.38L3.1 9Zm1.63-6h8.54L16 9l-2.73 6H4.73L2 9l2.73-6Zm5.77 6a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm1 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"></path></svg>';
       gear.className = "vela-ind-ctl";
       gear.style.cssText = LEGEND_CTL_CSS;
-      gear.addEventListener("click", () => this.openDialog(id));
+      gear.addEventListener("click", () => {
+        if (/donchian|strategy|ensemble/i.test(title || "")) {
+          window.dispatchEvent(new CustomEvent("tv-open-strategy-settings"));
+        } else {
+          this.openDialog(id);
+        }
+      });
       controlsEl.appendChild(gear);
     }
     let moveBtn = null;
@@ -5227,7 +5233,7 @@ var InputsUI = class {
       mv.setAttribute("aria-label", "More");
       mv.dataset.velaCtl = "move";
       this.tip(this.rowTips, id, mv, () => "More");
-      mv.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>';
+      mv.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" fill-rule="evenodd" d="M3 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm0 1a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm6-1a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm0 1a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm7-2a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm1 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"></path></svg>';
       mv.className = "vela-ind-ctl";
       mv.style.cssText = LEGEND_CTL_CSS;
       mv.addEventListener("click", (e) => {
@@ -5258,7 +5264,7 @@ var InputsUI = class {
     close.setAttribute("aria-label", this.t(TEXT4.remove));
     close.dataset.velaCtl = "remove";
     this.tip(this.rowTips, id, close, () => this.t(TEXT4.remove));
-    close.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"/></svg>';
+    close.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M7.5 4a.5.5 0 0 0-.5.5V5h4v-.5a.5.5 0 0 0-.5-.5h-3ZM12 5h3v1h-1.05l-.85 7.67A1.5 1.5 0 0 1 11.6 15H6.4a1.5 1.5 0 0 1-1.5-1.33L4.05 6H3V5h3v-.5C6 3.67 6.67 3 7.5 3h3c.83 0 1.5.67 1.5 1.5V5ZM5.06 6l.84 7.56a.5.5 0 0 0 .5.44h5.2a.5.5 0 0 0 .5-.44L12.94 6H5.06Z"></path></svg>';
     close.className = "vela-ind-close";
     close.style.cssText = LEGEND_CTL_CSS;
     close.addEventListener("click", () => this.onRemove?.(id));
@@ -5543,12 +5549,13 @@ var TEXT5 = {
   maximize: msg("chart.paneControls.maximize", "Maximize panel")
 };
 var ICONS = {
-  up: icon("chevron-up"),
-  down: icon("chevron-down"),
-  collapse: icon("pane-collapse"),
-  expand: icon("pane-expand"),
-  maximize: icon("maximize"),
-  restore: icon("restore")
+  up: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14V4M5 8l4-4 4 4"/></svg>',
+  down: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v10M5 10l4 4 4-4"/></svg>',
+  remove: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M7.5 4a.5.5 0 0 0-.5.5V5h4v-.5a.5.5 0 0 0-.5-.5h-3ZM12 5h3v1h-1.05l-.85 7.67A1.5 1.5 0 0 1 11.6 15H6.4a1.5 1.5 0 0 1-1.5-1.33L4.05 6H3V5h3v-.5C6 3.67 6.67 3 7.5 3h3c.83 0 1.5.67 1.5 1.5V5ZM5.06 6l.84 7.56a.5.5 0 0 0 .5.44h5.2a.5.5 0 0 0 .5-.44L12.94 6H5.06Z"></path></svg>',
+  collapse: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5 9 8l3.5-3.5M5.5 13.5 9 10l3.5 3.5"/></svg>',
+  expand: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.5 9 4l3.5 3.5M5.5 10.5 9 14l3.5-3.5"/></svg>',
+  maximize: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2M11 3.5h2A1.5 1.5 0 0 1 14.5 5v2M14.5 11v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 14.5H5A1.5 1.5 0 0 1 3.5 13v-2"/></svg>',
+  restore: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5v2A1.5 1.5 0 0 1 5.5 7h-2M11 3.5v2A1.5 1.5 0 0 0 12.5 7h2M14.5 11h-2a1.5 1.5 0 0 0-1.5 1.5v2M3.5 11h2A1.5 1.5 0 0 1 7 12.5v2"/></svg>'
 };
 var PaneControls = class {
   constructor(plot, deps) {
@@ -5610,7 +5617,11 @@ var PaneControls = class {
     cluster.textContent = "";
     if (p.kind === "study") {
       cluster.appendChild(this.button(ICONS.up, this.t(TEXT5.moveUp), p.index <= 1, () => this.deps.onMove(p.id, "up"), { role: "up" }));
-      cluster.appendChild(this.button(ICONS.down, this.t(TEXT5.moveDown), p.index >= p.count - 1, () => this.deps.onMove(p.id, "down"), { role: "down" }));
+      cluster.appendChild(this.button(ICONS.remove, "Remove pane", false, () => {
+        const lg = this.plot.querySelector(`[data-vela-pane="${p.id}"]`);
+        const rm = lg?.querySelector('[data-vela-ctl="remove"]');
+        if (rm) rm.click();
+      }, { role: "remove" }));
       cluster.appendChild(
         this.button(p.collapsed ? ICONS.expand : ICONS.collapse, this.t(p.collapsed ? TEXT5.expand : TEXT5.collapse), false, () => this.deps.onToggleCollapse(p.id), {
           role: "collapse",
@@ -5906,12 +5917,11 @@ function candleStickColor(cs, extent, isUp, bodyColor) {
   if (cs.bodyVisible) return bodyColor;
   return (isUp ? cs.borderUpColor : cs.borderDownColor) ?? bodyColor;
 }
-var CANDLE_BODY_MIN_SPACING = 3;
-var CANDLE_WICK_W = 1.5;
+var CANDLE_BODY_MIN_SPACING = 2.5;
+var CANDLE_WICK_W = 1;
 var CANDLE_AGG_MAX_SPACING = 1;
 function wickWidth(spacing) {
-  const halfBody = Math.max(0.5, Math.floor(spacing * 0.7) / 2);
-  return Math.max(1, Math.min(CANDLE_WICK_W, halfBody));
+  return 1;
 }
 function candleTier(spacing) {
   if (spacing < CANDLE_AGG_MAX_SPACING) return "aggregate";
@@ -5921,16 +5931,31 @@ function candleTier(spacing) {
 function snapY(yCss, dpr) {
   return Math.round(yCss * dpr) / dpr;
 }
+function optimalTvCandleBodyDev(barSpacing, dpr) {
+  const from = 2.5;
+  const to = 4;
+  if (barSpacing >= from && barSpacing <= to) {
+    return Math.floor(3 * dpr);
+  }
+  const coeff = 1 - 0.2 * Math.atan(Math.max(to, barSpacing) - to) / (Math.PI * 0.5);
+  const res = Math.floor(barSpacing * coeff * dpr);
+  const scaledSpacing = Math.floor(barSpacing * dpr);
+  return Math.max(Math.max(1, Math.floor(dpr)), Math.min(res, scaledSpacing));
+}
 function candleGeometry(xCss, spacing, dpr, bodyScale = 1) {
-  const wickDev = Math.max(1, Math.round(wickWidth(spacing) * dpr));
-  const wickLeftDev = Math.round(xCss * dpr - wickDev / 2);
-  let bodyDev = Math.max(wickDev, Math.round(Math.floor(spacing * 0.7 * bodyScale) * dpr));
-  if ((bodyDev - wickDev) % 2 !== 0) bodyDev += 1;
-  const sideDev = (bodyDev - wickDev) / 2;
+  const wickDev = Math.max(1, Math.min(Math.floor(dpr), Math.floor(spacing * dpr)));
+  const scaledX = Math.round(xCss * dpr);
+  const wickLeftDev = scaledX - Math.floor(wickDev * 0.5);
+  let bodyDev = Math.max(wickDev, Math.round(optimalTvCandleBodyDev(spacing, dpr) * bodyScale));
+  if (bodyDev >= 2 && (wickDev % 2) !== (bodyDev % 2)) {
+    bodyDev -= 1;
+  }
+  bodyDev = Math.max(wickDev, bodyDev);
+  const bodyLeftDev = scaledX - Math.floor(bodyDev * 0.5);
   return {
     wickX: wickLeftDev / dpr,
     wickW: wickDev / dpr,
-    bodyX: (wickLeftDev - sideDev) / dpr,
+    bodyX: bodyLeftDev / dpr,
     bodyW: bodyDev / dpr,
     center: (wickLeftDev + wickDev / 2) / dpr
   };

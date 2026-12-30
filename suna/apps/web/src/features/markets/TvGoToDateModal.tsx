@@ -31,7 +31,7 @@ function buildMonthGrid(year: number, month: number): (number | null)[] {
 }
 
 const TV_TEXT_STYLE: React.CSSProperties = {
-  fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+  fontFamily: '"Trebuchet MS", Arial, sans-serif',
   textTransform: 'none',
   fontVariant: 'normal',
   fontVariantCaps: 'normal',
@@ -42,11 +42,13 @@ export interface TvGoToDateModalProps {
   open: boolean;
   onClose: () => void;
   getChart: () => Vela | null;
+  initialTab?: 'date' | 'range';
+  onSelectRange?: (fromMs: number, toMs: number) => void;
 }
 
-export default function TvGoToDateModal({ open, onClose, getChart }: TvGoToDateModalProps) {
+export default function TvGoToDateModal({ open, onClose, getChart, initialTab = 'date', onSelectRange }: TvGoToDateModalProps) {
   const today = useMemo(() => new Date(), []);
-  const [tab, setTab] = useState<'date' | 'range'>('date');
+  const [tab, setTab] = useState<'date' | 'range'>(initialTab);
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selected, setSelected] = useState<Date>(() => new Date(today.getFullYear(), today.getMonth(), today.getDate()));
@@ -76,13 +78,20 @@ export default function TvGoToDateModal({ open, onClose, getChart }: TvGoToDateM
   };
 
   const applyGoTo = () => {
+    const [sh, sm] = startTime.split(':').map(Number);
+    const from = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), sh || 0, sm || 0).getTime();
+    if (tab === 'range' && onSelectRange) {
+      const [eh, em] = endTime.split(':').map(Number);
+      const to = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), eh || 23, em || 59).getTime();
+      onSelectRange(Math.min(from, to), Math.max(from, to));
+      onClose();
+      return;
+    }
     const ch = getChart() as unknown as {
       getVisibleRange?: () => { from: number; to: number } | null;
       setVisibleRange?: (r: { from: number; to: number }) => void;
     } | null;
     if (ch?.setVisibleRange) {
-      const [sh, sm] = startTime.split(':').map(Number);
-      const from = new Date(selected.getFullYear(), selected.getMonth(), selected.getDate(), sh || 0, sm || 0).getTime();
       if (tab === 'range') {
         const [eh, em] = endTime.split(':').map(Number);
         const to = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), eh || 23, em || 59).getTime();

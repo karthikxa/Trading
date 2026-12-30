@@ -372,7 +372,7 @@ export default function TvOrderTicket({
   };
 
   const tvFontStyle: React.CSSProperties = {
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif',
+    fontFamily: '"Trebuchet MS", Arial, sans-serif',
     textTransform: 'none',
     fontVariant: 'normal',
     fontFeatureSettings: '"smcp" 0, "c2sc" 0',
