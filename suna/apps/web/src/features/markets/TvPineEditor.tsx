@@ -157,6 +157,8 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
   const [renameDraft, setRenameDraft] = useState('');
   const [profiler, setProfiler] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [maximized, setMaximized] = useState(false);
+  const [dockPos, setDockPos] = useState<'bottom' | 'right'>('bottom');
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
@@ -177,11 +179,11 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
 
   useEffect(() => {
     if (!open) return;
-    window.dispatchEvent(new CustomEvent('tv-pine-editor-open', { detail: { open: !minimized, width: 640 } }));
+    window.dispatchEvent(new CustomEvent('tv-pine-editor-open', { detail: { open: !minimized && dockPos === 'right', width: dockPos === 'right' ? 640 : 0 } }));
     return () => {
       window.dispatchEvent(new CustomEvent('tv-pine-editor-open', { detail: { open: false, width: 0 } }));
     };
-  }, [open, minimized]);
+  }, [open, minimized, dockPos]);
 
   useEffect(() => {
     if (!open) return;
@@ -394,29 +396,64 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
         fontVariantCaps: 'normal',
         fontFeatureSettings: '"smcp" 0, "c2sc" 0',
       }}
-      className={`pointer-events-auto fixed right-0 z-[200] flex w-[min(700px,48vw)] flex-col overflow-hidden border-l border-[#e0e3eb] bg-white ${minimized ? 'bottom-0 h-[44px] rounded-tl-[8px] border-t shadow-[-2px_0_12px_rgba(19,23,34,0.08)]' : 'top-0 bottom-0'}`}
+      className={
+        dockPos === 'bottom'
+          ? `pointer-events-auto fixed bottom-0 left-[52px] right-[48px] z-[200] flex flex-col overflow-hidden border-t border-l border-r border-[#e0e3eb] bg-white shadow-[0_-4px_16px_rgba(19,23,34,0.08)] rounded-t-[8px] ${
+              minimized ? 'h-[44px]' : maximized ? 'top-[46px]' : 'h-[min(520px,54vh)]'
+            }`
+          : `pointer-events-auto fixed right-0 z-[200] flex w-[min(700px,48vw)] flex-col overflow-hidden border-l border-[#e0e3eb] bg-white ${
+              minimized ? 'bottom-0 h-[44px] rounded-tl-[8px] border-t shadow-[-2px_0_12px_rgba(19,23,34,0.08)]' : 'top-0 bottom-0'
+            }`
+      }
     >
       {/* Header (docked, non-draggable) */}
-      <div className="flex h-[48px] items-center justify-between border-b border-[#ebebeb] px-5 select-none">
-        <span className="text-[15px] font-medium text-[#131722]">Pine Editor</span>
-        <div className="flex items-center gap-2">
+      <div className="flex h-[44px] shrink-0 items-center justify-between border-b border-[#ebebeb] px-4 select-none">
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex h-[32px] items-center gap-1.5 rounded-[6px] bg-[#f2f2f2] px-2.5 text-[14px] font-medium text-[#131722]">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="M3 13c2.5-4.5 5.5-4.5 9 0s6.5 4.5 9 0" strokeLinecap="round" />
+            </svg>
+            <span>Script</span>
+          </span>
+          <span className="max-w-[240px] truncate px-1 text-[13px] text-[#787b86]">{name}</span>
+        </div>
+        <div className="flex items-center gap-1">
           <button
             type="button"
             title={minimized ? 'Expand' : 'Minimize'}
-            onClick={() => setMinimized((m) => !m)}
-            className="flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-[#f0f3fa] text-[#131722] cursor-pointer"
+            onClick={() => {
+              setMinimized((m) => !m);
+              if (minimized) setMaximized(false);
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] hover:bg-[#f0f3fa] text-[#131722] cursor-pointer"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
               <path d="M3 11.5h10" strokeLinecap="round" />
             </svg>
           </button>
+          {dockPos === 'bottom' && (
+            <button
+              type="button"
+              title={maximized ? 'Restore panel' : 'Maximize panel'}
+              onClick={() => {
+                setMaximized((v) => !v);
+                setMinimized(false);
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-[6px] hover:bg-[#f0f3fa] text-[#131722] cursor-pointer"
+            >
+              <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+                <path fill="currentColor" d="M4.5 12A1.5 1.5 0 0 1 3 10.5V9H2v1.5A2.5 2.5 0 0 0 4.5 13h6a2.5 2.5 0 0 0 2.5-2.5V9h-1v1.5c0 .83-.67 1.5-1.5 1.5h-6z" />
+                <path fill="currentColor" d="M4.5 3C3.67 3 3 3.67 3 4.5V6H2V4.5A2.5 2.5 0 0 1 4.5 2h6A2.5 2.5 0 0 1 13 4.5V6h-1V4.5c0-.83-.67-1.5-1.5-1.5h-6z" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             title="Close"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-[6px] hover:bg-[#f0f3fa] text-[#131722] cursor-pointer"
+            className="flex h-7 w-7 items-center justify-center rounded-[6px] hover:bg-[#f0f3fa] text-[#131722] cursor-pointer"
           >
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4">
               <path d="M4 4l10 10M14 4L4 14" strokeLinecap="round" />
             </svg>
           </button>
@@ -486,12 +523,20 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
                     </svg>
                     <span>Version history...</span>
                   </div>
-                  <button type="button" onClick={() => setMenuOpen(null)} className="flex w-full items-center gap-3 px-4 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDockPos((p) => (p === 'bottom' ? 'right' : 'bottom'));
+                      setMaximized(false);
+                      setMenuOpen(null);
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+                  >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
                       <rect x="4" y="4" width="16" height="16" rx="2" />
                       <path d="M12 8v7m0 0-3-3m3 3 3-3M7 18h10" />
                     </svg>
-                    <span>Move script to bottom</span>
+                    <span>{dockPos === 'bottom' ? 'Move script to right' : 'Move script to bottom'}</span>
                   </button>
                   <div className="my-1.5 h-px bg-[#ebebeb]" />
                   <button type="button" onClick={handleNew} className="flex w-full items-center gap-3 px-4 py-2 text-[14px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer">
