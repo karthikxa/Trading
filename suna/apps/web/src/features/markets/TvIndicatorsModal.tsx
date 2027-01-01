@@ -205,7 +205,7 @@ export default function TvIndicatorsModal({
           fontFeatureSettings: '"smcp" 0, "c2sc" 0',
           transform: `translate(${offset.x}px, ${offset.y}px)`,
         }}
-        className="pointer-events-auto flex h-[680px] max-h-[88vh] w-[840px] max-w-full flex-col overflow-hidden rounded-[20px] border border-[#ebebeb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] text-[#131722] dark:text-[#d1d4dc] shadow-[0_12px_40px_rgba(0,0,0,0.12)] select-none"
+        className="pointer-events-auto flex h-[638px] max-h-[88vh] w-[840px] max-w-full flex-col overflow-hidden rounded-[20px] border border-[#ebebeb] dark:border-[#2a2e39] bg-white dark:bg-[#1e222d] text-[#000000] dark:text-[#d1d4dc] shadow-[0_12px_40px_rgba(0,0,0,0.12)] select-none"
       >
         {/* Draggable Header */}
         <div
@@ -213,7 +213,7 @@ export default function TvIndicatorsModal({
           style={{ cursor: dragging ? 'grabbing' : 'grab' }}
           className="flex items-center justify-between px-6 pt-5 pb-3"
         >
-          <h2 className="text-[20px] font-semibold tracking-tight">
+          <h2 className="text-[20px] font-semibold leading-[28px] text-[#000000] dark:text-white">
             Indicators, metrics, and strategies
           </h2>
           <div className="flex items-center gap-3">
@@ -221,10 +221,10 @@ export default function TvIndicatorsModal({
               type="button"
               onClick={onClose}
               aria-label="Close"
-              className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#f0f3fa] dark:hover:bg-[#2a2e39] cursor-pointer"
+              className="flex h-[34px] w-[34px] items-center justify-center rounded-[8px] text-[#000000] hover:bg-[#ebebeb] dark:text-white dark:hover:bg-[#2a2e39] cursor-pointer"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-                <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="14" height="14">
+                <path stroke="currentColor" strokeWidth="1.2" d="m1.5 1.5 11 11m0-11-11 11" vectorEffect="non-scaling-stroke" />
               </svg>
             </button>
           </div>
@@ -232,8 +232,8 @@ export default function TvIndicatorsModal({
 
         {/* Search Input */}
         <div className="px-6 pb-3.5 border-b border-[#ebebeb] dark:border-[#2a2e39]">
-          <div className="flex h-11 items-center gap-2.5 rounded-[10px] border border-[#d8dbe2] dark:border-[#363a45] bg-white dark:bg-[#131722] px-3.5 focus-within:border-[#b2b5be]">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="text-[#787b86] shrink-0">
+          <div className="flex h-[39px] items-center gap-2.5 rounded-[10px] border border-[#d8dbe2] dark:border-[#363a45] bg-white dark:bg-[#131722] px-3 focus-within:border-[#b2b5be]">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="text-[#707070] shrink-0">
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" strokeLinecap="round" />
             </svg>
@@ -246,7 +246,7 @@ export default function TvIndicatorsModal({
                 if (e.key === 'Escape') onClose();
               }}
               placeholder="Search"
-              className="w-full border-0 bg-transparent text-[15px] outline-none focus:outline-none focus:ring-0 placeholder:text-[#8c8f99]"
+              className="w-full border-0 bg-transparent text-[16px] font-normal leading-[24px] text-[#000000] dark:text-white outline-none focus:outline-none focus:ring-0 placeholder:text-[#8c8f99]"
             />
           </div>
         </div>
@@ -254,23 +254,23 @@ export default function TvIndicatorsModal({
         {/* Two-column Body */}
         <div className="flex flex-1 min-h-0">
           {/* Sidebar */}
-          <nav className="w-[240px] shrink-0 border-r border-[#ebebeb] dark:border-[#2a2e39] px-3.5 py-4 space-y-5 overflow-y-auto">
+          <nav className="w-[224px] shrink-0 border-r border-[#ebebeb] dark:border-[#2a2e39] px-3 py-3 space-y-4 overflow-y-auto">
             <div>
-              <div className="px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
-                Personal
+              <div className="py-[7px] pl-[12px] text-[11px] font-normal leading-[16px] tracking-[0.4px] uppercase text-[#707070]">
+                PERSONAL
               </div>
               <button
                 type="button"
                 onClick={() => setTab('favorites')}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
+                  'flex h-[40px] w-full items-center gap-2 rounded-[8px] px-[8px] text-[14px] font-normal transition-colors cursor-pointer',
                   tab === 'favorites'
-                    ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
-                    : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
+                    ? 'bg-[#ebebeb] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
+                    : 'text-[#000000] dark:text-[#d1d4dc] hover:bg-[#f2f2f2] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3 6.2 20.4l1.1-6.5-4.7-4.6 6.5-.9L12 2.5z" strokeLinejoin="round" />
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor" className="shrink-0">
+                  <path fillRule="evenodd" d="m17.13 9.74 7.37.9-5.44 5.06L20.4 23 14 19.38 7.6 23l1.34-7.3-5.44-5.06 7.37-.9L14 3l3.13 6.74Zm3.99 2-3.68 3.42.9 4.96L14 17.66l-4.34 2.46.9-4.96-3.68-3.42 5-.6L14 6.56l2.12 4.56 5 .61Z" />
                 </svg>
                 <span>Favorites</span>
               </button>
@@ -278,15 +278,14 @@ export default function TvIndicatorsModal({
                 type="button"
                 onClick={() => setTab('myscripts')}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
+                  'flex h-[40px] w-full items-center gap-2 rounded-[8px] px-[8px] text-[14px] font-normal transition-colors cursor-pointer',
                   tab === 'myscripts'
-                    ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
-                    : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
+                    ? 'bg-[#ebebeb] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
+                    : 'text-[#000000] dark:text-[#d1d4dc] hover:bg-[#f2f2f2] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <circle cx="12" cy="8" r="3.6" />
-                  <path d="M5 20c0-3.6 3.2-6 7-6s7 2.4 7 6" strokeLinecap="round" />
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" className="shrink-0">
+                  <path fill="currentColor" d="M11 10.5c0-1.02.27-1.89.8-2.5.54-.6 1.39-1 2.7-1 1.31 0 2.16.4 2.7 1 .53.61.8 1.48.8 2.5s-.27 1.89-.8 2.5c-.54.6-1.39 1-2.7 1-1.31 0-2.16-.4-2.7-1a3.75 3.75 0 0 1-.8-2.5zM14.5 6c-1.53 0-2.68.49-3.44 1.34A4.67 4.67 0 0 0 10 10.5c0 1.19.31 2.32 1.06 3.16.76.85 1.91 1.34 3.44 1.34s2.68-.49 3.44-1.34A4.67 4.67 0 0 0 19 10.5c0-1.19-.31-2.32-1.06-3.16C17.18 6.49 16.03 6 14.5 6zM7 23c0-2.4 1.83-5 5-5h5c3.17 0 5 2.6 5 5h1c0-2.85-2.17-6-6-6h-5c-3.83 0-6 3.15-6 6h1z" />
                 </svg>
                 <span>My scripts</span>
               </button>
@@ -294,36 +293,35 @@ export default function TvIndicatorsModal({
                 type="button"
                 onClick={() => setTab('active')}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
+                  'flex h-[40px] w-full items-center gap-2 rounded-[8px] px-[8px] text-[14px] font-normal transition-colors cursor-pointer',
                   tab === 'active'
-                    ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
-                    : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
+                    ? 'bg-[#ebebeb] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
+                    : 'text-[#000000] dark:text-[#d1d4dc] hover:bg-[#f2f2f2] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <path d="M4 17l5-5 4 4 7-8" strokeLinecap="round" strokeLinejoin="round" />
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0">
+                  <path d="M5 17l5-5 4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
                 <span>On chart</span>
               </button>
             </div>
 
             <div>
-              <div className="px-3 pb-2 text-[11px] font-medium uppercase tracking-wider text-[#787b86]">
-                Built-in
+              <div className="py-[7px] pl-[12px] text-[11px] font-normal leading-[16px] tracking-[0.4px] uppercase text-[#707070]">
+                BUILT-IN
               </div>
               <button
                 type="button"
                 onClick={() => setTab('technicals')}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-[8px] px-3 py-2.5 text-[15px] font-medium transition-colors cursor-pointer',
+                  'flex h-[40px] w-full items-center gap-2 rounded-[8px] px-[8px] text-[14px] font-normal transition-colors cursor-pointer',
                   tab === 'technicals'
-                    ? 'bg-[#f0f0f0] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
-                    : 'text-[#131722] dark:text-[#d1d4dc] hover:bg-[#f5f5f5] dark:hover:bg-[#262b38]',
+                    ? 'bg-[#ebebeb] text-[#000000] dark:bg-[#2a2e39] dark:text-white'
+                    : 'text-[#000000] dark:text-[#d1d4dc] hover:bg-[#f2f2f2] dark:hover:bg-[#262b38]',
                 )}
               >
-                <svg width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 13l4-4 5 4 6-6" />
-                  <path d="M5 21v-2m4 2v-5m4 5v-3m4 3v-6m4 6v-4" />
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" className="shrink-0">
+                  <path fill="currentColor" d="m22.85 7.85-4.58 4.59a2.5 2.5 0 0 1-3.54 0l-3.17-3.17a1.5 1.5 0 0 0-2.12 0l-4.59 4.58-.7-.7 4.58-4.59a2.5 2.5 0 0 1 3.54 0l3.17 3.17a1.5 1.5 0 0 0 2.12 0l4.59-4.58.7.7ZM11 22V22h-1V14h1V22Zm12 0V22h-1V14h1V22ZM8 22V22H7V16h1V22Zm6 0V22h-1V16h1V22Zm6 0V22h-1V16h1V22Zm-3 0V22h-1V18h1V22ZM5 22V22H4V19h1V22Z" />
                 </svg>
                 <span>Technicals</span>
               </button>

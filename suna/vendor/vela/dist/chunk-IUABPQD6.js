@@ -2155,9 +2155,9 @@ function attachChromeTooltip(anchor, opts) {
     if (!text) return;
     const doc = anchor.ownerDocument;
     tip = doc.createElement("div");
+    tip.className = "vela-tv-tooltip";
     tip.textContent = text;
-    tip.style.cssText = "position:absolute;z-index:var(--vela-z-tooltip);pointer-events:none;background:var(--vela-bg);border:1px solid var(--vela-border);color:var(--vela-fg);border-radius:var(--vela-radius-md);padding:4px 9px;box-shadow:var(--vela-shadow);font:var(--vela-font-size-md) var(--vela-font);" + (opts.wrap ? "max-width:260px;" : "white-space:nowrap;");
-    applyChromeTokens(tip, opts.theme());
+    tip.style.cssText = 'position:absolute;z-index:99999;pointer-events:none;background:#1f1f1f;border:none;color:#ffffff;border-radius:5px;padding:5px 9px;box-shadow:0 2px 8px rgba(0,0,0,0.22);font:500 12.5px "Trebuchet MS",Arial,sans-serif;line-height:1.25;' + (opts.wrap ? "max-width:260px;" : "white-space:nowrap;");
     opts.host.appendChild(tip);
     const a = anchor.getBoundingClientRect();
     const h = opts.host.getBoundingClientRect();
@@ -2165,15 +2165,19 @@ function attachChromeTooltip(anchor, opts) {
       tip.style.left = `${a.right - h.left + 8}px`;
       tip.style.top = `${a.top - h.top + (a.height - tip.offsetHeight) / 2}px`;
     } else {
-      const left = Math.min(a.left - h.left, Math.max(0, h.width - tip.offsetWidth - 4));
-      tip.style.left = `${Math.max(0, left)}px`;
-      tip.style.top = opts.placement === "above" ? `${Math.max(0, a.top - h.top - tip.offsetHeight - 6)}px` : `${a.bottom - h.top + 6}px`;
+      const center = a.left - h.left + a.width / 2 - tip.offsetWidth / 2;
+      const left = Math.min(center, Math.max(0, h.width - tip.offsetWidth - 4));
+      tip.style.left = `${Math.max(4, left)}px`;
+      const aboveTop = a.top - h.top - tip.offsetHeight - 8;
+      const placeAbove = opts.placement === "above" || aboveTop >= 4;
+      tip.style.top = placeAbove ? `${Math.max(4, aboveTop)}px` : `${a.bottom - h.top + 8}px`;
+      if (placeAbove) tip.dataset.pos = "above";
     }
   };
   const arm = (e) => {
     if (e.pointerType !== "mouse") return;
     clear();
-    timer = window.setTimeout(show, opts.delayMs ?? 700);
+    timer = window.setTimeout(show, opts.delayMs ?? 220);
   };
   anchor.addEventListener("pointerenter", arm);
   anchor.addEventListener("pointerleave", clear);
@@ -5251,7 +5255,7 @@ var InputsUI = class {
     srcBtn.setAttribute("aria-label", "Source code");
     srcBtn.dataset.velaCtl = "source";
     this.tip(this.rowTips, id, srcBtn, () => "Source code");
-    srcBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H8a2 2 0 0 0-2 2v3.5A2.5 2.5 0 0 1 3.5 12 2.5 2.5 0 0 1 6 14.5V18a2 2 0 0 0 2 2h1"/><path d="M15 4h1a2 2 0 0 1 2 2v3.5a2.5 2.5 0 0 0 2.5 2.5 2.5 2.5 0 0 0-2.5 2.5V18a2 2 0 0 1-2 2h-1"/></svg>';
+    srcBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M6.8 3H8v1.2H6.8c-.7 0-1.1.3-1.1 1v2c0 1-.4 1.6-1.2 1.8.8.2 1.2.8 1.2 1.8v2c0 .7.4 1 1.1 1H8V15H6.8c-1.4 0-2.3-.8-2.3-2.1v-1.8c0-.9-.4-1.3-1.3-1.3h-.2V8.2h.2c.9 0 1.3-.4 1.3-1.3V5.1C4.5 3.8 5.4 3 6.8 3Zm4.4 0H10v1.2h1.2c.7 0 1.1.3 1.1 1v2c0 1 .4 1.6 1.2 1.8-.8.2-1.2.8-1.2 1.8v2c0 .7-.4 1-1.1 1H10V15h1.2c1.4 0 2.3-.8 2.3-2.1v-1.8c0-.9.4-1.3 1.3-1.3h.2V8.2h-.2c-.9 0-1.3-.4-1.3-1.3V5.1C13.5 3.8 12.6 3 11.2 3Z"/></svg>';
     srcBtn.className = "vela-ind-ctl";
     srcBtn.style.cssText = LEGEND_CTL_CSS;
     srcBtn.addEventListener("click", (e) => {
@@ -5549,13 +5553,13 @@ var TEXT5 = {
   maximize: msg("chart.paneControls.maximize", "Maximize panel")
 };
 var ICONS = {
-  up: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14V4M5 8l4-4 4 4"/></svg>',
-  down: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v10M5 10l4 4 4-4"/></svg>',
-  remove: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="16" height="16"><path fill="currentColor" d="M7.5 4a.5.5 0 0 0-.5.5V5h4v-.5a.5.5 0 0 0-.5-.5h-3ZM12 5h3v1h-1.05l-.85 7.67A1.5 1.5 0 0 1 11.6 15H6.4a1.5 1.5 0 0 1-1.5-1.33L4.05 6H3V5h3v-.5C6 3.67 6.67 3 7.5 3h3c.83 0 1.5.67 1.5 1.5V5ZM5.06 6l.84 7.56a.5.5 0 0 0 .5.44h5.2a.5.5 0 0 0 .5-.44L12.94 6H5.06Z"></path></svg>',
-  collapse: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5 9 8l3.5-3.5M5.5 13.5 9 10l3.5 3.5"/></svg>',
-  expand: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.5 9 4l3.5 3.5M5.5 10.5 9 14l3.5-3.5"/></svg>',
-  maximize: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2M11 3.5h2A1.5 1.5 0 0 1 14.5 5v2M14.5 11v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 14.5H5A1.5 1.5 0 0 1 3.5 13v-2"/></svg>',
-  restore: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5v2A1.5 1.5 0 0 1 5.5 7h-2M11 3.5v2A1.5 1.5 0 0 0 12.5 7h2M14.5 11h-2a1.5 1.5 0 0 0-1.5 1.5v2M3.5 11h2A1.5 1.5 0 0 1 7 12.5v2"/></svg>'
+  up: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14V4M5.2 7.8 9 4l3.8 3.8"/></svg>',
+  down: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v10M5.2 10.2 9 14l3.8-3.8"/></svg>',
+  remove: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="15" height="15"><path fill="currentColor" d="M7.5 4a.5.5 0 0 0-.5.5V5h4v-.5a.5.5 0 0 0-.5-.5h-3ZM12 5h3v1h-1.05l-.85 7.67A1.5 1.5 0 0 1 11.6 15H6.4a1.5 1.5 0 0 1-1.5-1.33L4.05 6H3V5h3v-.5C6 3.67 6.67 3 7.5 3h3c.83 0 1.5.67 1.5 1.5V5ZM5.06 6l.84 7.56a.5.5 0 0 0 .5.44h5.2a.5.5 0 0 0 .5-.44L12.94 6H5.06Z"></path></svg>',
+  collapse: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.2 9 6.2l3-3M6 14.8l3-3 3 3"/></svg>',
+  expand: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.2 9 3.2l3 3M6 11.8l3 3 3-3"/></svg>',
+  maximize: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7V5.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2V7M14.5 11v1.5a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V11"/></svg>',
+  restore: '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5v2a1 1 0 0 1-1 1h-2M11.5 3.5v2a1 1 0 0 0 1 1h2M14.5 11.5h-2a1 1 0 0 0-1 1v2M3.5 11.5h2a1 1 0 0 1 1 1v2"/></svg>'
 };
 var PaneControls = class {
   constructor(plot, deps) {
@@ -5616,7 +5620,11 @@ var PaneControls = class {
   buildButtons(cluster, p) {
     cluster.textContent = "";
     if (p.kind === "study") {
-      cluster.appendChild(this.button(ICONS.up, this.t(TEXT5.moveUp), p.index <= 1, () => this.deps.onMove(p.id, "up"), { role: "up" }));
+      if (p.index === 0) {
+        cluster.appendChild(this.button(ICONS.down, this.t(TEXT5.moveDown), p.index >= p.count - 1, () => this.deps.onMove(p.id, "down"), { role: "down" }));
+      } else {
+        cluster.appendChild(this.button(ICONS.up, this.t(TEXT5.moveUp), false, () => this.deps.onMove(p.id, "up"), { role: "up" }));
+      }
       cluster.appendChild(this.button(ICONS.remove, "Remove pane", false, () => {
         const lg = this.plot.querySelector(`[data-vela-pane="${p.id}"]`);
         const rm = lg?.querySelector('[data-vela-ctl="remove"]');
@@ -27098,7 +27106,7 @@ var NativeRenderer = class _NativeRenderer {
     const i = ordered.findIndex((p) => p.id === paneId);
     if (i < 0) return;
     const j = dir === "up" ? i - 1 : i + 1;
-    if (j < 1 || j >= ordered.length) return;
+    if (j < 0 || j >= ordered.length) return;
     const ids = ordered.map((p) => p.id);
     const tmp = ids[i];
     ids[i] = ids[j];
@@ -31621,12 +31629,11 @@ var EngineOrchestrator = class _EngineOrchestrator {
     return panes;
   }
   movePane(paneId, dir) {
-    if (paneId === "price") return;
     const existing = this.existingPaneIds();
     const i = existing.indexOf(paneId);
     if (i < 0) return;
     const j = dir === "up" ? i - 1 : i + 1;
-    if (j <= 0 || j >= existing.length) return;
+    if (j < 0 || j >= existing.length) return;
     [existing[i], existing[j]] = [existing[j], existing[i]];
     this.reorderPanes(existing);
     this.events.emit("pane:moved", { paneId, dir });

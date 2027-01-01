@@ -6,13 +6,13 @@ import TvGoToDateModal from './TvGoToDateModal';
 import { cn } from '@/lib/utils';
 
 const RANGE_PRESETS = [
-  { id: '1D', label: '1D', tf: '5', ms: 86_400_000 },
-  { id: '5D', label: '5D', tf: '15', ms: 5 * 86_400_000 },
-  { id: '1M', label: '1M', tf: '60', ms: 30 * 86_400_000 },
-  { id: '3M', label: '3M', tf: '240', ms: 90 * 86_400_000 },
-  { id: '6M', label: '6M', tf: 'D', ms: 180 * 86_400_000 },
+  { id: '1D', label: '1D', tf: '1', ms: 86_400_000 },
+  { id: '5D', label: '5D', tf: '5', ms: 5 * 86_400_000 },
+  { id: '1M', label: '1M', tf: '30', ms: 30 * 86_400_000 },
+  { id: '3M', label: '3M', tf: '60', ms: 90 * 86_400_000 },
+  { id: '6M', label: '6M', tf: '120', ms: 180 * 86_400_000 },
   { id: 'YTD', label: 'YTD', tf: 'D', ms: 0 },
-  { id: '1Y', label: '1Y', tf: 'D', ms: 365 * 86_400_000 },
+  { id: '1Y', label: '1Y', tf: 'W', ms: 365 * 86_400_000 },
   { id: '5Y', label: '5Y', tf: 'W', ms: 5 * 365 * 86_400_000 },
   { id: 'ALL', label: 'ALL', tf: 'W', ms: 0 },
 ];
@@ -173,11 +173,15 @@ export default function TvBottombar({
               fit?: () => void;
             } | null;
             ch?.renderer?.set?.('autoScale', true);
-            const list = ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
-            if (list.length > 2 && ch?.setVisibleRange) {
-              const from = list[Math.max(0, list.length - 120)].time;
-              const last = list[list.length - 1].time;
-              ch.setVisibleRange({ from, to: last + Math.max(1, last - from) * 0.08 });
+            const win = window as unknown as { __tvLastBars?: Array<{ t?: number }>; __tvLastBarStepMs?: number };
+            const cached = (win.__tvLastBars ?? []).filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
+            const stepMs = win.__tvLastBarStepMs || 900_000;
+            if (cached.length > 2 && ch?.setVisibleRange) {
+              const last = cached[cached.length - 1].t!;
+              ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
+            } else if (ch?.setVisibleRange) {
+              const last = Date.now();
+              ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
             } else {
               ch?.resetView?.();
               ch?.fit?.();

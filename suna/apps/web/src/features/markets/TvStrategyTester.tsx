@@ -177,10 +177,12 @@ function runBacktest(bars: BacktestBar[], stratId: string, capital: number) {
 export function TvStrategyTesterBody({
   symbol,
   stratId,
+  script,
   getBars,
 }: {
   symbol: string;
   stratId: string;
+  script?: { id: string; name: string; code: string } | null;
   getBars: () => BacktestBar[];
 }) {
   const [chartTab, setChartTab] = useState<'equity' | 'pnl' | 'drawdown'>('equity');
@@ -295,25 +297,25 @@ export function TvStrategyTesterBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, fallbackBars, barTick, period]);
 
+  const activeScriptName = script?.name || STRATEGIES.find((s) => s.id === stratId)?.label || 'Strategy';
   const activePineCode = useMemo(() => {
+    if (script?.code) return script.code;
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(PINE_SCRIPTS_KEY) : null;
       if (raw) {
         const list = JSON.parse(raw) as Array<{ id?: string; name?: string; code?: string; active?: boolean }>;
         if (Array.isArray(list)) {
-          const match = list.find((s) => s.active && s.code) || list.find((s) => s.code);
+          const match = list.find((s) => s.id === stratId && s.code) || list.find((s) => s.active !== false && s.code);
           if (match?.code) return match.code;
         }
       }
-    } catch { /* fall back to preset snippet */ }
-    if (stratId === 'ema') return 'strategy("EMA Cross 9/21", commission_value=0.06, slippage=1)\nfastLen = input.int(9)\nslowLen = input.int(21)\nta.ema(close, fastLen)';
-    if (stratId === 'breakout') return 'strategy("Range Breakout 20/10", commission_value=0.06, slippage=1)\nta.highest(high, 20)';
-    return 'strategy("BTC Donchian Ensemble", initial_capital=100000, commission_value=0.06, slippage=1)\ntarget = input.float(0.25)\nmaxLev = input.float(2)\nthr = input.float(0.2)\nm1 = model(10)\nm2 = model(20)\nm3 = model(30)\nm4 = model(60)\nm5 = model(90)\nm6 = model(120)\nm7 = model(180)\nm8 = model(250)';
-  }, [stratId]);
+    } catch { /* ignore */ }
+    return '';
+  }, [script?.code, stratId]);
 
   const stats = useMemo(() => {
     const raw = effectiveBars;
-    const activeLabel = STRATEGIES.find((s) => s.id === stratId)?.label ?? 'Strategy';
+    const activeLabel = activeScriptName;
     const overrides = {
       targetVol: stratSettings.targetVol,
       maxLeverage: stratSettings.maxExposure,
@@ -356,7 +358,7 @@ export function TvStrategyTesterBody({
     if (typeof window === 'undefined') return;
     window.dispatchEvent(new CustomEvent('tv-strategy-exposure', {
       detail: {
-        label: STRATEGIES.find((s) => s.id === stratId)?.label ?? 'BTC Donchian Ensemble',
+        label: activeScriptName,
         paramsText: `${stratSettings.targetVol} ${stratSettings.maxExposure} ${stratSettings.rebalanceThr}`,
         points: stats.equity.map((p) => ({ time: p.time, value: p.marginUtilPct })),
         color: stratSettings.exposureColor || '#009688',
@@ -366,7 +368,7 @@ export function TvStrategyTesterBody({
         visible: stratSettings.showExposure !== false,
       },
     }));
-  }, [stats.equity, stratId, stratSettings]);
+  }, [stats.equity, activeScriptName, stratSettings]);
 
   // Allow sub-pane gear icon to open Strategy Settings modal
   React.useEffect(() => {
@@ -1870,7 +1872,7 @@ export function TvStrategyTesterBody({
       )}
       <TvStrategySettingsModal
         open={settingsOpen}
-        title={STRATEGIES.find((s) => s.id === stratId)?.label ?? 'Strategy'}
+        title={activeScriptName}
         value={{
           ...stratSettings,
           initialCapital: capital,
@@ -1897,7 +1899,7 @@ export function TvStrategyTesterBody({
       <TvStrategyAlertModal
         open={alertOpen}
         symbol={symbol}
-        strategyLabel={`${STRATEGIES.find((s) => s.id === stratId)?.label ?? 'Strategy'} (${stratSettings.targetVol}, ${stratSettings.maxExposure}, ${stratSettings.rebalanceThr})`}
+        strategyLabel={`${activeScriptName} (${stratSettings.targetVol}, ${stratSettings.maxExposure}, ${stratSettings.rebalanceThr})`}
         onClose={() => setAlertOpen(false)}
       />
         </div>

@@ -29,6 +29,12 @@ export class YahooProvider implements DataProvider {
     const bars = data?.ok && Array.isArray(data.bars) ? data.bars : [];
     const last = bars[bars.length - 1];
     if (last && typeof window !== 'undefined' && Number.isFinite(last.close)) {
+      const win = window as unknown as { __tvLastBars?: Array<{ t: number }>; __tvLastBarStepMs?: number };
+      win.__tvLastBars = bars.slice(-200).map((b) => ({ t: b.time }));
+      if (bars.length >= 2) {
+        const dt = bars[bars.length - 1].time - bars[bars.length - 2].time;
+        if (Number.isFinite(dt) && dt > 0) win.__tvLastBarStepMs = dt;
+      }
       window.dispatchEvent(
         new CustomEvent('tv-paper-price', {
           detail: { symbol: clean.replace(/^.*:/, '').toUpperCase(), price: last.close },

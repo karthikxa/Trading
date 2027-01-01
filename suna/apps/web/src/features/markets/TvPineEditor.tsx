@@ -121,13 +121,18 @@ function highlightPine(code: string): string {
       const cIdx = line.indexOf('//');
       const codePart = cIdx >= 0 ? line.slice(0, cIdx) : line;
       const commentPart = cIdx >= 0 ? line.slice(cIdx) : '';
-      const out = codePart.replace(/("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*\b)/g, (tok) => {
+      const out = codePart.replace(/("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?\b)/g, (tok) => {
         if (tok.startsWith('"') || tok.startsWith("'")) return `<span style="color:#2e7d32">${esc(tok)}</span>`;
-        if (/^\d/.test(tok)) return `<span style="color:#f57c00">${esc(tok)}</span>`;
-        if (TYPES.has(tok)) return `<span style="color:#00695c;font-weight:600">${esc(tok)}</span>`;
-        if (KEYWORDS.has(tok)) return `<span style="color:#2962ff;font-weight:500">${esc(tok)}</span>`;
+        if (/^\d/.test(tok)) return `<span style="color:#e65100">${esc(tok)}</span>`;
+        if (TYPES.has(tok)) return `<span style="color:#00796b;font-weight:600">${esc(tok)}</span>`;
+        if (tok.includes('.')) {
+          const ns = tok.split('.')[0];
+          if (FUNCS.has(ns)) return `<span style="color:#1976d2">${esc(tok)}</span>`;
+          if (BUILTINS.has(ns)) return `<span style="color:#d93025">${esc(tok)}</span>`;
+        }
+        if (KEYWORDS.has(tok)) return `<span style="color:#1976d2;font-weight:500">${esc(tok)}</span>`;
         if (BUILTINS.has(tok)) return `<span style="color:#d93025">${esc(tok)}</span>`;
-        if (FUNCS.has(tok)) return `<span style="color:#1565c0">${esc(tok)}</span>`;
+        if (FUNCS.has(tok)) return `<span style="color:#1976d2">${esc(tok)}</span>`;
         return esc(tok);
       });
       return (out + (commentPart ? `<span style="color:#787b86">${esc(commentPart)}</span>` : '')) || ' ';
@@ -741,6 +746,7 @@ export default function TvPineEditor({ open, initialScript, getChart, onClose }:
                 </span>
               )}
               <span>Line {cursor.line}, Col {cursor.col}</span>
+              <span>Pine Script® v{code.match(/\/\/@version\s*=\s*(\d+)/)?.[1] ?? '5'}</span>
             </div>
           </div>
         </>

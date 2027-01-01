@@ -354,11 +354,48 @@
 .vela-popover,
 .vela-popover *,
 [style*="Trebuchet MS"],
-[style*="Trebuchet MS"] * {
+[style*="Trebuchet MS"] *,
+[style*="Trebuchet MS"] textarea::placeholder,
+[style*="Trebuchet MS"] input::placeholder {
     font-family: "Trebuchet MS", Arial, sans-serif !important;
     font-variant: normal !important;
     font-variant-caps: normal !important;
     font-feature-settings: "smcp" 0, "c2sc" 0 !important;
+}
+
+/* Universal TradingView dark tooltip with subtle arrow caret */
+.vela-tv-tooltip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 5px solid transparent;
+}
+.vela-tv-tooltip[data-pos="above"]::after {
+    top: 100%;
+    border-top-color: #1f1f1f;
+}
+.vela-tv-tooltip:not([data-pos="above"])::after {
+    bottom: 100%;
+    border-bottom-color: #1f1f1f;
+}
+
+/* Show both left legend controls and right pane buttons together cleanly */
+.vela-cell:hover [data-vela-pane] span:has(> .vela-ind-ctl),
+.vela-cell:hover [data-vela-pane] span:has(> .vela-ind-close) {
+    display: inline-flex !important;
+    opacity: 1 !important;
+}
+.vela-cell:hover [data-vela-pane] .vela-ind-ctl,
+.vela-cell:hover [data-vela-pane] .vela-ind-close,
+.vela-cell:hover .vela-pc-btn {
+    opacity: 1 !important;
+}
+/* Prevent Vela legend icons from shaking when live numeric values change width */
+[data-vela-pane] span[style*="tabular-nums"] {
+    min-width: 68px !important;
+    display: inline-block !important;
+    font-variant-numeric: tabular-nums !important;
 }
 
 

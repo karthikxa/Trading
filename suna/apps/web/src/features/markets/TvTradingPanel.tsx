@@ -12,7 +12,8 @@ import {
   type PaperBalanceRecord,
   type PaperTradeRecord,
 } from './TvPositionLines';
-import { STRATEGIES, TvStrategyTesterBody, type BacktestBar } from './TvStrategyTester';
+import { TvStrategyTesterBody, type BacktestBar } from './TvStrategyTester';
+import { loadSavedScripts, type SavedPineScript } from './TvPineEditor';
 
 const PANEL_TABS = [
   'Positions',
@@ -114,9 +115,28 @@ export default function TvTradingPanel({
   getBars,
 }: TvTradingPanelProps) {
   const [activeLane, setActiveLane] = useState<'strategy' | 'broker'>('broker');
-  const [stratId, setStratId] = useState<string>('donchian');
+  const [userScripts, setUserScripts] = useState<SavedPineScript[]>([]);
+  const [stratId, setStratId] = useState<string>('');
   const [stratMenuOpen, setStratMenuOpen] = useState(false);
   const stratMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const list = loadSavedScripts().filter((s) => s.active !== false && s.code?.trim());
+      setUserScripts(list);
+      setStratId((prev) => (list.some((s) => s.id === prev) ? prev : list[0]?.id ?? ''));
+      if (list.length === 0) setActiveLane((lane) => (lane === 'strategy' ? 'broker' : lane));
+    };
+    sync();
+    window.addEventListener('tv-scripts-updated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('tv-scripts-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const activeScript = userScripts.find((s) => s.id === stratId) ?? userScripts[0] ?? null;
   const [expanded, setExpanded] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [panelHeight, setPanelHeight] = useState(320);
@@ -467,6 +487,8 @@ export default function TvTradingPanel({
       {/* Top / Collapsed lane bar (single unified TradingView bottom bar) */}
       <div className="relative flex h-[42px] shrink-0 items-center justify-between px-3">
         <div className="relative flex items-center gap-1">
+          {activeScript && (
+          <>
           <div className="relative flex items-center">
             <button
               type="button"
@@ -486,7 +508,7 @@ export default function TvTradingPanel({
               )}
             >
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8.5 19H5v-3h3.5zm5 0H10v-5h3.5zm5 0H15v-7h3.5zM18 9l-1.45-1.45-3.52 3.64c-.69.71-1.83.71-2.52 0L8.85 9.47a.25.25 0 0 0-.36 0L5.08 13 4 11.96l3.41-3.54a1.75 1.75 0 0 1 2.52 0l1.66 1.73c.1.1.26.1.36 0l3.54-3.66L14 5l5-1z"/></svg>
-              <span>{STRATEGIES.find((s) => s.id === stratId)?.label ?? 'BTC Donchian Ensemble'}</span>
+              <span>{activeScript.name}</span>
               <svg
                 width="10"
                 height="10"
@@ -587,8 +609,8 @@ export default function TvTradingPanel({
                   <span className="ml-auto text-[12px] text-[#787b86]">Ctrl + O</span>
                 </button>
                 <div className="my-1 h-px bg-[#ebebeb]" />
-                {STRATEGIES.map((s) => {
-                  const active = s.id === stratId;
+                {userScripts.map((s) => {
+                  const active = s.id === activeScript?.id;
                   return (
                     <button
                       key={s.id}
@@ -604,7 +626,7 @@ export default function TvTradingPanel({
                         active && 'bg-[#f0f3fa] font-medium',
                       )}
                     >
-                      <span>{s.label}</span>
+                      <span className="truncate">{s.name}</span>
                       {active && <span className="text-[11px] font-semibold text-[#089981]">Active</span>}
                     </button>
                   );
@@ -614,6 +636,8 @@ export default function TvTradingPanel({
           </div>
 
           <span className="mx-1 h-4 w-px bg-[#e0e3eb]" />
+          </>
+          )}
 
           <button
             type="button"
@@ -769,10 +793,11 @@ export default function TvTradingPanel({
       </div>
 
       {/* Expanded Content */}
-      {expanded && activeLane === 'strategy' && (
+      {expanded && activeLane === 'strategy' && activeScript && (
         <TvStrategyTesterBody
           symbol={symbol || 'BTCUSDT'}
-          stratId={stratId}
+          stratId={activeScript.id}
+          script={activeScript}
           getBars={getBars ?? (() => [])}
         />
       )}

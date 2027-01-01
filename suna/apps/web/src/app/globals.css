@@ -1576,3 +1576,109 @@ html[data-desktop-platform='macos'] .kx-settings-mobile-titlebar .kx-settings-mo
   cursor: col-resize !important;
   user-select: none !important;
 }
+
+/* TradingView-style thin rounded overlay scrollbar (no arrows) */
+@supports not selector(::-webkit-scrollbar) {
+  .tv-thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #d6d8de transparent;
+  }
+}
+.tv-thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.tv-thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tv-thin-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.tv-thin-scroll::-webkit-scrollbar-thumb {
+  background-color: #d6d8de;
+  border-radius: 9999px;
+}
+.tv-thin-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #b8bcc6;
+}
+
+/* Hide floating chart zoom/nav buttons whenever the Order Ticket dialog is open */
+body[data-tv-order-ticket='1'] .tv-chart-nav-bar {
+  display: none !important;
+}
+
+/* Fix @luxalgo/vela native indicator legend row: collapse spacer gap & match TV JSON font/weight */
+div:has(> span > [data-vela-ctl='move']),
+div:has(> span > [data-vela-ctl='move']) * {
+  font-family: "Trebuchet MS", Arial, sans-serif !important;
+  font-weight: 400 !important;
+}
+div:has(> span > [data-vela-ctl='move']) {
+  gap: 0 !important;
+  padding: 0 4px 0 1px !important;
+  min-height: 24px !important;
+  font-size: 13px !important;
+  line-height: 18px !important;
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-radius: 0 !important;
+}
+div:has(> span > [data-vela-ctl='move']) > span:first-child,
+div:has(> span > [data-vela-ctl='move']) > span:first-child * {
+  color: #000000 !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+}
+div:has(> span > [data-vela-ctl='move']) > span:nth-child(4) {
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  margin-inline-start: 6px !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+}
+div:has(> span > [data-vela-ctl='move']) > span:nth-child(4):empty,
+div:has(> span > [data-vela-ctl='move']) > span:nth-child(4)[style*='visibility: hidden'] {
+  display: none !important;
+  margin: 0 !important;
+  width: 0 !important;
+}
+div:has(> span > [data-vela-ctl='move']) > span:has(> [data-vela-ctl='move']) {
+  gap: 0 !important;
+  margin-left: 4px !important;
+}
+div:has(> span > [data-vela-ctl='move']) .vela-ind-ctl,
+div:has(> span > [data-vela-ctl='move']) .vela-ind-close {
+  width: 28px !important;
+  height: 24px !important;
+  border-radius: 0 !important;
+}
+div:has(> span > [data-vela-ctl='move']) [data-vela-ctl='move'] {
+  border-radius: 0 4px 4px 0 !important;
+}
+
+/* Combine Vela subpane control buttons (↑, Trash, Collapse, Maximize) into one compact pill */
+.vela-control-cluster {
+  gap: 0 !important;
+  border: 1px solid #e0e3eb !important;
+  border-radius: 6px !important;
+  background: #ffffff !important;
+  overflow: hidden !important;
+  box-shadow: 0 1px 2px rgba(19, 23, 34, 0.04) !important;
+}
+.vela-control-cluster .vela-pc-btn {
+  width: 26px !important;
+  height: 24px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #131722 !important;
+}
+.vela-control-cluster .vela-pc-btn + .vela-pc-btn {
+  border-left: 1px solid #f0f3fa !important;
+}
+.vela-control-cluster .vela-pc-btn:hover {
+  background: #f0f3fa !important;
+}

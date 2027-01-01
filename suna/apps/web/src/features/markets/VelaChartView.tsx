@@ -15,6 +15,8 @@ import TvBottombar from './TvBottombar';
 import TvTradingPanel from './TvTradingPanel';
 import TvWatchlistDrawer from './TvWatchlistDrawer';
 import TvObjectTreeDrawer from './TvObjectTreeDrawer';
+import TvRightRail, { type TvRightRailPanel } from './TvRightRail';
+import TvAlertsPanel from './TvAlertsPanel';
 import TvSymbolSearchModal from './TvSymbolSearchModal';
 import TvChartContextMenu from './TvChartContextMenu';
 import TvPriceAxisPlus from './TvPriceAxisPlus';
@@ -23,6 +25,7 @@ import TvKronosBeamOverlay from './TvKronosBeamOverlay';
 import TvAlertEngine from './TvAlertEngine';
 import TvCompareOverlay from './TvCompareOverlay';
 import TvExposureSubpane from './TvExposureSubpane';
+import TvTooltipProvider from './TvTooltipProvider';
 import { syncScriptsFromDb } from './TvPineEditor';
 import { Button } from '@kortix-components/button';
 import { Badge } from '@kortix-components/badge';
@@ -639,6 +642,29 @@ export default function VelaChartView({
     mo.observe(root, { childList: true, subtree: true });
     return () => mo.disconnect();
   }, []);
+
+  useEffect(() => {
+    const prevHtml = document.documentElement.style.overflow;
+    const prevBody = document.body.style.overflow;
+    const prevHtmlH = document.documentElement.style.height;
+    const prevBodyH = document.body.style.height;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.height = '100dvh';
+    document.body.style.height = '100dvh';
+    return () => {
+      document.documentElement.style.overflow = prevHtml;
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.height = prevHtmlH;
+      document.body.style.height = prevBodyH;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onOpenSettings = () => setSettingsOpen(true);
+    window.addEventListener('tv-open-settings-modal', onOpenSettings);
+    return () => window.removeEventListener('tv-open-settings-modal', onOpenSettings);
+  }, []);
   const wsRef = useRef<VelaWorkspace | null>(null);
   const priceToYRef = useRef<((price: number) => number) | null>(null);
   const priceScaleRef = useRef<{ min: number; max: number; height: number; log: boolean } | null>(null);
@@ -651,8 +677,13 @@ export default function VelaChartView({
   const [activeSymbol, setActiveSymbol] = useState<string>(initialVelaSymbol);
   const [activeTimeframe, setActiveTimeframe] = useState<string>('15');
   const [chatOpen, setChatOpen] = useState<boolean>(false);
+  const [journalOpen, setJournalOpen] = useState<boolean>(false);
+  const [journalWidth, setJournalWidth] = useState<number>(780);
+  const journalAsideRef = useRef<HTMLElement | null>(null);
+  const journalIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState<boolean>(false);
   const [objectTreeOpen, setObjectTreeOpen] = useState<boolean>(false);
+  const [alertsPanelOpen, setAlertsPanelOpen] = useState<boolean>(false);
   const syncOptsRef = useRef({ Symbol: true, Interval: false, Crosshair: true, Time: false, 'Date range': false });
   useEffect(() => {
     const onSync = (e: Event) => {
@@ -780,7 +811,92 @@ export default function VelaChartView({
       symbol: routeVelaSymbol(initialVelaSymbol),
       timeframe: '15',
       providers: {
-        binance: () => new BinanceProvider(),
+        binance: () => {
+          const base = new BinanceProvider();
+          const mapTf = (tf: string): string => {
+            const s = tf.trim().toLowerCase();
+            if (s === '1' || s === '1m') return '1m';
+            if (s === '3' || s === '3m') return '3m';
+            if (s === '5' || s === '5m') return '5m';
+            if (s === '15' || s === '15m') return '15m';
+            if (s === '30' || s === '30m') return '30m';
+            if (s === '60' || s === '1h') return '1h';
+            if (s === '120' || s === '2h') return '2h';
+            if (s === '240' || s === '4h') return '4h';
+            if (s === '360' || s === '6h') return '6h';
+            if (s === '480' || s === '8h') return '8h';
+            if (s === '720' || s === '12h') return '12h';
+            if (s === 'd' || s === '1d') return '1d';
+            if (s === 'w' || s === '1w') return '1w';
+            if (s === 'm' || s === '1mo') return '1M';
+            return '15m';
+          };
+          const intervalMsMap: Record<string, number> = {
+            '1m': 60_000, '3m': 180_000, '5m': 300_000, '15m': 900_000,
+            '30m': 1_800_000, '1h': 3_600_000, '2h': 7_200_000, '4h': 14_400_000,
+            '6h': 21_600_000, '8h': 28_800_000, '12h': 43_200_000,
+            '1d': 86_400_000, '1w': 604_800_000, '1M': 2_592_000_000,
+          };
+          const origGetBars = base.getBars.bind(base);
+          base.getBars = async (ticker, timeframe, range) => {
+            const clean = ticker.replace(/^binance:/i, '').trim().toUpperCase();
+            if (clean.endsWith('.P')) return origGetBars(ticker, timeframe, range);
+            const interval = mapTf(timeframe);
+            const stepMs = intervalMsMap[interval] ?? 900_000;
+            const totalPages = interval === '1d' || interval === '1w' || interval === '1M' ? 10 : 25;
+            const batchSize = 5;
+            const now = Date.now();
+            const collected: Array<{ time: number; open: number; high: number; low: number; close: number; volume: number }> = [];
+            let reachedStart = false;
+
+            for (let startPage = 0; startPage < totalPages && !reachedStart; startPage += batchSize) {
+              const count = Math.min(batchSize, totalPages - startPage);
+              const results = await Promise.all(
+                Array.from({ length: count }, async (_, offset) => {
+                  const p = startPage + offset;
+                  const endTime = now - p * 1000 * stepMs;
+                  try {
+                    const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(clean)}&interval=${interval}&limit=1000&endTime=${Math.floor(endTime)}`;
+                    const res = await fetch(url);
+                    if (!res.ok) return null;
+                    const rows = (await res.json()) as Array<Array<string | number>>;
+                    return Array.isArray(rows) ? rows : null;
+                  } catch {
+                    return null;
+                  }
+                }),
+              );
+              for (const rows of results) {
+                if (!rows || rows.length === 0) {
+                  reachedStart = true;
+                  continue;
+                }
+                for (const r of rows) {
+                  collected.push({
+                    time: Number(r[0]),
+                    open: Number(r[1]),
+                    high: Number(r[2]),
+                    low: Number(r[3]),
+                    close: Number(r[4]),
+                    volume: Number(r[5]),
+                  });
+                }
+                if (rows.length < 1000) reachedStart = true;
+              }
+            }
+            if (collected.length === 0) return origGetBars(ticker, timeframe, range);
+            const byTime = new Map<number, (typeof collected)[number]>();
+            for (const b of collected) byTime.set(b.time, b);
+            const sorted = [...byTime.values()].sort((a, b) => a.time - b.time);
+            if (typeof window !== 'undefined' && sorted.length > 0) {
+              (window as unknown as { __tvLastBars?: Array<{ t: number }>; __tvLastBarStepMs?: number }).__tvLastBars =
+                sorted.slice(-200).map((b) => ({ t: b.time }));
+              (window as unknown as { __tvLastBarStepMs?: number }).__tvLastBarStepMs = stepMs;
+            }
+            return sorted;
+          };
+          return base;
+        },
         yahoo: () => new YahooProvider(),
       },
       live: true,
@@ -788,7 +904,7 @@ export default function VelaChartView({
       timezone: 'Asia/Kolkata',
       persist: true,
       autofocus: false,
-      bars: 110,
+      bars: 1000,
       drawingToolbar: false,
       topbar: {
         left: ['symbol', 'timeframes', 'style', 'indicators', 'undo-redo'],
@@ -965,6 +1081,198 @@ export default function VelaChartView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
+
+  // TradingView Chart API bridge (`window.__tvChartApi` + `tv-chart-action` event)
+  useEffect(() => {
+    const executeActionById = (actionId: string) => {
+      const ch = wsRef.current?.chart as unknown as {
+        setVisibleRange?: (r: { from: number; to: number }) => void;
+        getVisibleRange?: () => { from: number; to: number } | null;
+        renderer?: { set?: (opts: Record<string, unknown>) => void };
+        undo?: () => void;
+        redo?: () => void;
+        drawings?: { clear?: () => void };
+        removeAllIndicators?: () => void;
+      } | null;
+      const win = window as unknown as { __tvLastBars?: Array<{ t?: number }>; __tvLastBarStepMs?: number };
+      const resetChart = () => {
+        try { ch?.renderer?.set?.({ autoScale: true }); } catch {}
+        const cached = (win.__tvLastBars ?? []).filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
+        const stepMs = win.__tvLastBarStepMs || timeframeMs(activeTimeframe);
+        const last = cached.length > 0 ? cached[cached.length - 1].t! : Date.now();
+        ch?.setVisibleRange?.({ from: last - 130 * stepMs, to: last + 10 * stepMs });
+      };
+      switch (actionId) {
+        case 'chartReset':
+        case 'timeScaleReset':
+          resetChart();
+          break;
+        case 'chartProperties':
+        case 'scalesProperties':
+          window.dispatchEvent(new CustomEvent('tv-open-settings-modal'));
+          break;
+        case 'insertIndicator':
+          window.dispatchEvent(new CustomEvent('tv-open-indicators-modal'));
+          break;
+        case 'symbolSearch':
+          window.dispatchEvent(new CustomEvent('tv-open-symbol-search'));
+          break;
+        case 'compareOrAdd':
+          window.dispatchEvent(new CustomEvent('tv-open-compare-modal'));
+          break;
+        case 'paneObjectTree':
+          window.dispatchEvent(new CustomEvent('tv-open-object-tree'));
+          break;
+        case 'undo':
+          ch?.undo?.();
+          break;
+        case 'redo':
+          ch?.redo?.();
+          break;
+        case 'showCountdown':
+          ch?.renderer?.set?.({ countdown: true });
+          break;
+        case 'showSeriesLastValue':
+          ch?.renderer?.set?.({ priceLabel: true });
+          break;
+        case 'showStudyLastValue':
+          ch?.renderer?.set?.({ indicatorValueLabels: true });
+          break;
+        case 'showStudyPlotNamesAction':
+          ch?.renderer?.set?.({ indicatorNameLabels: true });
+          break;
+        case 'scaleSeriesOnly':
+          ch?.renderer?.set?.({ scalePriceOnly: true });
+          break;
+        case 'paneRemoveAllStudiesDrawingTools':
+          ch?.drawings?.clear?.();
+          ch?.removeAllIndicators?.();
+          break;
+        default:
+          break;
+      }
+    };
+
+    const api = {
+      executeActionById,
+      symbol: () => activeSymbol,
+      resolution: () => activeTimeframe,
+      getVisibleRange: () => {
+        const ch = wsRef.current?.chart as unknown as { getVisibleRange?: () => { from: number; to: number } | null } | null;
+        return ch?.getVisibleRange?.() ?? null;
+      },
+      setVisibleRange: (range: { from: number; to?: number }, opts?: { applyDefaultRightMargin?: boolean }) => {
+        const ch = wsRef.current?.chart as unknown as { setVisibleRange?: (r: { from: number; to: number }) => void } | null;
+        const stepMs = (window as unknown as { __tvLastBarStepMs?: number }).__tvLastBarStepMs || timeframeMs(activeTimeframe);
+        const to = range.to ?? Date.now();
+        ch?.setVisibleRange?.({ from: range.from, to: opts?.applyDefaultRightMargin ? to + 10 * stepMs : to });
+      },
+      applyOverrides: (overrides: Record<string, unknown>) => {
+        const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+        ch?.renderer?.set?.(overrides);
+      },
+      closePopupsAndDialogs: () => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      },
+      getEntityValues: () => {
+        const win = window as unknown as { __tvLastBars?: Array<{ t: number }> };
+        const last = win.__tvLastBars?.[win.__tvLastBars.length - 1] ?? null;
+        return {
+          symbol: activeSymbol,
+          resolution: activeTimeframe,
+          lastBarTime: last?.t ?? null,
+        };
+      },
+      getTimezoneApi: () => ({
+        getTimezone: () => (wsRef.current as unknown as { timezone?: string } | null)?.timezone ?? 'Asia/Kolkata',
+        setTimezone: (tz: string) => {
+          wsRef.current?.setTimezone(tz);
+        },
+      }),
+      getPriceScaleApi: () => ({
+        setAutoScale: (on: boolean) => {
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ autoScale: Boolean(on) });
+        },
+        setMode: (mode: 0 | 1 | 2 | 3) => {
+          const map = ['normal', 'log', 'percent', 'indexed'] as const;
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ scaleMode: map[mode] ?? 'normal' });
+        },
+      }),
+      setTimeFrame: (tf: { res?: string; days?: number }) => {
+        const ws = wsRef.current;
+        if (!ws) return;
+        const ch = ws.chart as unknown as {
+          setMarket?: (m: { timeframe?: string }) => Promise<unknown> | unknown;
+          setVisibleRange?: (r: { from: number; to: number }) => void;
+        };
+        if (tf.res) void ch.setMarket?.({ timeframe: tf.res });
+        if (tf.days && ch.setVisibleRange) {
+          const now = Date.now();
+          ch.setVisibleRange({ from: now - tf.days * 86_400_000, to: now + 86_400_000 * 0.1 });
+        }
+      },
+      createStudy: (type: string, inputs?: Record<string, unknown>) => {
+        const ch = wsRef.current?.chart as unknown as { addIndicator?: (t: string, opts?: Record<string, unknown>) => unknown } | null;
+        return ch?.addIndicator?.(type, inputs) ?? null;
+      },
+      removeAllStudies: () => {
+        const ch = wsRef.current?.chart as unknown as { removeAllIndicators?: () => void } | null;
+        ch?.removeAllIndicators?.();
+      },
+      getAllShapes: () => {
+        const dw = wsRef.current?.chart.drawings as unknown as { all?: () => unknown[] } | undefined;
+        return dw?.all?.() ?? [];
+      },
+      removeEntity: (id: string) => {
+        const dw = wsRef.current?.chart.drawings as unknown as { remove?: (id: string) => void } | undefined;
+        dw?.remove?.(id);
+      },
+      removeAllShapes: () => {
+        const dw = wsRef.current?.chart.drawings as unknown as { clear?: () => void } | undefined;
+        dw?.clear?.();
+      },
+      takeClientScreenshot: async () => {
+        const canvas = containerRef.current?.querySelector('canvas') as HTMLCanvasElement | null;
+        return canvas;
+      },
+      watermark: () => ({
+        setVisible: (on: boolean) => {
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ watermark: Boolean(on) });
+        },
+        setColor: (color: string) => {
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ watermarkColor: color });
+        },
+      }),
+      takeClientScreenshot: async () => {
+        const canvas = containerRef.current?.querySelector('canvas') as HTMLCanvasElement | null;
+        return canvas;
+      },
+      watermark: () => ({
+        setVisible: (on: boolean) => {
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ watermark: Boolean(on) });
+        },
+        setColor: (color: string) => {
+          const ch = wsRef.current?.chart as unknown as { renderer?: { set?: (o: Record<string, unknown>) => void } } | null;
+          ch?.renderer?.set?.({ watermarkColor: color });
+        },
+      }),
+    };
+    (window as unknown as { __tvChartApi?: typeof api }).__tvChartApi = api;
+    const onAction = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (typeof id === 'string') executeActionById(id);
+    };
+    window.addEventListener('tv-chart-action', onAction);
+    return () => {
+      window.removeEventListener('tv-chart-action', onAction);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSymbol, activeTimeframe]);
 
   useEffect(() => {
     const ws = wsRef.current;
@@ -1347,6 +1655,69 @@ export default function VelaChartView({
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
 
+    // Real tool action: auto-place requested indicators on the chart (e.g. "Add 100 and 200ema and RSI and macd")
+    const wantsAddStudy = /\b(add|put|plot|show|apply|enable|insert|load|place)\b/i.test(query);
+    if (wantsAddStudy && !/\b(order\s*block|fvg|fair\s*value|bos|choch|liquidity|trendline|fib|smc|zone)\b/i.test(query)) {
+      const ch = wsRef.current?.chart as unknown as {
+        addIndicator?: (type: string, opts?: Record<string, unknown>) => unknown;
+      } | null;
+      const toAdd: Array<{ type: string; label: string; setting: string; opts?: Record<string, unknown> }> = [];
+      const emaNums = [...query.matchAll(/\b(\d{1,3})\s*(?:and\s+\d{1,3}\s*)?ema\b/gi)].map((m) => Number(m[1]));
+      const multiEma = query.match(/\b(\d{1,3})\s*(?:,|and|&|\+)\s*(\d{1,3})\s*ema\b/i);
+      const emaLengths = [...new Set([...(multiEma ? [Number(multiEma[1]), Number(multiEma[2])] : []), ...emaNums].filter((n) => n >= 2 && n <= 500))];
+      if (emaLengths.length > 0) {
+        for (const len of emaLengths) toAdd.push({ type: 'ema', label: 'EMA (overlay)', setting: `Length ${len}`, opts: { length: len } });
+      } else if (/\bema\b/i.test(query)) {
+        toAdd.push({ type: 'ema', label: 'EMA (overlay)', setting: 'Length 20', opts: { length: 20 } });
+      }
+      const smaMatch = query.match(/\b(\d{1,3})\s*(?:sma|ma)\b/i);
+      if (smaMatch) {
+        const len = Number(smaMatch[1]);
+        toAdd.push({ type: 'sma', label: 'SMA (overlay)', setting: `Length ${len}`, opts: { length: len } });
+      } else if (/\bsma\b/i.test(query)) {
+        toAdd.push({ type: 'sma', label: 'SMA (overlay)', setting: 'Length 50', opts: { length: 50 } });
+      }
+      if (/\brsi\b/i.test(query)) toAdd.push({ type: 'rsi', label: 'RSI', setting: '14 (default)', opts: { length: 14 } });
+      if (/\bmac\s*d\b/i.test(query)) toAdd.push({ type: 'macd', label: 'MACD', setting: '12 / 26 / 9 (default)' });
+      if (/\b(bollinger|bb)\b/i.test(query)) toAdd.push({ type: 'bb', label: 'Bollinger Bands', setting: '20, 2 (default)' });
+      if (/\bvwap\b/i.test(query)) toAdd.push({ type: 'vwap', label: 'VWAP (overlay)', setting: 'Session' });
+      if (/\batr\b/i.test(query)) toAdd.push({ type: 'atr', label: 'ATR', setting: '14 (default)' });
+      if (/\bstoch/i.test(query)) toAdd.push({ type: 'stoch', label: 'Stochastic', setting: '14, 3, 3' });
+      if (/\badx\b/i.test(query)) toAdd.push({ type: 'adx', label: 'ADX', setting: '14 (default)' });
+      if (/\bsupertrend\b/i.test(query)) toAdd.push({ type: 'supertrend', label: 'Supertrend', setting: '10, 3' });
+      if (/\bichimoku\b/i.test(query)) toAdd.push({ type: 'ichimoku', label: 'Ichimoku Cloud', setting: '9 / 26 / 52' });
+      if (/\bvolume\b/i.test(query)) toAdd.push({ type: 'volume', label: 'Volume', setting: 'Default' });
+
+      if (toAdd.length > 0 && ch?.addIndicator) {
+        const rows: string[] = [];
+        let okCount = 0;
+        for (const item of toAdd) {
+          let ok = false;
+          try {
+            const res = ch.addIndicator(item.type, item.opts);
+            ok = res !== null && res !== undefined && res !== false;
+          } catch {
+            ok = false;
+          }
+          if (ok) okCount += 1;
+          rows.push(`| ${item.label} | ${item.setting} | ${ok ? 'Added' : 'Unavailable'} |`);
+        }
+        const cleanSym = activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            content:
+              `Done — **${okCount}/${toAdd.length}** stud${toAdd.length === 1 ? 'y is' : 'ies are'} live on your **${cleanSym} ${activeTimeframe}** chart:\n\n` +
+              `| Study | Setting | Status |\n| --- | --- | --- |\n${rows.join('\n')}`,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+        return;
+      }
+    }
+
     // Real tool action: delete / clear / remove drawings when asked (never re-draw!)
     if (/\b(delete|clear|remove|erase|wipe|clean)\b.*\b(zone|zones|drawing|drawings|line|lines|marking|markings|ob|fvg|fib|chart|all)\b|\b(clear|delete|remove)\s+all\b/i.test(query)) {
       const removed = aiDrawingIdsRef.current.length;
@@ -1632,61 +2003,77 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
     });
   };
 
-  // Minimal clean composer matching screenshot: soft rounded pill, left +, right blue Send ↑ / Stop
-  const renderKortixComposer = () => (
-    <div className="bg-[#f4f4f5] dark:bg-zinc-800/80 relative isolate z-20 w-full rounded-[20px] px-4 pt-3.5 pb-3 flex flex-col gap-3">
-      <Textarea
-        value={inputVal}
-        onChange={(e) => setInputVal(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder="Ask the agent..."
-        minHeight={36}
-        maxHeight={140}
-        className="w-full resize-none border-0 bg-transparent px-0 py-0 text-[14px] leading-relaxed text-foreground placeholder:text-[#71717a] shadow-none outline-none focus-visible:ring-0 select-text font-sans"
-      />
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          title="Mark full ICT setup"
-          onClick={() => setInputVal(`Mark OB, FVG, Liquidity, Trendline and Fib on ${activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} (${activeTimeframe})`)}
-          className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[#18181b] dark:text-zinc-100 hover:bg-zinc-50 transition-colors cursor-pointer"
-        >
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-            <path d="M8 3.2v9.6M3.2 8h9.6" />
-          </svg>
-        </button>
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={handleStopStream}
-            className="flex size-8 items-center justify-center rounded-full bg-[#2962ff] text-white hover:bg-[#1e53e5] transition-all cursor-pointer"
-            title="Stop"
-          >
-            <Square className="size-3.5 fill-current" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => void handleSendMessage()}
-            disabled={!inputVal.trim()}
-            className="flex size-8 items-center justify-center rounded-full bg-[#2962ff] text-white disabled:opacity-45 disabled:cursor-not-allowed hover:bg-[#1e53e5] transition-all cursor-pointer active:scale-95"
-              title="Send Message (Enter)"
-          >
-            <ArrowUp className="size-4" />
-          </button>
-        )}
+  // Minimal TradingView AI Copilot composer card
+  const renderKortixComposer = () => {
+    const cleanSym = activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '');
+    return (
+      <div className="w-full space-y-1.5" style={{ fontFamily: '"Trebuchet MS", Arial, sans-serif' }}>
+        <div className="relative isolate z-20 flex w-full flex-col gap-3 rounded-[14px] border border-[#dbdbdb] bg-white px-4 pt-3.5 pb-3">
+          <Textarea
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={isStreaming ? 'Thinking...' : `Ask anything about ${cleanSym}...`}
+            minHeight={24}
+            maxHeight={140}
+            style={{ fontFamily: '"Trebuchet MS", Arial, sans-serif' }}
+            className="w-full resize-none border-0 bg-transparent px-0 py-0 text-[14px] font-normal leading-relaxed text-[#000000] placeholder:text-[#9ca3af] shadow-none outline-none focus-visible:ring-0 select-text"
+          />
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              title="Mark full ICT setup"
+              onClick={() => setInputVal(`Mark OB, FVG, Liquidity, Trendline and Fib on ${cleanSym} (${activeTimeframe})`)}
+              className="flex h-8 w-8 items-center justify-center rounded-[8px] text-[#131722] hover:bg-[#f2f2f2] transition-colors cursor-pointer"
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+                <path d="M9 3.5v11M3.5 9h11" />
+              </svg>
+            </button>
+            <div className="flex items-center gap-2">
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={handleStopStream}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#131722] text-white hover:bg-[#2a2e39] transition-all cursor-pointer"
+                  title="Stop"
+                >
+                  <Square className="size-3 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleSendMessage()}
+                  disabled={!inputVal.trim()}
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[#131722] text-white disabled:bg-[#f2f2f2] disabled:text-[#b2b5be] disabled:cursor-not-allowed hover:bg-[#2a2e39] transition-all cursor-pointer"
+                  title="Send Message (Enter)"
+                >
+                  <ArrowUp className="size-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="px-0.5 text-[11.5px] text-[#787b86]">
+          AI can make mistakes. Not financial advice.
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div
       ref={rootWrapRef}
       className={cn(
-        'relative flex flex-col w-full h-full min-h-0 flex-1 overflow-hidden bg-white dark:bg-[#131722] fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!m-0',
+        'relative flex flex-col w-full h-full min-h-0 overflow-hidden bg-[#ebebeb] dark:bg-[#131722] fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!m-0',
+        height === '100%' ? 'flex-none max-h-[100dvh]' : 'flex-1',
         className,
       )}
-      style={{ height: typeof height === 'number' ? `${height}px` : height }}
+      style={
+        height === '100%'
+          ? { height: '100dvh', maxHeight: '100dvh' }
+          : { height: typeof height === 'number' ? `${height}px` : height }
+      }
     >
       {/* Full-Width TradingView Topbar (never clipped when right drawers open) */}
       <TvTopbar
@@ -1703,6 +2090,12 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
           }}
           onTimeframeSelect={(tf) => setActiveTimeframe(tf)}
           onToggleChat={() => setChatOpen((o) => !o)}
+          onToggleJournal={() => {
+            setChatOpen(false);
+            setWatchlistOpen(false);
+            setObjectTreeOpen(false);
+            setJournalOpen((o) => !o);
+          }}
           onClearAi={handleClearAiDrawings}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenSymbolSearch={() => setSymbolSearchOpen(true)}
@@ -1716,8 +2109,8 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             }
           }}
         />
-        <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
-          <div className="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+        <div className="relative flex flex-1 min-h-0 min-w-0 gap-[4px] bg-[#ebebeb] pt-[4px] overflow-hidden">
+          <div className="relative flex flex-1 min-h-0 min-w-0 gap-[4px] bg-[#ebebeb] overflow-hidden">
           <TvDrawingToolbar
             getChart={() => wsRef.current?.chart ?? null}
             onClearAi={() => {
@@ -1725,10 +2118,10 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
               setAiDrawCount(0);
             }}
           />
-          <div className="relative flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden bg-[#f0f3fa] dark:bg-[#131722]">
+          <div className="relative flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden bg-[#ebebeb] dark:bg-[#131722]">
           <div
             ref={chartBoxRef}
-            className="group/nav relative flex-1 min-w-0 min-h-0 overflow-hidden bg-white dark:bg-[#131722] [&_.vela-cell-active]:!outline [&_.vela-cell-active]:!outline-1 [&_.vela-cell-active]:!outline-[#2962ff] [&_.vela-cell-active]:!-outline-offset-1 [&_.vela-cell]:border [&_.vela-cell]:border-[#e0e3eb]"
+            className="group/nav relative flex-1 min-w-0 min-h-0 overflow-hidden rounded-t-[4px] bg-white dark:bg-[#131722] [&_.vela-cell-active]:!outline [&_.vela-cell-active]:!outline-1 [&_.vela-cell-active]:!outline-[#2962ff] [&_.vela-cell-active]:!-outline-offset-1"
             onContextMenuCapture={(e) => {
               if ((e.target as HTMLElement)?.closest('.vela-dpop, .vela-dsp, .vela-dpop-menu, .vela-dsp-menu, .vela-popover')) return;
               const rect = chartBoxRef.current?.getBoundingClientRect();
@@ -1786,12 +2179,12 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                 fontVariantCaps: 'normal',
                 fontFeatureSettings: '"smcp" 0, "c2sc" 0',
               }}
-              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_.vela-pc-btn]:!h-[26px] [&_.vela-pc-btn]:!w-[26px] [&_.vela-pc-btn]:!rounded-[6px] [&_.vela-pc-btn]:!border [&_.vela-pc-btn]:!border-[#e0e3eb] [&_.vela-pc-btn]:!bg-white [&_.vela-pc-btn]:!text-[#131722] [&_.vela-pc-btn:hover]:!bg-[#f0f3fa] [&_.vela-pc-btn[data-role='remove']:hover]:!text-[#f23645] [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden [&_[data-vela-ctl]]:!h-[20px] [&_[data-vela-ctl]]:!w-[20px] [&_[data-vela-ctl]]:!rounded-[4px] [&_[data-vela-ctl]]:!text-[#131722] [&_[data-vela-ctl]:hover]:!bg-[#f0f3fa] [&_[data-vela-ctl='remove']:hover]:!text-[#f23645] [&_div:has([data-vela-ctl])]:!shadow-none [&_div:has(>[data-vela-ctl])]:!gap-0.5 [&_div:has(>div>[data-vela-ctl])]:!border [&_div:has(>div>[data-vela-ctl])]:!border-[#e0e3eb] [&_div:has(>div>[data-vela-ctl])]:!bg-white/95 [&_div:has(>div>[data-vela-ctl])]:!rounded-[6px] [&_div:has(>div>[data-vela-ctl])]:!shadow-[0_1px_4px_rgba(19,23,34,0.06)] [&_div:has(>div>[data-vela-ctl])]:!px-1.5 [&_div:has(>div>[data-vela-ctl])]:!py-0.5 [&_div:has(>div>[data-vela-ctl])]:!text-[12.5px] [&_div:has(>div>[data-vela-ctl])]:!font-sans"
+              className="w-full h-full overflow-hidden [&_.vela-ws-grid]:!h-full [&_.vela-ws-grid]:!w-full [&_.vela-ws-grid]:!overflow-hidden [&_.vela-cell]:!min-h-0 [&_.vela-cell]:!min-w-0 [&_.vela-cell]:!overflow-hidden [&_.vela-cell[data-active='1']::after]:!border-[#2962ff] [&_.vela-cell[data-active='1']::after]:!outline-[#2962ff] [&_.vela-cell[data-active='1']::after]:!shadow-[inset_0_0_0_1.5px_#2962ff] [&_.vela-widget-topbar]:!hidden [&_.vela-brand]:!hidden [&_[data-vela-brand]]:!hidden [&_a[href*='luxalgo']]:!hidden [&_a[href*='vela']]:!hidden [&_div:has(>.vela-pc-btn)]:!border-0 [&_div:has(>.vela-pc-btn)]:!bg-transparent [&_div:has(>.vela-pc-btn)]:!shadow-none [&_div:has(>.vela-pc-btn)]:!p-0 [&_div:has(>.vela-pc-btn)]:!gap-[6px] [&_.vela-pc-btn]:!h-[28px] [&_.vela-pc-btn]:!w-[28px] [&_.vela-pc-btn]:!rounded-[6px] [&_.vela-pc-btn]:!border [&_.vela-pc-btn]:!border-[#e0e3eb] [&_.vela-pc-btn]:!bg-white [&_.vela-pc-btn]:!text-[#131722] [&_.vela-pc-btn]:!shadow-none [&_.vela-pc-btn:hover]:!bg-[#f0f3fa] [&_.vela-pc-btn[data-role='remove']:hover]:!text-[#f23645] [&_.vela-cc]:!hidden [&_.vela-cc-btn]:!hidden [&_[data-vela-ctl]]:!h-[20px] [&_[data-vela-ctl]]:!w-[20px] [&_[data-vela-ctl]]:!rounded-[4px] [&_[data-vela-ctl]]:!text-[#131722] [&_[data-vela-ctl]:hover]:!bg-[#f0f3fa] [&_[data-vela-ctl='remove']:hover]:!text-[#f23645] [&_div:has([data-vela-ctl])]:!shadow-none [&_div:has(>[data-vela-ctl])]:!gap-0.5 [&_div:has(>div>[data-vela-ctl])]:!border [&_div:has(>div>[data-vela-ctl])]:!border-[#e0e3eb] [&_div:has(>div>[data-vela-ctl])]:!bg-white/95 [&_div:has(>div>[data-vela-ctl])]:!rounded-[6px] [&_div:has(>div>[data-vela-ctl])]:!shadow-[0_1px_4px_rgba(19,23,34,0.06)] [&_div:has(>div>[data-vela-ctl])]:!px-1.5 [&_div:has(>div>[data-vela-ctl])]:!py-0.5 [&_div:has(>div>[data-vela-ctl])]:!text-[12.5px] [&_div:has(>div>[data-vela-ctl])]:!font-sans"
             />
             {/* Clean white mask softening Vela's horizontal time-axis divider line */}
             <div className="pointer-events-none absolute inset-x-0 bottom-[22px] z-10 h-[2px] bg-white dark:bg-[#131722]" />
             {/* TradingView floating bottom-center navigation controls (visible on chart hover) */}
-            <div className="pointer-events-none absolute bottom-[44px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100">
+            <div className="tv-chart-nav-bar pointer-events-none absolute bottom-[44px] left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/nav:opacity-100">
               <div className="pointer-events-auto flex items-center gap-1.5">
                 <button
                   type="button"
@@ -1875,19 +2268,19 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                   const ch = wsRef.current?.chart as unknown as {
                     setVisibleRange?: (r: { from: number; to: number }) => void;
                     renderer?: { set?: (opts: Record<string, unknown>) => void };
+                    market?: { timeframe?: string };
                   } | null;
                   if (!ch) return;
                   try { ch.renderer?.set?.({ autoScale: true }); } catch {}
-                  const cached = (window as unknown as { __tvLastBars?: Array<{ t?: number }> }).__tvLastBars ?? [];
-                  const valid = cached.filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
-                  if (valid.length > 2 && ch.setVisibleRange) {
-                    const startIdx = Math.max(0, valid.length - 110);
-                    const from = valid[startIdx].t!;
-                    const last = valid[valid.length - 1].t!;
-                    const span = Math.max(1, last - from);
-                    ch.setVisibleRange({ from, to: last + span * 0.1 });
-                  } else {
-                    window.dispatchEvent(new KeyboardEvent('keydown', { key: '0' }));
+                  const win = window as unknown as { __tvLastBars?: Array<{ t?: number }>; __tvLastBarStepMs?: number };
+                  const cached = (win.__tvLastBars ?? []).filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
+                  const stepMs = win.__tvLastBarStepMs || timeframeMs(activeTimeframe);
+                  if (cached.length > 2 && ch.setVisibleRange) {
+                    const last = cached[cached.length - 1].t!;
+                    ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
+                  } else if (ch.setVisibleRange) {
+                    const last = Date.now();
+                    ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
                   }
                 }}
                 className="pointer-events-auto flex h-[28px] w-[28px] items-center justify-center rounded-[6px] border border-[#e0e3eb]/90 bg-white text-[#131722] shadow-[0_2px_6px_rgba(19,23,34,0.12)] hover:bg-[#f0f3fa] cursor-pointer"
@@ -2067,13 +2460,15 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                     } | undefined;
                     if (!ch) return;
                     try { ch.renderer?.set?.('autoScale', true); } catch {}
-                    const list = ch.bars?.() ?? ch.visibleBars?.() ?? [];
-                    if (list.length > 2 && ch.setVisibleRange) {
-                      const startIdx = Math.max(0, list.length - 120);
-                      const from = list[startIdx].time;
-                      const last = list[list.length - 1].time;
-                      const span = Math.max(1, last - from);
-                      ch.setVisibleRange({ from, to: last + span * 0.08 });
+                    const win = window as unknown as { __tvLastBars?: Array<{ t?: number }>; __tvLastBarStepMs?: number };
+                    const cached = (win.__tvLastBars ?? []).filter((b) => typeof b.t === 'number' && Number.isFinite(b.t));
+                    const stepMs = win.__tvLastBarStepMs || timeframeMs(activeTimeframe);
+                    if (cached.length > 2 && ch.setVisibleRange) {
+                      const last = cached[cached.length - 1].t!;
+                      ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
+                    } else if (ch.setVisibleRange) {
+                      const last = Date.now();
+                      ch.setVisibleRange({ from: last - 130 * stepMs, to: last + 10 * stepMs });
                     } else {
                       ch.resetView?.();
                       ch.fit?.();
@@ -2081,13 +2476,23 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                   } catch { /* ignore */ }
                 }}
                 onPaste={() => {
-                  void navigator.clipboard?.readText?.().catch(() => {});
+                  void navigator.clipboard?.readText?.()
+                    .then((txt) => {
+                      const clean = txt.trim().toUpperCase();
+                      if (/^[A-Z0-9]{2,14}(USDT|USD|INR)?$/.test(clean)) {
+                        const ch = wsRef.current?.chart;
+                        if (ch) void ch.setMarket({ symbol: routeVelaSymbol(clean) });
+                        setActiveSymbol(clean);
+                        onSymbolChange?.(clean);
+                      }
+                    })
+                    .catch(() => {});
                 }}
-                onAddAlert={() => {
-                  const btn = (containerRef.current?.closest('.vela-widget') ?? document).querySelector('.vela-widget-alerts') as HTMLElement | null;
-                  btn?.click();
+                onAddAlert={(alertPrice) => {
+                  window.dispatchEvent(new CustomEvent('tv-open-alert-modal', { detail: { price: alertPrice } }));
                 }}
-                onQuickOrder={(side) => {
+                onQuickOrder={(side, type, orderPrice) => {
+                  window.dispatchEvent(new CustomEvent('tv-open-order-ticket', { detail: { side, type, price: orderPrice } }));
                   const btn = document.querySelector<HTMLElement>(`[data-tv-quick-trade="${side}"]`);
                   btn?.click();
                 }}
@@ -2110,6 +2515,9 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                 }}
                 onOpenObjectTree={() => {
                   setWatchlistOpen(false);
+                  setAlertsPanelOpen(false);
+                  setChatOpen(false);
+                  setJournalOpen(false);
                   setObjectTreeOpen(true);
                 }}
                 onGetBars={() => {
@@ -2118,7 +2526,12 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                       bars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
                       visibleBars?: () => Array<{ time: number; open: number; high: number; low: number; close: number; volume?: number }>;
                     } | undefined;
-                    return ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+                    const bars = ch?.bars?.() ?? ch?.visibleBars?.() ?? [];
+                    if (bars.length > 0) return bars;
+                    const cached = (window as unknown as { __tvLastBars?: Array<{ t?: number; o?: number; h?: number; l?: number; c?: number; v?: number }> }).__tvLastBars ?? [];
+                    return cached
+                      .filter((b) => typeof b.t === 'number')
+                      .map((b) => ({ time: b.t!, open: b.o ?? 0, high: b.h ?? 0, low: b.l ?? 0, close: b.c ?? 0, volume: b.v ?? 0 }));
                   } catch {
                     return [];
                   }
@@ -2225,7 +2638,8 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
             })}
 
           </div>
-          <TvExposureSubpane />
+          <TvTooltipProvider />
+          <TvExposureSubpane getChart={() => (wsRef.current?.chart ?? null) as { getVisibleRange?: () => { from: number; to: number } | null; setVisibleRange?: (r: { from: number; to: number }) => void } | null} />
           <TvBottombar
             getChart={() => wsRef.current?.chart ?? null}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -2260,6 +2674,7 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
           setActiveSymbol(sym);
           onSymbolChange?.(sym);
         }}
+        onAddSymbol={() => setSymbolSearchOpen(true)}
         onClose={() => setWatchlistOpen(false)}
       />
 
@@ -2271,72 +2686,183 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
         onClose={() => setObjectTreeOpen(false)}
       />
 
-      {/* Right: Kortix SSE Chat Interface & Composer (collapsed until user clicks Sparkle rail button) */}
+      <TvAlertsPanel
+        open={alertsPanelOpen}
+        onCreateAlert={() => window.dispatchEvent(new CustomEvent('tv-open-alert-modal'))}
+      />
+
+      {/* Right: Floating TradingView-style Trading Journal overlay on top of charts (never pushes/squishes chart) */}
+      {journalOpen && (
+        <aside
+          ref={journalAsideRef}
+          className="absolute inset-y-0 right-[45px] z-40 flex max-w-[calc(100%-45px)] flex-col border-l border-[#ebebeb] bg-white shadow-[-6px_0_24px_rgba(0,0,0,0.08)] will-change-[width]"
+          style={{ width: `min(${journalWidth}px, calc(100% - 45px))` }}
+        >
+          {/* Sleek vertical drag-resize pill matching TV */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              const target = e.currentTarget;
+              target.setPointerCapture?.(e.pointerId);
+              const startX = e.clientX;
+              const startW = journalAsideRef.current?.getBoundingClientRect().width ?? journalWidth;
+              let lastW = startW;
+              let rafId = 0;
+              if (journalIframeRef.current) journalIframeRef.current.style.pointerEvents = 'none';
+              document.body.style.cursor = 'col-resize';
+              document.body.style.userSelect = 'none';
+              const onMove = (ev: PointerEvent) => {
+                const maxW = Math.max(420, (journalAsideRef.current?.parentElement?.getBoundingClientRect().width ?? window.innerWidth) - 45);
+                lastW = Math.max(420, Math.min(maxW, startW + (startX - ev.clientX)));
+                if (rafId) cancelAnimationFrame(rafId);
+                rafId = requestAnimationFrame(() => {
+                  if (journalAsideRef.current) journalAsideRef.current.style.width = `${lastW}px`;
+                });
+              };
+              const onUp = () => {
+                if (rafId) cancelAnimationFrame(rafId);
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+                if (journalIframeRef.current) journalIframeRef.current.style.pointerEvents = '';
+                document.body.style.cursor = '';
+                document.body.style.userSelect = '';
+                setJournalWidth(Math.round(lastW));
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+            }}
+            className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-col-resize items-center justify-center"
+          >
+            <span className="h-[58px] w-[4px] rounded-full bg-[#9ca3af]/80 transition-colors group-hover:bg-[#131722]" />
+          </div>
+          <div className="flex h-[46px] shrink-0 items-center justify-between border-b border-[#f0f3fa] px-3">
+            <div className="flex items-center gap-1.5">
+              <a
+                href="/trading-journal"
+                target="_blank"
+                rel="noreferrer"
+                title="Move overlay to split-view"
+                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#131722] hover:bg-[#f2f2f2]"
+              >
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none"><path fill="currentColor" d="M21 6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM7 7a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h9v-3h1v3h4a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-4v3h-1V7zm11.998 7-3.328 3.001-.67-.743 1.95-1.758H10v-1h6.95L15 11.743l.67-.743z" /></svg>
+              </a>
+              <span className="text-[14px] font-medium text-[#131722]">Trading Journal</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Collapse panel"
+                onClick={() => setJournalOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#131722] hover:bg-[#f2f2f2] cursor-pointer"
+              >
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none"><path fill="currentColor" d="M21 22H7v-1h14z" /></svg>
+              </button>
+              <button
+                type="button"
+                title="Close"
+                onClick={() => setJournalOpen(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#131722] hover:bg-[#f2f2f2] cursor-pointer"
+              >
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none"><path fill="currentColor" fillRule="evenodd" d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z" /></svg>
+              </button>
+            </div>
+          </div>
+          <iframe ref={journalIframeRef} src="/trading-journal?embed=1" title="Trading Journal" className="h-full w-full flex-1 border-0 bg-white" />
+        </aside>
+      )}
+
+      {/* Right: TradingView AI Copilot panel (connected to Kortix SSE agent) */}
       {chatOpen && (
-        <aside className="relative w-[440px] max-w-[45vw] shrink-0 h-full min-h-0 flex flex-col overflow-hidden border-l border-border bg-background text-foreground">
-          {/* Simple clean header */}
-          <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-border/70 bg-background font-sans z-10">
-            <span className="text-[14px] font-medium text-foreground truncate">
-              Chart Agent
-            </span>
+        <aside
+          className="relative flex h-full w-[min(500px,46vw)] min-h-0 shrink-0 flex-col overflow-hidden border-l border-[#ebebeb] bg-white text-[#000000]"
+          style={{ fontFamily: '"Trebuchet MS", Arial, sans-serif' }}
+        >
+          {/* TV Header (clean white, plain AI Copilot title) */}
+          <div className="z-10 flex h-[46px] shrink-0 items-center justify-between px-4">
+            <span className="text-[14px] font-normal text-[#000000]">AI Copilot</span>
 
             <div className="flex items-center gap-1 shrink-0">
-              <Button
-                variant="outline"
-                size="icon"
-                disabled={isStreaming || messages.length === 0}
-                onClick={() => {
-                  setMessages([]);
-                  setInputVal('');
-                }}
-                title="Reset conversation"
-                className="h-8 w-8 rounded-lg"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-                  <path d="M21 3v5h-5" />
-                </svg>
-              </Button>
               {aiDrawCount > 0 && (
-                <Button
-                  variant="ghost"
-                  size="icon"
+                <button
+                  type="button"
                   onClick={handleClearAiDrawings}
                   title={`Clear AI drawings (${aiDrawCount})`}
-                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                  className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#5d606b] hover:bg-[#f2f2f2] hover:text-[#f23645] cursor-pointer"
                 >
                   <Trash className="size-4" />
-                </Button>
+                </button>
               )}
-              <Button
-                variant="ghost"
-                size="icon"
+              <button
+                type="button"
                 onClick={() => setChatOpen(false)}
-                title="Collapse Chart Agent"
-                className="h-8 w-8 text-muted-foreground"
+                title="Collapse panel"
+                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#131722] hover:bg-[#f2f2f2] cursor-pointer"
               >
-                <SidebarSimple className="size-4" />
-              </Button>
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none"><path fill="currentColor" d="M21 22H7v-1h14z" /></svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatOpen(false)}
+                title="Close"
+                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#131722] hover:bg-[#f2f2f2] cursor-pointer"
+              >
+                <svg viewBox="0 0 28 28" width="22" height="22" fill="none"><path fill="currentColor" fillRule="evenodd" d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z" /></svg>
+              </button>
             </div>
           </div>
 
-          {/* Body: Clean Empty State OR Trace + Markdown Thread */}
+          {/* Sub-header: New chat ⌄ */}
+          <div className="flex h-[48px] shrink-0 items-center justify-between px-7">
+            <button
+              type="button"
+              disabled={isStreaming}
+              onClick={() => {
+                setMessages([]);
+                setInputVal('');
+              }}
+              className="flex items-center gap-1.5 rounded-[6px] py-[5px] pl-[2px] pr-[6px] text-[19px] font-bold tracking-[-0.015em] text-[#000000] hover:bg-[#f2f2f2] disabled:opacity-60 cursor-pointer"
+            >
+              <span>New chat</span>
+              <svg viewBox="0 0 18 18" width="16" height="16" fill="none" className="text-[#000000]">
+                <path fill="currentColor" d="M3.57 7.85 9 12.62l5.43-4.77-1.32-1.5L9 9.95l-4.11-3.6-1.32 1.5Z" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Body: TV Empty State OR Trace + Markdown Thread */}
           {messages.length === 0 && !isStreaming ? (
-            <div className="flex flex-1 flex-col items-center justify-between px-5 py-6 bg-background">
-              <div className="flex flex-1 flex-col items-center justify-center text-center gap-3 max-w-[300px]">
-                <div className="flex size-11 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2.5" strokeLinecap="round">
-                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-                  </svg>
+            <div className="flex flex-1 min-h-0 flex-col justify-end px-7 pb-3 bg-white">
+              <div className="mb-4 space-y-2.5">
+                <div className="text-[14px] font-bold text-[#000000] whitespace-nowrap">
+                  Hi trader, the charts are always waiting. How can I help?
                 </div>
-                <div className="text-[15px] font-medium text-foreground">
-                  What should we analyze?
+                <div className="flex flex-col items-start gap-2">
+                  {[
+                    'What can you do?',
+                    'Is this chart bullish or bearish?',
+                    'Plan entry and exit',
+                    'Mark key levels on this chart',
+                    'Rate my current setup',
+                    `What’s the latest on ${activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')}?`,
+                  ].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => setInputVal(prompt)}
+                      className="flex items-center gap-2 rounded-[10px] bg-[#f2f2f2] px-3.5 py-2 text-left text-[13.5px] font-normal text-[#000000] hover:bg-[#e8e8e8] transition-colors cursor-pointer"
+                    >
+                      <svg viewBox="0 0 18 18" width="14" height="14" fill="currentColor" className="shrink-0 text-[#131722]">
+                        <path d="M8.2 2.2 9.45 5.8a4.2 4.2 0 0 0 2.75 2.75l3.6 1.25-3.6 1.25a4.2 4.2 0 0 0-2.75 2.75L8.2 17.4l-1.25-3.6A4.2 4.2 0 0 0 4.2 11.05L.6 9.8l3.6-1.25A4.2 4.2 0 0 0 6.95 5.8L8.2 2.2ZM14.5 1.2l.55 1.45 1.45.55-1.45.55-.55 1.45-.55-1.45-1.45-.55 1.45-.55.55-1.45Z" />
+                      </svg>
+                      <span>{prompt}</span>
+                    </button>
+                  ))}
                 </div>
-                <p className="text-[13px] leading-relaxed text-muted-foreground">
-                  The agent can scan {activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')}, plot Trendlines, Fibs, OB, FVG &amp; Liquidity, and suggest entries.
-                </p>
               </div>
-              <div className="w-full">{renderKortixComposer()}</div>
+              {renderKortixComposer()}
             </div>
           ) : (
             <>
@@ -2365,26 +2891,23 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                         {msg.content}
                       </div>
                     ) : (
-                      <div className="group/msg w-full space-y-3">
-                        {/* Trace timeline steps (ChatDemo style) */}
-                        <div className="flex flex-col gap-1.5 border-l border-border/80 pl-3 text-[12.5px] text-muted-foreground">
-                          <div className="flex items-center gap-2">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                              <circle cx="12" cy="12" r="9" />
-                              <path d="m9 12 2 2 4-4" />
-                            </svg>
-                            <span>Loaded {activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} ({activeTimeframe}) candles</span>
-                          </div>
-                          {msg.drawings && msg.drawings.length > 0 && (
-                            <details className="group/trace" open>
-                              <summary className="flex cursor-pointer list-none items-center gap-2 hover:text-foreground transition-colors">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                                  <polyline points="4 17 10 11 4 5" />
-                                  <line x1="12" y1="19" x2="20" y2="19" />
-                                </svg>
+                      <div className="group/msg w-full space-y-2.5">
+                        {/* Collapsible TradingView-style Thinking details (only when drawings were actually plotted) */}
+                        {msg.drawings && msg.drawings.length > 0 && (
+                          <details className="group/think text-[12.5px] text-[#787b86]">
+                            <summary className="flex cursor-pointer list-none items-center gap-1 font-medium text-[#5d606b] hover:text-[#131722] transition-colors">
+                              <svg viewBox="0 0 18 18" width="13" height="13" className="shrink-0 transition-transform group-open/think:rotate-90">
+                                <path fill="currentColor" d="m7.38 4.67-.76.66L9.84 9l-3.22 3.67.76.66L11.16 9 7.38 4.67Z" />
+                              </svg>
+                              <span>Thinking details</span>
+                            </summary>
+                            <div className="mt-1.5 flex flex-col gap-1.5 border-l border-[#e0e3eb] pl-3 ml-1.5">
+                              <div className="flex items-center gap-2">
+                                <span>Loaded {activeSymbol.replace(/^.*:/, '').replace(/\.(NS|BO|P)$/, '')} ({activeTimeframe}) candles</span>
+                              </div>
+                              <div className="space-y-1.5">
                                 <span>Plotted {msg.drawnCount ?? msg.drawings.length} SMC drawings</span>
-                              </summary>
-                              <div className="mt-2 flex flex-wrap gap-1.5 pl-5">
+                                <div className="flex flex-wrap gap-1.5">
                                 {msg.drawings.map((d, idx) => {
                                   const s = styleForKind(d.kind);
                                   const val =
@@ -2406,11 +2929,12 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                                     </span>
                                   );
                                 })}
+                                </div>
                               </div>
-                            </details>
-                          )}
-                        </div>
-                        <div className="space-y-1.5 text-[14px] text-foreground leading-relaxed break-words font-sans overflow-hidden">
+                            </div>
+                          </details>
+                        )}
+                        <div className="space-y-1.5 text-[14px] text-foreground leading-relaxed break-words overflow-hidden">
                           {renderMarkdownLite(msg.content)}
                         </div>
                         <div className="flex items-center gap-3 pt-0.5 text-[11px] text-muted-foreground opacity-70 transition-opacity group-hover/msg:opacity-100">
@@ -2437,37 +2961,19 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
                   </div>
                 ))}
 
-                {/* Live Trace Streaming Turn (ChatDemo style) */}
+                {/* Live streaming state: minimal TV dots (no fake skeleton or hardcoded steps) */}
                 {isStreaming && (
-                  <div className="w-full space-y-3 overflow-hidden">
-                    <div className="flex flex-col gap-2 border-l border-border/80 pl-3 text-[12.5px] text-muted-foreground">
-                      <div className="flex items-center gap-2 text-foreground">
-                        <span className="relative flex size-4 shrink-0 items-center justify-center">
-                          <span className="absolute size-4 rounded-full bg-primary/15 animate-ping" />
-                          <span className="relative size-2 rounded-full bg-primary" />
-                        </span>
-                        <span className="font-medium">{streamingText ? 'Thinking' : 'Chart Agent is thinking'}</span>
+                  <div className="w-full space-y-2 overflow-hidden">
+                    {!streamingText ? (
+                      <div className="flex items-center gap-1 py-1 text-[#787b86]" aria-label="Thinking">
+                        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse [animation-delay:300ms]" />
                       </div>
-                      {!streamingText && (
-                        <div className="space-y-1.5 animate-pulse" aria-label="Chart Agent is thinking">
-                          <div className="h-2.5 w-4/5 rounded-full bg-muted" />
-                          <div className="h-2.5 w-3/5 rounded-full bg-muted" />
-                        </div>
-                      )}
-                      {showSteps && (
-                        <div className="flex items-center gap-2">
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-                            <polyline points="4 17 10 11 4 5" />
-                            <line x1="12" y1="19" x2="20" y2="19" />
-                          </svg>
-                          <span>Detecting OB / FVG / Liquidity / Trendline / Fib</span>
-                        </div>
-                      )}
-                    </div>
-                    {streamingText && (
-                      <div className="space-y-1.5 text-[14px] text-foreground break-words font-sans">
+                    ) : (
+                      <div className="space-y-1.5 text-[14px] text-[#000000] break-words">
                         {renderMarkdownLite(streamingText)}
-                        <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-foreground/70 animate-pulse align-middle" />
+                        <span className="inline-block w-1.5 h-3.5 ml-0.5 bg-[#000000]/70 animate-pulse align-middle" />
                       </div>
                     )}
                   </div>
@@ -2499,6 +3005,35 @@ CRITICAL: Do NOT write a thinking process, numbered reasoning, or scratchpad. Re
           )}
         </aside>
       )}
+
+      {/* TradingView 44px right-side widget rail */}
+      <TvRightRail
+        active={
+          journalOpen
+            ? 'journal'
+            : chatOpen
+              ? 'ai'
+              : watchlistOpen
+                ? 'watchlist'
+                : objectTreeOpen
+                  ? 'objectTree'
+                  : alertsPanelOpen
+                    ? 'alerts'
+                    : null
+        }
+        onSelect={(panel: Exclude<TvRightRailPanel, null>) => {
+          const nextWatch = panel === 'watchlist' ? !watchlistOpen : false;
+          const nextTree = panel === 'objectTree' ? !objectTreeOpen : false;
+          const nextAlerts = panel === 'alerts' ? !alertsPanelOpen : false;
+          const nextJournal = panel === 'journal' ? !journalOpen : false;
+          const nextChat = panel === 'ai' ? !chatOpen : false;
+          setWatchlistOpen(nextWatch);
+          setObjectTreeOpen(nextTree);
+          setAlertsPanelOpen(nextAlerts);
+          setJournalOpen(nextJournal);
+          setChatOpen(nextChat);
+        }}
+      />
         </div>
 
       <TvCompareOverlay

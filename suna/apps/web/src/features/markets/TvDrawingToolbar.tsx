@@ -549,7 +549,7 @@ export default function TvDrawingToolbar({ getChart, onClearAi }: TvDrawingToolb
         fontVariantCaps: 'normal',
         fontFeatureSettings: '"smcp" 0, "c2sc" 0',
       }}
-      className="relative z-30 flex w-[52px] shrink-0 flex-col items-center border-r-[4px] border-[#f0f3fa] dark:border-[#1e222d] bg-white dark:bg-[#131722] py-1.5 select-none"
+      className="relative z-30 flex w-[52px] shrink-0 flex-col items-center rounded-tr-[4px] bg-white dark:bg-[#131722] py-1.5 select-none"
     >
       {/* Primary Drawing Groups */}
       <div className="flex flex-col items-center gap-[3px] w-full px-1">

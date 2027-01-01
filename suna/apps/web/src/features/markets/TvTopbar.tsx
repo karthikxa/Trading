@@ -89,6 +89,7 @@ export interface TvTopbarProps {
   onTimeframeSelect: (tf: string) => void;
   onToggleFullscreen?: () => void;
   onToggleChat?: () => void;
+  onToggleJournal?: () => void;
   onClearAi?: () => void;
   onOpenSettings?: () => void;
   onOpenSymbolSearch?: () => void;
@@ -106,11 +107,13 @@ export default function TvTopbar({
   onTimeframeSelect,
   onToggleFullscreen,
   onToggleChat,
+  onToggleJournal,
   onClearAi,
   onOpenSettings,
   onOpenSymbolSearch,
 }: TvTopbarProps) {
   const [openMenu, setOpenMenu] = useState<'symbol' | 'tf' | 'style' | 'layout' | 'grid' | 'alert' | 'replayScope' | 'trade' | null>(null);
+  const layoutBtnRef = useRef<HTMLButtonElement | null>(null);
   const [brokersOpen, setBrokersOpen] = useState(false);
   const [kronosOpen, setKronosOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -161,8 +164,11 @@ export default function TvTopbar({
       window.removeEventListener('dhan-token-updated', syncDhan);
     };
   }, []);
+  const [editingAlert, setEditingAlert] = useState<{ symbol: string; condition: string; operator?: string; value: number; message: string; createdAt?: number } | null>(null);
   useEffect(() => {
-    const open = () => {
+    const open = (e: Event) => {
+      const detail = (e as CustomEvent<{ editAlert?: { symbol: string; condition: string; operator?: string; value: number; message: string; createdAt?: number } }>).detail;
+      setEditingAlert(detail?.editAlert ?? null);
       setOpenMenu(null);
       setAlertModalOpen(true);
     };
@@ -1028,6 +1034,7 @@ export default function TvTopbar({
           />
         </button>
         <button
+          ref={layoutBtnRef}
           type="button"
           title="Layout"
           style={TV_TEXT_STYLE}
@@ -1251,8 +1258,11 @@ export default function TvTopbar({
 
         {openMenu === 'layout' && (
           <div
-            style={TV_TEXT_STYLE}
-            className="absolute right-[44px] top-[42px] z-50 w-[264px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
+            style={{
+              ...TV_TEXT_STYLE,
+              left: `${Math.max(8, Math.min((typeof window !== 'undefined' ? window.innerWidth : 1200) - 272, layoutBtnRef.current?.getBoundingClientRect().left ?? 8))}px`,
+            }}
+            className="fixed top-[42px] z-[120] w-[264px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.12)]"
           >
             <button
               type="button"
@@ -1405,142 +1415,6 @@ export default function TvTopbar({
           </button>
         )}
 
-        {/* Compare / SMT Divergence Overlay */}
-        <div className="relative ml-1">
-          <button
-            type="button"
-            title="Compare / Overlay Symbol (SMT Divergence)"
-            onClick={() => setCompareOpen((v) => !v)}
-            className={cn(
-              'flex h-[28px] items-center gap-1 rounded-[14px] px-2.5 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap border',
-              compareOpen
-                ? 'border-[#2962ff] bg-[#2962ff]/10 text-[#2962ff]'
-                : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
-            )}
-          >
-            <span>+ Compare</span>
-          </button>
-          {compareOpen && (
-            <div
-              style={{ ...TV_TEXT_STYLE, boxShadow: '0 6px 24px rgba(0, 0, 0, 0.14)' }}
-              className="fixed right-24 top-[46px] z-[999] w-[190px] rounded-[12px] border border-[#e0e3eb] bg-white p-1.5 text-[#131722]"
-            >
-              {['ETHUSDT', 'BTCUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'PAXGUSDT'].map((sym) => (
-                <button
-                  key={sym}
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent('tv-compare-symbol', { detail: { symbol: sym } }));
-                    setCompareOpen(false);
-                  }}
-                  className="flex w-full items-center rounded-[6px] px-3 py-1.5 text-[13px] text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
-                >
-                  {sym}
-                </button>
-              ))}
-              <div className="my-1 h-px bg-[#ebebeb]" />
-              <button
-                type="button"
-                onClick={() => {
-                  window.dispatchEvent(new CustomEvent('tv-compare-symbol', { detail: { clear: true } }));
-                  setCompareOpen(false);
-                }}
-                className="flex w-full items-center rounded-[6px] px-3 py-1.5 text-[12.5px] text-[#f23645] hover:bg-[#fee2e2]/60 cursor-pointer"
-              >
-                Clear overlay
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Kronos + Laya AI Candle Beam Predictor */}
-        <div className="relative ml-1">
-          <button
-            type="button"
-            title="Kronos + Laya Predict Candles"
-            onClick={() => setKronosOpen((v) => !v)}
-            className={cn(
-              'flex h-[28px] items-center gap-1 rounded-[14px] px-2.5 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap border',
-              kronosOpen
-                ? 'border-[#2962ff] bg-[#2962ff]/10 text-[#2962ff]'
-                : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
-            )}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 2l2.1 6.2L20.3 10l-6.2 2.1L12 18.3l-2.1-6.2L3.7 10l6.2-1.8L12 2z" />
-            </svg>
-            <span>Predict</span>
-          </button>
-          {kronosOpen && (
-            <div
-              style={{ ...TV_TEXT_STYLE, boxShadow: '0 6px 24px rgba(0, 0, 0, 0.14)' }}
-              className="fixed right-4 top-[46px] z-[999] w-[240px] rounded-[12px] border border-[#e0e3eb] bg-white p-3 text-[#131722]"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-[12.5px] font-semibold">Kronos + Laya</span>
-                <span className="rounded bg-[#f0f3fa] px-1.5 py-0.5 text-[10px] font-medium text-[#2962ff]">Full History</span>
-              </div>
-              <div className="mb-1.5 text-[11.5px] text-[#787b86]">Predicted candles ahead</div>
-              <div className="mb-2.5 grid grid-cols-3 gap-1.5">
-                {[6, 12, 18, 24, 36, 48].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setKronosHorizon(n)}
-                    className={cn(
-                      'h-[28px] rounded-[6px] border text-[12px] font-medium cursor-pointer transition-colors',
-                      kronosHorizon === n
-                        ? 'border-[#1f1f1f] bg-[#1f1f1f] text-white'
-                        : 'border-[#e0e3eb] bg-white text-[#131722] hover:bg-[#f0f3fa]',
-                    )}
-                  >
-                    +{n}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(
-                      new CustomEvent('tv-kronos-predict', { detail: { horizon: kronosHorizon } }),
-                    );
-                    setKronosOpen(false);
-                  }}
-                  className="h-[32px] flex-1 rounded-[8px] bg-[#2962ff] text-[12.5px] font-semibold text-white hover:bg-[#1e53e5] cursor-pointer"
-                >
-                  Predict +{kronosHorizon}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(new CustomEvent('tv-kronos-predict', { detail: { clear: true } }));
-                    setKronosOpen(false);
-                  }}
-                  className="h-[32px] rounded-[8px] border border-[#e0e3eb] px-2.5 text-[12px] text-[#787b86] hover:bg-[#f0f3fa] hover:text-[#131722] cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {onToggleChat && (
-          <button
-            type="button"
-            style={TV_TEXT_STYLE}
-            onClick={onToggleChat}
-            className={cn(
-              'ml-1 flex h-[28px] items-center gap-1.5 rounded-[14px] px-3 text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
-              chatOpen
-                ? 'bg-[#f0f3fa] text-[#131722] dark:bg-[#2a2e39] dark:text-white'
-                : 'bg-[#131722] text-white dark:bg-white dark:text-[#131722] hover:opacity-90',
-            )}
-          >
-            <span style={TV_TEXT_STYLE}>Chart Agent</span>
-          </button>
-        )}
       </div>
 
       <TvIndicatorsModal
@@ -1550,8 +1424,9 @@ export default function TvTopbar({
       />
       <TvCreateAlertModal
         open={alertModalOpen}
-        symbol={symbol}
-        onClose={() => setAlertModalOpen(false)}
+        symbol={editingAlert?.symbol ?? symbol}
+        editAlert={editingAlert}
+        onClose={() => { setAlertModalOpen(false); setEditingAlert(null); }}
       />
       <TvReplayBar
         open={replayOn}

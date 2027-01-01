@@ -769,7 +769,7 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
         style={{
           width: '750px',
           maxWidth: '94vw',
-          height: '660px',
+          height: '562px',
           maxHeight: '90vh',
           borderRadius: '20px',
           boxShadow: 'rgba(0, 0, 0, 0) 0px 0px 0px 1px inset, rgb(219, 219, 219) 0px 0px 2px 0px, rgb(235, 235, 235) 0px 3px 9px 0px',
@@ -786,17 +786,17 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
             type="button"
             aria-label="Close settings"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[#000000] hover:bg-[#f2f2f2] cursor-pointer"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="18" height="18">
+              <path stroke="currentColor" strokeWidth="1.2" d="m1.5 1.5 11 11m0-11-11 11" vectorEffect="non-scaling-stroke" />
             </svg>
           </button>
         </div>
 
         {/* Body */}
         <div className="flex flex-1 min-h-0 px-4 pb-2">
-          <nav role="tablist" aria-orientation="vertical" className="w-[210px] shrink-0 pr-3 space-y-1 overflow-y-auto">
+          <nav role="tablist" aria-orientation="vertical" className="tv-thin-scroll w-[206px] shrink-0 space-y-0.5 overflow-y-auto">
             {TABS.map((tab) => {
               const active = activeTab === tab;
               return (
@@ -807,12 +807,12 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
                   aria-selected={active}
                   onClick={() => setActiveTab(tab)}
                   className={cn(
-                    'flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-[14px] font-medium transition-colors cursor-pointer text-left',
-                    active ? 'bg-[#f0f0f0] text-[#000000]' : 'text-[#131722] hover:bg-[#f5f5f5]',
+                    'flex h-[40px] w-full items-center gap-2 rounded-[8px] pl-[12px] pr-[16px] text-[14px] text-[#000000] transition-colors cursor-pointer text-left',
+                    active ? 'bg-[#f2f2f2] font-semibold' : 'font-normal hover:bg-[#f5f5f5]',
                   )}
                 >
                   <span
-                    className="flex h-[24px] w-[24px] shrink-0 items-center justify-center [&_svg]:w-[24px] [&_svg]:h-[24px]"
+                    className="flex h-[28px] w-[28px] shrink-0 items-center justify-center [&_svg]:w-[28px] [&_svg]:h-[28px]"
                     dangerouslySetInnerHTML={{ __html: TV_SETTINGS_TAB_ICONS[tab] || '' }}
                   />
                   <span style={TV_TEXT_STYLE}>{tab}</span>
@@ -821,7 +821,7 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
             })}
           </nav>
 
-          <div className="flex-1 overflow-y-auto px-6 py-2 space-y-5">
+          <div className="tv-thin-scroll flex-1 overflow-y-auto px-6 py-2 space-y-5">
             {activeTab === 'Symbol' && (
               <>
                 <div className="space-y-4">
@@ -1255,15 +1255,15 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[#f0f0f0] px-6 py-4">
+        {/* Footer (exact TV spec: no borderTop, 16px 20px pad, crisp black Cancel outline, #222222 Ok) */}
+        <div className="flex items-center justify-between px-[20px] py-[16px]">
           <button
             type="button"
             onClick={resetDefaults}
-            className="flex h-[34px] items-center gap-1.5 rounded-[8px] border border-[#e0e3eb] px-3.5 text-[14px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+            className="flex h-[34px] items-center justify-center gap-1.5 rounded-[8px] border border-[#ebebeb] px-3 text-[14px] font-normal text-[#000000] hover:bg-[#f2f2f2] cursor-pointer"
           >
             <span>Template</span>
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6">
               <path d="M2.5 4.5L6 8l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
@@ -1272,14 +1272,14 @@ export default function TvSettingsModal({ open, onClose, getWorkspace, getChart 
             <button
               type="button"
               onClick={onClose}
-              className="h-[34px] rounded-[8px] border border-[#e0e3eb] px-4 text-[14px] font-medium text-[#131722] hover:bg-[#f0f3fa] cursor-pointer"
+              className="h-[34px] rounded-[8px] border border-[#000000] bg-transparent px-[11px] text-[14px] font-normal text-[#000000] hover:bg-[#f2f2f2] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={applySettings}
-              className="h-[34px] rounded-[8px] bg-[#1f1f1f] px-5 text-[14px] font-medium text-white hover:bg-[#000000] cursor-pointer"
+              className="h-[34px] rounded-[8px] border border-[#222222] bg-[#222222] px-[11px] text-[14px] font-normal text-white hover:bg-[#000000] cursor-pointer"
             >
               Ok
             </button>
